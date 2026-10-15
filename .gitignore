@@ -1,0 +1,20 @@
+# 本地归档：历史迭代（旧 reader 云端 VL 方案、plain、yolo_test、out_probe、snapshots、
+# 超限/闲置模型权重）。不入库，确认无用后可整夹删除。
+_archive/
+
+# 本地工具状态（pip 日志、agent memory 等）
+.workbuddy/
+
+# 运行产物，可再生（扫描缓存 / 叠加图 / 结果 json）
+reader2/out/
+__pycache__/
+*.pyc
+
+# 敏感配置：含真实 API key，绝不提交（只提交 *.example.json）
+api_config.json
+
+# 系统与编辑器
+Thumbs.db
+.DS_Store
+.idea/
+.vscode/

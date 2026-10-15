@@ -1,0 +1,226 @@
+# -*- coding: utf-8 -*-
+"""索书号解析、校验与「有依据的纠正」。
+
+【设计红线】只做有依据的纠正，拿不准的一律标记出来。
+理由：把 L935 猜成 I935 的后果是「误报错架」，馆员白跑一趟 —— 比「读不出」更糟。
+宁可在结果里标黄转人工，也不要假装读对了。
+
+【中图法索书号结构】
+    分类号 / 种次号（著者号）
+      J657.32     <- 字母(1~3) + 数字(可带小数) + 可选 -数字
+      Z332        <- 「作者姓氏拼音首字母」+ 数字；首字符必须是字母
+
+【本面的强先验（已与馆方确认过：每个架子的分类号范围固定）】
+本面所有书的分类号都以 J 开头，而种次号以作者姓氏首字母开头、不会以 J 开头，
+两者天然可分 —— 这条规则把「哪块是分类号」从猜测变成了确定。
+"""
+import re
+
+MAIN_CLASS_DEFAULT = "J"
+
+CLASS_RE = re.compile(r"^[A-Z]{1,3}\d{1,3}(?:\.\d{1,3})?(?:-\d{1,3})?$")
+CUTTER_RE = re.compile(r"^[A-Z]\d{1,4}(?:-\d{1,3})?$")
+NUMERIC_RE = re.compile(r"^\d{1,4}(?:-\d{1,3})?$")
+NUMERIC_DOT_RE = re.compile(r"^\d{1,3}(?:\.\d{1,3})?(?:-\d{1,3})?$")
+
+# OCR 把字母读成形近汉字（实测：R571 -> 服571）。只用于「首字符」这一位置，
+# 而该位置在中图法上必须是字母，因此替换是有依据的。
+HANZI_AS_LETTER = {"服": "R", "品": "R", "闷": "R", "固": "R",
+                   "印": "R", "氏": "R", "风": "R", "贝": "R"}
+
+# OCR 把字母读成数字（实测：L935->1935、Z775->2775、D705-3->0705-3）。
+# 数字到字母存在歧义，因此这里给出的是「候选集合」，不是结论。
+DIGIT_AS_LETTER = {"0": "ODQ", "1": "LI", "2": "Z", "3": "BE",
+                   "4": "A", "5": "SG", "6": "G", "7": "T", "8": "B", "9": "G"}
+
+# 反向：类号内部「数字位被读成字母」（实测：J8-43 读成 JO-43 —— 圆形的 8/0/6
+# 被认成 O/D/Q）。该位在中图法上必须是数字，所以替换是有依据的；
+# 但换成哪个数字有歧义，因此返回候选集合，由单调性约束做最终裁决。
+LETTER_AS_DIGIT = {"O": "08", "Q": "0", "D": "08", "I": "1", "L": "1",
+                   "Z": "2", "S": "5", "G": "6", "T": "7", "B": "8"}
+
+# 「类号形状但含杂字母」的可修形态：只含字母/数字/点/横杠，且带结构标记
+REPAIRABLE_CLASS_RE = re.compile(r"^[A-Z][A-Z\d.\-]+$")
+
+
+def normalize(s: str) -> str:
+    """全角转半角、去掉空白、把常见混淆符号归一到索书号字符集。"""
+    out = []
+    for ch in s:
+        o = ord(ch)
+        if o == 0x3000:
+            out.append(" ")
+        elif 0xFF01 <= o <= 0xFF5E:
+            out.append(chr(o - 0xFEE0))
+        else:
+            out.append(ch)
+    s = "".join(out)
+    s = re.sub(r"\s+", "", s)
+    for a, b in (("，", "."), ("、", "."), ("。", "."), ("·", ""), ("⋅", "."),
+                 ("／", "/"), ("|", "/"), ("丨", "/"), ("／", "/")):
+        s = s.replace(a, b)
+    return s
+
+
+def repair_lead(tok: str):
+    """首字符是数字或汉字时的修复尝试。返回 (首选结果, 全部候选字母列表)。
+
+    该位置必须是字母（中图法规定），所以「这里不该是数字」是确定的；
+    但「换成哪个字母」有歧义，因此同时把候选一并交出，由下游决定是否采信。
+    """
+    if not tok:
+        return tok, []
+    c = tok[0]
+    cands = ""
+    if c in HANZI_AS_LETTER:
+        cands = HANZI_AS_LETTER[c]
+    elif c.isdigit():
+        cands = DIGIT_AS_LETTER.get(c, "")
+    if not cands:
+        return tok, []
+    return cands[0] + tok[1:], list(cands)
+
+
+def repair_class_digits(tok: str):
+    """类号内部「数字位被读成字母」的修复候选。返回 (首选, 全部候选列表)。
+
+    实测案例：J8-43 被读成 JO-43（O 位必须是数字）。
+    只做**单字符**替换；替换后必须整体满足分类号形态才算候选。
+    首选只是候选之一，最终由单调性约束裁决（correct.py）。
+    """
+    if not tok or len(tok) < 3:
+        return tok, []
+    if CLASS_RE.match(tok):
+        return tok, []          # 已经合法，不需要修
+    chars = list(tok)
+    cands = []
+    for i, ch in enumerate(chars):
+        if i == 0 or ch not in LETTER_AS_DIGIT:
+            continue
+        for d in LETTER_AS_DIGIT[ch]:
+            t2 = "".join(chars[:i] + [d] + chars[i + 1:])
+            if CLASS_RE.match(t2) and t2 not in cands:
+                cands.append(t2)
+    if not cands:
+        return tok, []
+    return cands[0], cands
+
+
+def looks_like_class(tok: str) -> bool:
+    return bool(CLASS_RE.match(tok))
+
+
+def looks_like_cutter(tok: str) -> bool:
+    return bool(CUTTER_RE.match(tok))
+
+
+def pick_class_cutter(tokens, main_class=MAIN_CLASS_DEFAULT):
+    """从一组文本块里选出分类号与种次号，并给出「是不是完整索书号」。
+
+    返回 dict：
+      cls / cutter : 选中的两块（已 normalize）
+      cls_alts     : 分类号的其它候选（歧义时）
+      cutter_alts  : 种次号的其它候选（首字符歧义时）
+      flags        : 可疑标记
+      complete     : 分类号与种次号是否都拿到
+    """
+    cls = cutter = None
+    cls_alts, cutter_alts = [], []
+    flags = []
+
+    toks = [normalize(t) for t in tokens if normalize(t)]
+
+    # 1) 分类号：以主类字母开头且形如分类号 —— 本面这条几乎总是对的
+    for t in toks:
+        if t.startswith(main_class) and looks_like_class(t):
+            cls = t
+            break
+
+    # 2) 种次号：形如「字母+数字」且不以主类字母开头
+    for t in toks:
+        if looks_like_cutter(t) and not t.startswith(main_class):
+            cutter = t
+            break
+
+    # 3) 兜底一：分类号首字母被切掉（实测 652.1 应为 J652.1）
+    if cls is None:
+        for t in toks:
+            if NUMERIC_DOT_RE.match(t) and "." in t:
+                cls = main_class + t
+                flags.append("CLS_LEAD_ASSUMED_MAIN_CLASS")
+                break
+
+    # 4) 兜底二：种次号首字母被读成数字或汉字（实测 1935 -> L935）
+    if cutter is None:
+        for t in toks:
+            if NUMERIC_RE.match(t):
+                fixed, cands = repair_lead(t)
+                if cands:
+                    cutter = fixed
+                    cutter_alts = cands
+                    flags.append("CUTTER_LEAD_GUESSED")
+                    break
+
+    if cls is None:
+        flags.append("CLS_MISSING")
+    if cutter is None:
+        flags.append("CUTTER_MISSING")
+
+    return {
+        "cls": cls,
+        "cutter": cutter,
+        "cls_alts": cls_alts,
+        "cutter_alts": cutter_alts,
+        "flags": flags,
+        "complete": bool(cls and cutter),
+    }
+
+
+def compose(picked) -> str:
+    """拼成 `分类号/种次号`；缺一半时只输出拿到的那一半。"""
+    if picked["cls"] and picked["cutter"]:
+        return f'{picked["cls"]}/{picked["cutter"]}'
+    return picked["cls"] or picked["cutter"] or ""
+
+
+def norm_callno(s: str) -> str:
+    """比对用规范化：去掉册次 (1)/(2)、去掉空白、统一大写。"""
+    s = normalize(s or "")
+    s = re.sub(r"\(\d+\)", "", s)
+    return s.upper()
+
+
+def counters(records, truth_books):
+    """统计「有多少本索书号完全正确」。
+
+    用**多重集匹配**（Counter 交集）而不是序列对齐：
+      · 索书号错一个字符就是错，所以不做部分匹配；
+      · 也不看位置 —— 序列对齐（difflib）是启发式的，会因为开头一处错位
+        而把后面本来正确的条目也判成未匹配（实测把 23 本压成 22 本）。
+    多重集交集是「读数正确数」最不含糊的口径。
+    另外单独给出「分类号正确数」这个更宽松的参考口径。
+    """
+    from collections import Counter
+
+    pred = [norm_callno(r.get("call_no", "")) for r in records if r.get("call_no")]
+    gold = [norm_callno(b.get("call_no", "")) for b in truth_books]
+
+    matched = sum((Counter(gold) & Counter(pred)).values())
+    total = len(gold)
+
+    # 更宽松的口径：只看「/」前面的分类号
+    pred_c = [p.split("/")[0] for p in pred]
+    gold_c = [g.split("/")[0] for g in gold]
+    matched_cls = sum((Counter(gold_c) & Counter(pred_c)).values())
+
+    cp, cg = Counter(pred), Counter(gold)
+    return {
+        "truth_total": total,
+        "pred_total": len(pred),
+        "matched": matched,
+        "match_rate": round(matched / total, 3) if total else 0.0,
+        "matched_cls": matched_cls,
+        "cls_rate": round(matched_cls / total, 3) if total else 0.0,
+        "missed": sorted((cg - cp).elements()),
+        "extra": sorted((cp - cg).elements()),
+    }

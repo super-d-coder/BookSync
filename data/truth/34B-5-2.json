@@ -1,0 +1,65 @@
+{
+  "cell_id": "34B-5-2",
+  "image": "data/book/1.jpg",
+  "scope": "中间完整可见的层（上下两层被裁切，未计入）",
+  "true_count": 33,
+  "true_count_note": "可见并可读 32 本 + 1 本物理不可见（Ballet 与 起跳准备 之间）。33 才是真实本数。",
+  "truth_source": "主人 2026-09-21 人工核对（基于 piagent / DeepSeek-V4.1 的读数逐条核）",
+  "read_method_of_source": "原图分块 + 条码/书标区域放大目视识别",
+  "known_model_errors": [
+    { "seq": 9,  "field": "书名", "model_said": "秋歌", "truth": "秧歌", "风险": "索书号 J722.211/L699 读对，判定不受影响；但靠书名反查馆方库会查不到" },
+    { "seq": 10, "field": "书名", "model_said": "秋歌", "truth": "秧歌", "风险": "同上" },
+    { "seq": "20~21 之间", "field": "整本漏读", "model_said": "无（完全没有注意到）", "truth": "该处应还有一本，但是**基本什么都看不到**（主人 2026-09-21 复核补正）",
+      "category": "物理不可见（信息不在图中）",
+      "风险": "**不应计为模型错误**：书脊本身在该照片里几乎无信息，任何模型（包括千问）都读不到。真值集必须保留这个类别，否则会不公平地惩罚模型、并扭曲漏读率指标。" }
+  ],
+  "invisible_items": [
+    { "seq": "20~21 之间", "note": "书脊几乎不可见；能抓它的唯一手段是「计数对账」（书名条数 vs 书标块数）或「书脊间距异常」，两者都依赖它至少露出一点书标或留出一点缝。若它完全不可见，这一本只能记为可接受的召回损失，并单独记账。" }
+  ],
+  "no_fabrication": true,
+  "fabrication_note": "2026-09-21 主人复核确认：模型没有编造。标为不可读的（#18/#19 种次号）是因为原图根本无法看清，且它按约定留空 —— 这正是我们想要的 abstain 行为。",
+  "monotonicity_flags": [
+    { "between": [23, 24], "prev": "J732.8/Z775", "next": "J732.3-43/X822",
+      "note": "J732.3 应排在 J732.5 之前，却出现在 J732.8 之后 —— 疑似错架，或该号被读错，需现场核" },
+    { "between": [29, 30], "prev": "J80/R571", "next": "J8/Y764",
+      "note": "J8 应排在 J8-43(#27) 之前，却夹在 J80 之间 —— 同上，需现场核" }
+  ],
+  "not_counted": [
+    { "位置": "第 6~7 册之间", "内容": "音乐是怎么变成免费午餐的（Stephen Witt 著）", "说明": "斜靠在后排，书脊上直接手写/打印 J601，非正规书标，索书号存疑" },
+    { "位置": "第 4~5 册之间", "内容": "一条棕色窄书脊", "说明": "夹在《1001张唱片》与《超流行吉他弹唱》之间，仅露出边缘，无书名与书标可观" }
+  ],
+  "books": [
+    { "seq": 1,  "title": "让人怀念的日文歌曲", "call_no": "J652/X506", "readable": "正常" },
+    { "seq": 2,  "title": "让人怀念的日文歌曲", "call_no": "J652/X506", "readable": "正常" },
+    { "seq": 3,  "title": "有生之年非听不可的1001张唱片（第7版）", "call_no": "J652.1/D582", "readable": "正常" },
+    { "seq": 4,  "title": "超流行吉他弹唱·电影电视剧歌曲精选", "call_no": "J657.32/M549", "readable": "勉强" },
+    { "seq": 5,  "title": "吉他弹唱经典曲谱集（上册）", "call_no": "J657.32/Z332 (1)", "readable": "正常" },
+    { "seq": 6,  "title": "吉他弹唱经典曲谱集（下册）", "call_no": "J657.32/Z332 (2)", "readable": "正常" },
+    { "seq": 7,  "title": "走进艺术·中外舞蹈鉴赏语言", "call_no": "J705.1/H904", "readable": "正常" },
+    { "seq": 8,  "title": "走进艺术·中外舞蹈鉴赏语言", "call_no": "J705.1/H904", "readable": "正常" },
+    { "seq": 9,  "title": "秧歌", "call_no": "J722.211/L699", "readable": "正常" },
+    { "seq": 10, "title": "秧歌", "call_no": "J722.211/L699", "readable": "正常" },
+    { "seq": 11, "title": "舞龙舞狮", "call_no": "J722.214-49/L935", "readable": "正常" },
+    { "seq": 12, "title": "舞龙舞狮", "call_no": "J722.214-49/L935", "readable": "正常" },
+    { "seq": 13, "title": "腰鼓", "call_no": "J722.216-49/L408", "readable": "正常" },
+    { "seq": 14, "title": "腰鼓", "call_no": "J722.216-49/L408", "readable": "正常" },
+    { "seq": 15, "title": "基于人工智能下传统舞蹈的传承与创新研究", "call_no": "J722.4/L715", "readable": "正常" },
+    { "seq": 16, "title": "新中国芭蕾舞史", "call_no": "J722.5/Z972", "readable": "正常" },
+    { "seq": 17, "title": "体育舞蹈运动教程（第二版）", "call_no": "J722.8/L291-2", "readable": "正常" },
+    { "seq": 18, "title": "西方芭蕾舞与现代舞简史", "call_no": "J732.5", "call_no_partial": true, "readable": "不可读", "note": "种次号被胶带反光遮挡，人眼亦不可辨 —— 真值只到分类号" },
+    { "seq": 19, "title": "西方芭蕾舞与现代舞简史", "call_no": "J732.5", "call_no_partial": true, "readable": "不可读", "note": "同上" },
+    { "seq": 20, "title": "Ballet 百年芭蕾：足尖上的艺术", "call_no": "J732.5/Y624", "readable": "正常" },
+    { "seq": 21, "title": "起跳准备：现代舞初学指南", "call_no": "J732.6-62/P417", "readable": "正常" },
+    { "seq": 22, "title": "流行交谊舞大全", "call_no": "J732.8/Z775", "readable": "正常" },
+    { "seq": 23, "title": "流行交谊舞大全", "call_no": "J732.8/Z775", "readable": "正常" },
+    { "seq": 24, "title": "国际体育舞蹈教程", "call_no": "J732.3-43/X822", "readable": "正常" },
+    { "seq": 25, "title": "国际体育舞蹈教程", "call_no": "J732.3-43/X822", "readable": "正常" },
+    { "seq": 26, "title": "什么是戏剧与影视学？", "call_no": "J8/L421", "readable": "正常" },
+    { "seq": 27, "title": "戏剧艺术十五讲（修订版）", "call_no": "J8-43/D705-3", "readable": "正常" },
+    { "seq": 28, "title": "戏剧艺术十五讲（修订版）", "call_no": "J8-43/D705-3", "readable": "正常" },
+    { "seq": 29, "title": "幽默感", "call_no": "J80/R571", "readable": "正常" },
+    { "seq": 30, "title": "世界戏剧学", "call_no": "J8/Y764", "readable": "正常" },
+    { "seq": 31, "title": "戏剧符号", "call_no": "J80/H496", "readable": "正常" },
+    { "seq": 32, "title": "戏剧符号", "call_no": "J80/H496", "readable": "正常" }
+  ]
+}
