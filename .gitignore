@@ -1,6 +1,6 @@
 # 本地归档：历史迭代（旧 reader 云端 VL 方案、plain、yolo_test、out_probe、snapshots、
 # 超限/闲置模型权重）。不入库，确认无用后可整夹删除。
-_archive/
+/_archive/
 
 # 本地工具状态（pip 日志、agent memory 等）
 .workbuddy/
