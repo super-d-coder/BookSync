@@ -18,3 +18,6 @@ Thumbs.db
 .DS_Store
 .idea/
 .vscode/
+
+# 自己人看的交接文档，不上传
+/HANDOVER.md
