@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BookSync · 管理端</title>
+<style>
+  :root { --green:#2ea043; --red:#cf222e; --yellow:#bf8700; --ink:#24292f; }
+  body { font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+         margin:0; background:#f6f8fa; color:var(--ink); }
+  header { background:var(--ink); color:#fff; padding:14px 24px; font-size:18px; font-weight:600; }
+  main { max-width:1100px; margin:0 auto; padding:18px; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:14px; }
+  .card { background:#fff; border:1px solid #d0d7de; border-radius:10px; padding:16px; }
+  .card .num { font-size:30px; font-weight:700; }
+  .card .lbl { color:#57606a; font-size:13px; }
+  table { width:100%; border-collapse:collapse; background:#fff; border:1px solid #d0d7de;
+          border-radius:10px; overflow:hidden; margin-top:16px; }
+  th, td { text-align:left; padding:10px 12px; border-bottom:1px solid #eee; font-size:14px; }
+  th { background:#f6f8fa; color:#57606a; font-weight:600; }
+  tr:hover td { background:#f0f6ff; cursor:pointer; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; }
+  .dot.suspect{background:var(--yellow)} .dot.misplaced{background:var(--red)}
+  input[type=search] { font-size:14px; padding:8px 12px; border:1px solid #d0d7de;
+                       border-radius:8px; width:260px; }
+  button { font-size:14px; padding:8px 14px; border-radius:8px; border:1px solid #d0d7de; background:#fff; }
+  button.primary { background:var(--green); color:#fff; border:none; }
+  dialog { border:none; border-radius:12px; width:640px; max-width:94vw; padding:16px; }
+  dialog::backdrop { background:rgba(0,0,0,.5); }
+  dialog img { width:100%; border-radius:8px; }
+  .bar { display:flex; justify-content:space-between; align-items:center; margin-top:22px; }
+</style>
+</head>
+<body>
+<header>📊 BookSync 管理端 <a href="/app/m.html" style="color:#9ec5fe;float:right;font-size:13px">现场端 →</a></header>
+<main>
+  <div class="cards" id="cards"></div>
+
+  <div class="bar">
+    <b>错架 / 待确认 处置清单（按应归位置排序）</b>
+    <span>
+      <input type="search" id="q" placeholder="按书名 / 索书号搜索">
+      <button onclick="load()">刷新</button>
+    </span>
+  </div>
+  <table>
+    <thead><tr><th>状态</th><th>格位</th><th>#</th><th>索书号</th><th>书名</th><th>原因</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+</main>
+
+<dialog id="dlg">
+  <div id="dTitle" style="font-weight:600;margin-bottom:8px"></div>
+  <img id="dImg" alt="证据图">
+  <div id="dReason" style="color:#57606a;font-size:13px;margin:8px 0"></div>
+  <button class="primary" id="btnDone">📥 标记已归位</button>
+  <button onclick="dlg.close()">关闭</button>
+</dialog>
+
+<script>
+const API = '/api/v1';
+let current = null;
+
+async function loadStats() {
+  const s = await (await fetch(API + '/stats')).json();
+  cards.innerHTML = `
+    <div class="card"><div class="num">${s.scanned_vs_total}</div><div class="lbl">已扫格 / 总格</div></div>
+    <div class="card"><div class="num">${(s.coverage*100).toFixed(0)}%</div><div class="lbl">覆盖率</div></div>
+    <div class="card"><div class="num" style="color:var(--red)">${s.misplaced_open}</div><div class="lbl">错架（未处理）</div></div>
+    <div class="card"><div class="num" style="color:var(--yellow)">${s.suspect_open}</div><div class="lbl">待确认（未处理）</div></div>`;
+}
+
+async function loadList() {
+  const qs = q.value ? '&q=' + encodeURIComponent(q.value) : '';
+  const [mis, sus] = await Promise.all([
+    (await fetch(`${API}/items?verdict=misplaced&open=1&sort=target${qs}`)).json(),
+    (await fetch(`${API}/items?verdict=suspect&open=1&sort=target${qs}`)).json(),
+  ]);
+  const items = [...mis.items, ...sus.items];
+  rows.innerHTML = items.map(it => `
+    <tr onclick='open_(${JSON.stringify(JSON.stringify(it))})'>
+      <td><span class="dot ${it.verdict}"></span>${it.verdict === 'misplaced' ? '错架' : '待确认'}</td>
+      <td>${it.cell_id || '?'}</td><td>#${it.seq}</td>
+      <td style="font-family:ui-monospace,Menlo,monospace">${it.call_no || '—'}</td>
+      <td>${it.title_text || ''}</td>
+      <td style="color:#57606a;font-size:12px">${it.reason || ''}</td>
+    </tr>`).join('') || '<tr><td colspan="6" style="color:#57606a">没有未处理条目 🎉</td></tr>';
+}
+
+function open_(s) {
+  current = JSON.parse(JSON.parse(s));
+  dTitle.textContent = `${current.cell_id} · 左起第 ${current.seq} 本 · ${current.call_no || '?'} ${current.title_text || ''}`;
+  dImg.src = current.evidence_url || '';
+  dReason.textContent = current.reason || '';
+  btnDone.textContent = '📥 标记已归位';
+  dlg.showModal();
+}
+
+btnDone.onclick = async () => {
+  const r = await fetch(`${API}/items/${current.item_id}/actions`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 'reshelve', operator: '管理端' })
+  });
+  const d = await r.json();
+  btnDone.textContent = d.error ? '失败：' + d.error.message : '已归位 ✓';
+  setTimeout(() => { dlg.close(); load(); }, 500);
+};
+
+function load() { loadStats(); loadList(); }
+load();
+</script>
+</body>
+</html>

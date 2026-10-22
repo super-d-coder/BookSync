@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>BookSync · 现场巡扫</title>
+<style>
+  :root { --green:#2ea043; --red:#cf222e; --yellow:#bf8700; --ink:#24292f; }
+  * { box-sizing:border-box; }
+  body { font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+         margin:0; background:#f6f8fa; color:var(--ink); }
+  header { background:var(--ink); color:#fff; padding:12px 16px; font-size:17px; font-weight:600; }
+  main { padding:12px; max-width:720px; margin:0 auto; }
+  .card { background:#fff; border:1px solid #d0d7de; border-radius:10px; padding:14px; margin-bottom:12px; }
+  button { font-size:16px; padding:10px 18px; border-radius:8px; border:1px solid #d0d7de;
+           background:#fff; margin:4px 6px 4px 0; }
+  button.primary { background:var(--green); color:#fff; border:none; }
+  button:disabled { opacity:.5; }
+  .hint { color:#57606a; font-size:13px; margin:6px 0; }
+  .reject { background:#fff1f0; border:1px solid var(--red); border-radius:8px;
+            padding:10px; color:var(--red); margin:8px 0; font-size:15px; }
+  .row { display:flex; align-items:center; gap:8px; padding:9px 4px; border-bottom:1px solid #eee; }
+  .dot { width:12px; height:12px; border-radius:50%; flex:none; }
+  .dot.ok{background:var(--green)} .dot.suspect{background:var(--yellow)} .dot.misplaced{background:var(--red)}
+  .seq { color:#57606a; width:2.4em; flex:none; font-size:13px; }
+  .cn { font-family:ui-monospace,Menlo,monospace; font-size:14px; flex:none; min-width:9em; }
+  .title { font-size:13px; color:#57606a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  img.overlay { width:100%; border-radius:8px; border:1px solid #d0d7de; }
+  dialog { border:none; border-radius:12px; width:92vw; max-width:560px; padding:14px; }
+  dialog::backdrop { background:rgba(0,0,0,.5); }
+  dialog img { width:100%; border-radius:8px; }
+  .summary b { font-size:18px; }
+  #status { font-size:15px; margin:8px 0; }
+</style>
+</head>
+<body>
+<header>📚 BookSync 现场巡扫（34B 面）<a href="/app/pc.html" style="color:#9ec5fe;float:right;font-size:13px">管理端 →</a></header>
+<main>
+  <div class="card" id="step1">
+    <b>第 1 步 · 拍一格</b>
+    <p class="hint">框住：最左书左缘→最右书右缘、最高书脊顶→下方层板条码下沿，四边留一点余量。</p>
+    <input type="file" id="file" accept="image/*">
+    <div id="cropArea" style="margin-top:10px"></div>
+    <div id="uploadBar" style="display:none">
+      <button class="primary" id="btnUpload">上传识别</button>
+      <label style="font-size:13px"><input type="checkbox" id="force"> 被打回后强制继续</label>
+    </div>
+    <div id="status"></div>
+    <div id="rejectBox"></div>
+  </div>
+
+  <div class="card" id="result" style="display:none">
+    <b>识别结果 · <span id="rCell"></span></b>
+    <div class="summary" id="rSummary"></div>
+    <img class="overlay" id="rOverlay" alt="中文标记图">
+    <div id="rList"></div>
+  </div>
+</main>
+
+<dialog id="itemDlg">
+  <div id="dTitle" style="font-weight:600;margin-bottom:8px"></div>
+  <img id="dImg" alt="证据图">
+  <div id="dReason" class="hint"></div>
+  <div style="margin-top:10px">
+    <button data-act="review:ok">✔ 对</button>
+    <button data-act="review:wrong">✘ 错</button>
+    <button data-act="review:unreadable">? 读不出</button>
+    <button data-act="reshelve:done" class="primary">📥 已归位</button>
+  </div>
+  <button onclick="itemDlg.close()" style="margin-top:8px">关闭</button>
+</dialog>
+
+<script src="crop.js"></script>
+<script>
+const API = '/api/v1';
+let cropper = null, currentItem = null;
+
+file.onchange = async () => {
+  if (!file.files[0]) return;
+  rejectBox.innerHTML = ''; status.textContent = '';
+  cropper && cropper.destroy();
+  cropper = await CropBox.mount(cropArea, file.files[0]);
+  uploadBar.style.display = 'block';
+};
+
+btnUpload.onclick = async () => {
+  if (!cropper) return;
+  btnUpload.disabled = true;
+  status.textContent = '⏳ 识别中…（单格约 10 秒）';
+  try {
+    const blob = await cropper.getBlob();
+    const fd = new FormData();
+    fd.append('image', blob, 'cell.jpg');
+    if (force.checked) fd.append('force', '1');
+    const r = await fetch(API + '/captures', { method: 'POST', body: fd });
+    const data = await r.json();
+    if (data.error) { status.textContent = '❌ ' + data.error.message; return; }
+    if (data.status === 'rejected') {
+      status.textContent = '';
+      rejectBox.innerHTML = '<div class="reject">🚫 被打回：<ul>' +
+        data.reject_reason.map(x => `<li>${x}</li>`).join('') +
+        '</ul>按提示调整后重拍；确实要用这张，勾选「强制继续」再传。</div>';
+      return;
+    }
+    status.textContent = data.status === 'partial'
+      ? '⚠ 完成（降级 partial：' + (data.degrade_reasons||[]).join('、') + '）' : '✅ 完成';
+    showResult(data);
+  } catch (e) { status.textContent = '❌ 网络错误：' + e; }
+  finally { btnUpload.disabled = false; }
+};
+
+function showResult(d) {
+  result.style.display = 'block';
+  rCell.textContent = d.cell_id || '?';
+  rSummary.innerHTML =
+    `共 <b>${d.summary.total}</b> 本 · <span style="color:var(--green)">正确 ${d.summary.ok}</span>
+     · <span style="color:var(--red)">错架 ${d.summary.misplaced}</span>
+     · <span style="color:var(--yellow)">待确认 ${d.summary.suspect}</span>
+     <span class="hint">引擎 ${d.engine.version} · ${d.engine.elapsed_ms}ms</span>`;
+  rOverlay.src = d.overlay_url + '?t=' + Date.now();
+  rList.innerHTML = d.items.map(it => `
+    <div class="row" onclick='openItem(${JSON.stringify(JSON.stringify(it))})'>
+      <span class="dot ${it.verdict}"></span>
+      <span class="seq">#${it.seq}</span>
+      <span class="cn">${it.call_no || '—'}</span>
+      <span class="title">${it.title_text || ''}</span>
+      ${it.review ? '<span class="hint">已复核:' + it.review + '</span>' : ''}
+    </div>`).join('');
+  result.scrollIntoView({ behavior: 'smooth' });
+}
+
+function openItem(s) {
+  currentItem = JSON.parse(JSON.parse(s));
+  dTitle.textContent = `左起第 ${currentItem.seq} 本 · ${currentItem.call_no || '?'} ${currentItem.title_text || ''}`;
+  dImg.src = currentItem.evidence_url || '';
+  dReason.textContent = currentItem.reason || '';
+  itemDlg.showModal();
+}
+
+itemDlg.querySelectorAll('button[data-act]').forEach(b => b.onclick = async () => {
+  const [type, result_] = b.dataset.act.split(':');
+  const r = await fetch(`${API}/items/${currentItem.item_id}/actions`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type, result: result_, operator: '现场' })
+  });
+  const d = await r.json();
+  b.textContent = d.error ? '失败' : '已记录 ✓';
+  setTimeout(() => itemDlg.close(), 500);
+});
+</script>
+</body>
+</html>

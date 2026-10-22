@@ -119,34 +119,17 @@ def fmt(v):
     return "-" if v is None else f"{v:.2f}"
 
 
-def main():
-    import time
-    argv = sys.argv[1:]
-    skip = set()
-    for key in ("label", "spine"):
-        flag = f"--{key}"
-        if flag in argv:
-            i = argv.index(flag)
-            skip.update(argv[i + 1:i + 3])
-    if "--nseg" in argv:
-        i = argv.index("--nseg")
-        C.NSEG = int(argv[i + 1])
-        skip.add(argv[i + 1])
-    if "--model" in argv:
-        i = argv.index("--model")
-        C.OCR_MODEL = argv[i + 1]
-        skip.add(argv[i + 1])
-    if "--det-limit" in argv:
-        i = argv.index("--det-limit")
-        C.DET_LIMIT = int(argv[i + 1])
-        skip.add(argv[i + 1])
-    args = [a for a in argv if not a.startswith("--") and a not in skip]
-    fresh = "--fresh" in argv
-    use_truth = "--no-truth" not in argv
-    img_path = Path(args[0]) if args else (C.DATA_DIR / "1.jpg")
+def run(img_path, bands=None, fresh=False, use_truth=True):
+    """可 import 的端到端入口（服务端用）。返回与 <stem>_result.json 同构的 dict。
+
+    bands: {"label": (y0,y1), "spine": (y0,y1)} 手工覆盖；None = 自动定位。
+    产物照常落盘到 C.OUT_DIR（结果 json + overlay 调试图）。
+    """
+    import time as _time
+    img_path = Path(img_path)
     stem = img_path.stem
 
-    t0 = time.time()
+    t0 = _time.time()
     # 预热线程：import + 构建 OCR 实例（约 6s）与读图/条码/定位完全重叠
     scan.prewarm()
     img = scan.load_image(img_path)
@@ -158,9 +141,9 @@ def main():
     codes = scan.read_cell_codes(img)
     print(f"格位码（层板上的 Code128）：{codes if codes else '未解出'}")
 
-    # 带范围：命令行手工覆盖优先，否则自动定位（靠层板 + 条码，无需人工量）
-    band = parse_bands(argv)
-    if any(f"--{k}" in argv for k in ("label", "spine")):
+    # 带范围：手工覆盖优先，否则自动定位（靠层板 + 条码，无需人工量）
+    if bands:
+        band = dict(bands)
         print(f"带范围：手工指定  label={band['label']}  spine={band['spine']}")
     else:
         loc = locate.locate_bands(img, verbose=True)
@@ -169,7 +152,7 @@ def main():
         print(f"带范围：自动定位（依据 {loc.source}）")
         print(f"    {loc}")
         band = {"label": tuple(loc.label), "spine": tuple(loc.spine)}
-    t_locate = time.time()
+    t_locate = _time.time()
 
     print(f"\n[1/2] 扫书标带（索书号）  y={band['label']}   路数：{'+'.join(C.VOTES)}")
     lab = scan_cached(img, stem, "label", *band["label"],
@@ -178,7 +161,7 @@ def main():
     print(f"\n[2/2] 扫书脊带（书名）    y={band['spine']}   路数：{'+'.join(C.VOTES)}")
     spn = scan_cached(img, stem, "spine", *band["spine"],
                       zoom=C.SPINE_ZOOM, fresh=fresh, variants=C.VOTES)
-    t_scan = time.time()
+    t_scan = _time.time()
 
     built = build_records(lab, spn)
     records = built["records"]
@@ -225,19 +208,51 @@ def main():
         if stats["extra"]:
             print(f"多读/未对齐 {len(stats['extra'])}：{stats['extra']}")
 
+    result = {"image": str(img_path), "bands": band, "cell_codes": codes,
+              "pairing": built["pairing"], "records": records,
+              "unmatched_cutter": built["unmatched_cutter"],
+              "spine_only": built["spine_only"],
+              "label_other": built["label_other"], "eval": stats}
     C.OUT_DIR.mkdir(parents=True, exist_ok=True)
     (C.OUT_DIR / f"{stem}_result.json").write_text(
-        json.dumps({"image": str(img_path), "bands": band, "cell_codes": codes,
-                    "pairing": built["pairing"], "records": records,
-                    "unmatched_cutter": built["unmatched_cutter"],
-                    "spine_only": built["spine_only"],
-                    "label_other": built["label_other"], "eval": stats},
-                   ensure_ascii=False, indent=1), encoding="utf-8")
+        json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
     draw_overlay(img, records, C.OUT_DIR / f"{stem}_overlay.jpg", band["label"])
-    t_end = time.time()
+    t_end = _time.time()
     print(f"\n结果已写入 {C.OUT_DIR}")
     print(f"耗时：定位 {t_locate - t0:.1f}s · 扫描 {t_scan - t_locate:.1f}s · "
           f"装配评估 {t_end - t_scan:.1f}s · 总计 {t_end - t0:.1f}s")
+    return result
+
+
+def main():
+    argv = sys.argv[1:]
+    skip = set()
+    for key in ("label", "spine"):
+        flag = f"--{key}"
+        if flag in argv:
+            i = argv.index(flag)
+            skip.update(argv[i + 1:i + 3])
+    if "--nseg" in argv:
+        i = argv.index("--nseg")
+        C.NSEG = int(argv[i + 1])
+        skip.add(argv[i + 1])
+    if "--model" in argv:
+        i = argv.index("--model")
+        C.OCR_MODEL = argv[i + 1]
+        skip.add(argv[i + 1])
+    if "--det-limit" in argv:
+        i = argv.index("--det-limit")
+        C.DET_LIMIT = int(argv[i + 1])
+        skip.add(argv[i + 1])
+    args = [a for a in argv if not a.startswith("--") and a not in skip]
+    fresh = "--fresh" in argv
+    use_truth = "--no-truth" not in argv
+    img_path = Path(args[0]) if args else (C.DATA_DIR / "1.jpg")
+
+    bands = None
+    if any(f"--{k}" in argv for k in ("label", "spine")):
+        bands = parse_bands(argv)
+    run(img_path, bands=bands, fresh=fresh, use_truth=use_truth)
 
 
 if __name__ == "__main__":
