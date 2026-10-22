@@ -118,8 +118,9 @@ function showResult(d) {
      · <span style="color:var(--yellow)">待确认 ${d.summary.suspect}</span>
      <span class="hint">引擎 ${d.engine.version} · ${d.engine.elapsed_ms}ms</span>`;
   rOverlay.src = d.overlay_url + '?t=' + Date.now();
-  rList.innerHTML = d.items.map(it => `
-    <div class="row" onclick='openItem(${JSON.stringify(JSON.stringify(it))})'>
+  lastItems = d.items;
+  rList.innerHTML = d.items.map((it, idx) => `
+    <div class="row" onclick="openItem(${idx})">
       <span class="dot ${it.verdict}"></span>
       <span class="seq">#${it.seq}</span>
       <span class="cn">${it.call_no || '—'}</span>
@@ -129,8 +130,9 @@ function showResult(d) {
   result.scrollIntoView({ behavior: 'smooth' });
 }
 
-function openItem(s) {
-  currentItem = JSON.parse(JSON.parse(s));
+let lastItems = [];
+function openItem(idx) {
+  currentItem = lastItems[idx];
   dTitle.textContent = `左起第 ${currentItem.seq} 本 · ${currentItem.call_no || '?'} ${currentItem.title_text || ''}`;
   dImg.src = currentItem.evidence_url || '';
   dReason.textContent = currentItem.reason || '';

@@ -70,15 +70,16 @@ async function loadStats() {
     <div class="card"><div class="num" style="color:var(--yellow)">${s.suspect_open}</div><div class="lbl">待确认（未处理）</div></div>`;
 }
 
+let listItems = [];
 async function loadList() {
   const qs = q.value ? '&q=' + encodeURIComponent(q.value) : '';
   const [mis, sus] = await Promise.all([
     (await fetch(`${API}/items?verdict=misplaced&open=1&sort=target${qs}`)).json(),
     (await fetch(`${API}/items?verdict=suspect&open=1&sort=target${qs}`)).json(),
   ]);
-  const items = [...mis.items, ...sus.items];
-  rows.innerHTML = items.map(it => `
-    <tr onclick='open_(${JSON.stringify(JSON.stringify(it))})'>
+  listItems = [...mis.items, ...sus.items];
+  rows.innerHTML = listItems.map((it, idx) => `
+    <tr onclick="open_(${idx})">
       <td><span class="dot ${it.verdict}"></span>${it.verdict === 'misplaced' ? '错架' : '待确认'}</td>
       <td>${it.cell_id || '?'}</td><td>#${it.seq}</td>
       <td style="font-family:ui-monospace,Menlo,monospace">${it.call_no || '—'}</td>
@@ -87,8 +88,8 @@ async function loadList() {
     </tr>`).join('') || '<tr><td colspan="6" style="color:#57606a">没有未处理条目 🎉</td></tr>';
 }
 
-function open_(s) {
-  current = JSON.parse(JSON.parse(s));
+function open_(idx) {
+  current = listItems[idx];
   dTitle.textContent = `${current.cell_id} · 左起第 ${current.seq} 本 · ${current.call_no || '?'} ${current.title_text || ''}`;
   dImg.src = current.evidence_url || '';
   dReason.textContent = current.reason || '';
