@@ -38,7 +38,7 @@ def _scan_task(task):
 
     另外：朝向判断已提到主进程（`rotate` 标志），子进程不再重算全图行投影。
     """
-    img_path, rotate, y0, y1, x0, x1, zoom, seg_idx = task
+    img_path, rotate, y0, y1, x0, x1, zoom, seg_idx, variant = task
     import cv2
     from reader2 import scan
     img = scan.load_image(img_path, orient=False)
@@ -46,8 +46,8 @@ def _scan_task(task):
         return []
     if rotate:
         img = cv2.rotate(img, cv2.ROTATE_90_CLOCKWISE)
-    hits = scan.scan_segment(img, y0, y1, x0, x1, zoom, seg_idx)
-    return [(h.x, h.y, h.text, h.score, h.seg) for h in hits]
+    hits = scan.scan_segment(img, y0, y1, x0, x1, zoom, seg_idx, variant=variant)
+    return [(h.x, h.y, h.text, h.score, h.seg, h.h, h.variant) for h in hits]
 
 
 def main():
@@ -92,16 +92,20 @@ def main():
             plan.append((str(path), path.stem, name, band[0], band[1], zoom))
 
     tasks, owners = [], []
+    # F9 修复：缓存名必须与 run_all.scan_cached 的读取名**完全一致**
+    # （{stem}_{带}_{y0}-{y1}_seg{N}_{model}_{variant}_scan.json，且每路变体各一份），
+    # 否则预扫全部白跑。路数同 C.VOTES（orig + clahe）。
     for img_path, stem, name, y0, y1, zoom in plan:
-        cp = C.OUT_DIR / f"{stem}_{name}_{y0}-{y1}_seg{C.NSEG}_{C.OCR_MODEL}_scan.json"
-        if cp.exists() and not args.fresh:
-            print(f"  跳过（已有缓存）：{cp.name}")
-            continue
-        raw = scan.load_image(img_path, orient=False)
-        W = (raw.shape[0] if rotates[img_path] else raw.shape[1])
-        for i, (x0, x1) in enumerate(scan.segment_bounds(W)):
-            tasks.append((img_path, rotates[img_path], y0, y1, x0, x1, zoom, i))
-            owners.append((stem, name, y0, y1))
+        for variant in C.VOTES:
+            cp = C.OUT_DIR / f"{stem}_{name}_{y0}-{y1}_seg{C.NSEG}_{C.OCR_MODEL}_{variant}_scan.json"
+            if cp.exists() and not args.fresh:
+                print(f"  跳过（已有缓存）：{cp.name}")
+                continue
+            raw = scan.load_image(img_path, orient=False)
+            W = (raw.shape[0] if rotates[img_path] else raw.shape[1])
+            for i, (x0, x1) in enumerate(scan.segment_bounds(W)):
+                tasks.append((img_path, rotates[img_path], y0, y1, x0, x1, zoom, i, variant))
+                owners.append((stem, name, y0, y1, variant))
 
     if not tasks:
         print("\n没有需要跑的任务。")
@@ -113,11 +117,12 @@ def main():
         for i, out in enumerate(ex.map(_scan_task, tasks)):
             buckets.setdefault(owners[i], []).extend(out)
 
-    for (stem, name, y0, y1), hits in buckets.items():
-        cp = C.OUT_DIR / f"{stem}_{name}_{y0}-{y1}_seg{C.NSEG}_{C.OCR_MODEL}_scan.json"
+    for (stem, name, y0, y1, variant), hits in buckets.items():
+        cp = C.OUT_DIR / f"{stem}_{name}_{y0}-{y1}_seg{C.NSEG}_{C.OCR_MODEL}_{variant}_scan.json"
         hits.sort(key=lambda h: h[0])
         cp.write_text(json.dumps(
-            [{"x": h[0], "y": h[1], "text": h[2], "score": h[3], "seg": h[4]}
+            [{"x": h[0], "y": h[1], "text": h[2], "score": h[3], "seg": h[4],
+              "h": h[5], "variant": h[6]}
              for h in hits], ensure_ascii=False), encoding="utf-8")
         print(f"  写入 {cp.name}（{len(hits)} 块）")
 
