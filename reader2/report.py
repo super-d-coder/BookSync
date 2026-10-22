@@ -34,18 +34,7 @@ if hasattr(sys.stdout, "reconfigure"):
 from reader2 import config as C  # noqa: E402
 from reader2 import locate, rules, scan  # noqa: E402
 from reader2.build import build_records  # noqa: E402
-
-NUM = re.compile(r"^([A-Z]+)(\d+)(?:\.(\d+))?(?:-(\d+))?$")
-
-
-def sort_key(call_no: str):
-    """把分类号变成可排序的键：J8 < J8-43 < J80 < J722.4 < J732.5。"""
-    cls = (call_no or "").split("/")[0]
-    m = NUM.match(cls)
-    if not m:
-        return ("~", 0, 0, "")
-    letter, i, d, aux = m.groups()
-    return (letter, int(i), int(d or 0), aux or "")
+from reader2.rules import sort_key  # noqa: E402  逐位比较：J722.5 < J8-43 < J80
 
 
 def check_monotonic(records):

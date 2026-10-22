@@ -9,8 +9,7 @@
 """
 import re
 
-NUM = re.compile(r"^([A-Z]+)(\d+)(?:\.(\d+))?(?:-(\d+))?$")
-CUT = re.compile(r"^([A-Z])(\d+)(?:-(\d+))?$")
+from reader2.rules import sort_key  # 唯一实现在 rules.py（逐位比较，中图法层次十进制）
 
 # OCR 实测形近混淆（双向使用）。只收实测出现过的，不脑补。
 _CONFUSIONS = [
@@ -24,22 +23,6 @@ CONF = {}
 for a, b in _CONFUSIONS:
     CONF.setdefault(a, set()).add(b)
     CONF.setdefault(b, set()).add(a)
-
-
-def sort_key(call_no: str):
-    """完整索书号排序键（分类号 + 种次号），复本相等是允许的。"""
-    if not call_no:
-        return ("~", 0, 0, "", "", 0)
-    cls, _, cutter = (call_no or "").partition("/")
-    m = NUM.match(cls)
-    if not m:
-        return ("~", 0, 0, "", "", 0)
-    letter, i, d, aux = m.groups()
-    mc = CUT.match(cutter) if cutter else None
-    if mc:
-        cl, cn, caux = mc.groups()
-        return (letter, int(i), int(d or 0), aux or "", cl, int(cn))
-    return (letter, int(i), int(d or 0), aux or "", "", 0)
 
 
 def _variants(tok: str):

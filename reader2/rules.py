@@ -183,6 +183,83 @@ def compose(picked) -> str:
     return picked["cls"] or picked["cutter"] or ""
 
 
+# ─────────────────────────────────────────────────────────────
+# 索书号排序（唯一实现；correct.py / report.py 从这里 import）
+#
+# 中图法是层次十进制：类号数字**逐位比较**，不是按数值。
+#   H314 < H32（第 2 位 1<2）、J8 < J80（短串在前）、J722.5 < J80（J7 < J8）。
+# 特殊符号先后：无符号 < `-`(总论复分) < `(`(国家) < `=`(时代) < `:`(组配) < 数字。
+#   本地馆口径（大连）：`-` 排在 `0` 之前，所以 F-53 < F0、O4-09 < O4-1。
+# 种次号：字母 A→Z、数字逐位；`/`(卷次)、`-`(版本)、`·`(版次) 按其后数字，
+#   同现时按 / → - → · 的次序参与比较。
+# 册次 (1)(2)(3) 只区分复本，比较前剥掉（复本判为相等，对单调性检查零影响）。
+#
+# 依据：《中图法》排架通则 + 大连民族大学图书馆《排架方法》；
+# `J8 < J80` 由中图法第五版类目表（J8 上位类 → J80 下位类）与逐位比较双重确认。
+
+SORT_RULE = "dalian-default"
+
+# 字符权重：串尾(隐含,即前缀在前) < 符号 < 数字(逐位) < 字母。
+# 小数点排在符号之后、数字之前：J218 < J218-43 < J218.5 < J219。
+_SYM_RANK = {"-": 1, "(": 2, "=": 3, ":": 4, ".": 5}
+
+_CUTTER_SEG_RE = re.compile(r"([/\-·])(\d+)")
+
+
+def _char_ranks(s: str):
+    out = []
+    for ch in s:
+        if ch in _SYM_RANK:
+            out.append(_SYM_RANK[ch])
+        elif ch.isdigit():
+            out.append(10 + ord(ch) - 48)
+        elif "A" <= ch <= "Z":
+            out.append(100 + ord(ch))
+        else:
+            out.append(999)        # 认不出的字符：沉底，不报错
+    return tuple(out)
+
+
+def _cutter_key(cutter: str):
+    """种次号键：(主体逐位, 卷次/, 版本-, 版次·)。缺失段记 0（无后缀排在前）。"""
+    if not cutter:
+        return ((), 0, 0, 0)
+    m = re.search(r"[/\-·]", cutter)
+    base = cutter if not m else cutter[: m.start()]
+    rest = "" if not m else cutter[m.start():]
+    vol = ver = ed = 0
+    for sep, num in _CUTTER_SEG_RE.findall(rest):
+        n = int(num)
+        if sep == "/":
+            vol = vol or n
+        elif sep == "-":
+            ver = ver or n
+        else:
+            ed = ed or n
+    return (_char_ranks(base), vol, ver, ed)
+
+
+def sort_key(call_no: str):
+    """`分类号/种次号` 的全序键（规则 dalian-default，见上方注释）。
+
+    空串 / 完全不可解析的输入排在最后（首元素 1），结构恒定、可互比。
+    """
+    s = call_no or ""
+    out = []
+    for ch in s:
+        o = ord(ch)
+        if 0xFF01 <= o <= 0xFF5E:      # 全角转半角
+            ch = chr(o - 0xFEE0)
+        out.append(ch)
+    s = re.sub(r"\s+", "", "".join(out)).upper()
+    if not s:
+        return (1, (), ((), 0, 0, 0))
+    cls, _, cutter = s.partition("/")
+    # 册次只出现在种次号末尾；类号里的 (516) 是国家区分号，不能剥
+    cutter = re.sub(r"\(\d+\)$", "", cutter)
+    return (0, _char_ranks(cls), _cutter_key(cutter))
+
+
 def norm_callno(s: str) -> str:
     """比对用规范化：去掉册次 (1)/(2)、去掉空白、统一大写。"""
     s = normalize(s or "")
