@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS items(
   cls_score REAL, cutter_score REAL,
   title_text TEXT, flags TEXT,
   barcode TEXT,
+  corrected_title TEXT,        -- 人工改索书号后，从书目库回填的正确书名
   verdict TEXT CHECK(verdict IN ('ok','misplaced','suspect')),
   reason  TEXT,
   target_side TEXT, target_cell TEXT,
@@ -98,4 +99,10 @@ def connect(db_path=None) -> sqlite3.Connection:
 
 def init_db(conn: sqlite3.Connection):
     conn.executescript(SCHEMA)
+    # 轻量迁移：老库补列（SQLite 不支持 ADD COLUMN IF NOT EXISTS）
+    for table, col, typ in (("items", "corrected_title", "TEXT"),):
+        try:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
+        except sqlite3.OperationalError:
+            pass
     conn.commit()

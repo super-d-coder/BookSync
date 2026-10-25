@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from reader2.rules import sort_key  # noqa: E402
+from reader2.rules import norm_callno, sort_key  # noqa: E402
 from server.db import connect, init_db  # noqa: E402
 
 XLSX = ROOT / "data/reference/3.4阅览室图书每列索书号--条形号.xlsx"
@@ -60,22 +60,34 @@ def chain_order(cell_id: str):
 
 
 def find_anomalies(cells):
-    """台账：空位 / 起点>终点 / 与链上前一格不衔接。只标记，不改数据。"""
+    """台账：空位 / 起点>终点 / 本格终点越界。只标记，不改数据。
+
+    ★ 2026-10-25 修：原先判的是「本格起点 < 前一格终点」→ 把账记在**下一格**头上。
+    实测 34B-4-3 的终点 J652.1/L712 横跨 6 个格（原表填写错误），旧逻辑却把
+    34B-4-4 标成 gap，于是 4-3 那条越界区间继续参与判定，把 5-2 的正常书判成
+    「落在多个格区间」。现在改为按**本格终点越过了后面几格的起点**来判，
+    账记在真正的坏格上。相邻格之间「终点 < 下一格起点」属正常（格内本来就稀疏），不记。
+    """
     out = {}
     ordered = sorted(cells, key=chain_order)
-    prev_cid, prev_to = None, None
-    for cid in ordered:
+    for i, cid in enumerate(ordered):
         frm, to = cells[cid]
         if frm is None and to is None:
             out[cid] = ("empty", "馆方表记为空位（------）")
             continue
         if frm and to and sort_key(frm) > sort_key(to):
             out[cid] = ("inverted", f"起点 {frm} > 终点 {to}")
-        elif prev_to and frm and sort_key(frm) < sort_key(prev_to):
-            out[cid] = ("gap", f"起点 {frm} < 前一格({prev_cid})终点 {prev_to}")
-        prev_cid = cid
-        if to:
-            prev_to = to
+            continue
+        if not to:
+            continue
+        kt = sort_key(to)
+        covered = [c for c in ordered[i + 1:]
+                   if cells[c][0] and sort_key(cells[c][0]) < kt]
+        if covered:
+            nxt = covered[0]
+            out[cid] = ("overrun",
+                        f"本格终点 {to} 越过了后面 {len(covered)} 格的起点"
+                        f"（下一格 {nxt} 起点 {cells[nxt][0]}），疑为原表填写错误，需馆方核对")
     return out
 
 
@@ -155,19 +167,55 @@ def import_catalog(conn):
     return n
 
 
+def import_truth_catalog(conn):
+    """人工复核过的 J 类真值（`data/truth/34B-5-2.export.json`）→ catalog 临时库。
+
+    **只覆盖 34B-5-2 这一格、32 本，且没有真实条码**（条码列由 `TRUTH-…` 占位）。
+    它只用来验证「识别结果 ↔ 书目库」这条通路能不能跑通，**不能当作识别准确率的证据**
+    —— 同一份数据既是真值又是库，属于循环验证。真实库到位后应整表替换。
+    """
+    import json
+    src = ROOT / "data/truth/34B-5-2.export.json"
+    if not src.exists():
+        return 0
+    data = json.loads(src.read_text(encoding="utf-8"))
+    cell = data.get("cell_id") or "34B-5-2"
+    conn.execute("DELETE FROM catalog WHERE shelf_cell=? AND location LIKE '临时库%'", (cell,))
+    n = 0
+    for b in data.get("books", []):
+        call_no = norm_callno(b.get("call_no") or "")
+        if not call_no:
+            continue
+        n += 1
+        conn.execute(
+            "INSERT OR REPLACE INTO catalog(barcode,title,author,call_no,shelf_side,"
+            "shelf_cell,location,status) VALUES(?,?,?,?,?,?,?,?)",
+            (f"TRUTH-{cell}-{n:02d}", b.get("title"), b.get("author"), call_no,
+             SIDE, cell, "临时库·真值派生（仅供演示）", "reviewed"))
+    return n
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--catalog", action="store_true", help="同时导入 I 类在馆清单（慢）")
+    ap.add_argument("--catalog-truth", action="store_true",
+                    help="导入人工复核的 J 类真值当临时书目库（仅 34B-5-2 一格）")
     args = ap.parse_args()
     conn = connect()
-    n_cells, anomalies, n_cat = seed(conn, with_catalog=args.catalog)
+    n_cells, anomalies, n_cat = seed(conn)
+    if args.catalog:
+        n_cat = import_catalog(conn)
+    n_truth = import_truth_catalog(conn) if args.catalog_truth else 0
+    conn.commit()
     print(f"cells: {n_cells} 格（{SIDE}）")
     print(f"cell_ranges: {conn.execute('SELECT COUNT(*) FROM cell_ranges').fetchone()[0]} 行")
     print(f"anomaly 台账: {len(anomalies)} 格")
     for cid, (kind, detail) in sorted(anomalies.items()):
         print(f"  {cid:10s} {kind:9s} {detail}")
     if n_cat:
-        print(f"catalog: {n_cat} 行")
+        print(f"catalog（馆方 I 类）: {n_cat} 行")
+    if n_truth:
+        print(f"catalog（临时库·J 类真值）: {n_truth} 行")
     print(f"rounds: {[dict(r) for r in conn.execute('SELECT round_id,name,status FROM rounds')]}")
 
 

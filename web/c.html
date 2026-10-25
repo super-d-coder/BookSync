@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BookSync · 识别详情</title>
+<style>
+  :root{--green:#2ea043;--red:#cf222e;--yellow:#bf8700;--ink:#24292f;--mute:#57606a;--line:#d0d7de;--blue:#0969da}
+  *{box-sizing:border-box}
+  body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;margin:0;background:#f6f8fa;color:var(--ink)}
+  header{background:var(--ink);color:#fff;padding:10px 16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  header a{color:#9ec5fe;text-decoration:none;font-size:13px}
+  header .t{font-size:16px;font-weight:600}
+  header .meta{font-size:12px;color:#c9d1d9}
+  main{display:grid;grid-template-columns:minmax(320px,40%) 1fr;gap:14px;padding:14px;max-width:1500px;margin:0 auto;align-items:start}
+  @media (max-width:900px){main{grid-template-columns:1fr}}
+  .card{background:#fff;border:1px solid var(--line);border-radius:10px}
+  .pane{position:sticky;top:14px}
+  .pane img.ov{width:100%;display:block;border-radius:10px 10px 0 0;cursor:zoom-in}
+  .pane .cap{padding:8px 12px;font-size:12px;color:var(--mute);border-top:1px solid var(--line)}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid #eee}
+  .chip{font-size:13px;padding:4px 10px;border-radius:20px;background:#f6f8fa;border:1px solid var(--line)}
+  .chip b{font-size:15px}
+  .chip.g b{color:var(--green)} .chip.y b{color:var(--yellow)} .chip.r b{color:var(--red)} .chip.c b{color:var(--blue)}
+  .bar{height:6px;background:#eaeef2;margin:0 12px 10px;border-radius:4px;overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--green);width:0;transition:width .25s}
+  .tools{display:flex;gap:8px;align-items:center;padding:0 12px 10px;flex-wrap:wrap}
+  .tools button{font-size:13px;padding:5px 12px;border-radius:7px;border:1px solid var(--line);background:#fff;cursor:pointer}
+  .tools button.on{background:#ddf4ff;border-color:#54aeff;color:var(--blue);font-weight:600}
+  .tools .kbd{font-size:12px;color:var(--mute)}
+  table{width:100%;border-collapse:collapse}
+  td{padding:8px 10px;border-top:1px solid #eee;vertical-align:middle;font-size:14px}
+  tr.row.cur td{background:#fff8c5}
+  tr.row.arch td{background:#f2fbf4}
+  tr.row.res td{background:#f6f8fa;color:#8b949e}
+  tr.row.res .cn{text-decoration:line-through}
+  .thumb{width:40px;height:72px;object-fit:cover;border-radius:5px;border:1px solid var(--line);cursor:zoom-in;background:#f6f8fa}
+  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:middle}
+  .dot.g{background:var(--green)} .dot.y{background:var(--yellow)} .dot.r{background:var(--red)} .dot.x{background:#8b949e}
+  .cn{font-family:ui-monospace,Menlo,monospace;font-size:14px;font-weight:600;white-space:nowrap}
+  .old{font-size:11px;color:#8b949e;text-decoration:line-through;margin-left:4px;font-weight:400}
+  .tt{font-size:12px;color:var(--mute);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rs{font-size:12px;color:var(--yellow);max-width:330px}
+  .hintline{font-size:11.5px;color:var(--blue);margin-top:3px;max-width:330px}
+  .sug{font-size:12px;color:var(--red);margin-top:3px;font-weight:600}
+  .acts{white-space:nowrap}
+  .acts button{font-size:12.5px;padding:4px 8px;margin-right:4px;border-radius:6px;border:1px solid var(--line);
+               background:#fff;cursor:pointer}
+  .acts button:hover{background:#f0f6ff}
+  .acts button.on{font-weight:700}
+  .acts .a-ok{border-color:var(--green);color:#1a7f37}
+  .acts .a-ok.on{background:var(--green);color:#fff}
+  .acts .a-fix{border-color:#8250df;color:#8250df}
+  .acts .a-fix.on{background:#8250df;color:#fff}
+  .acts .a-red{border-color:var(--red);color:var(--red)}
+  .acts .a-red.on{background:var(--red);color:#fff}
+  .acts .a-un{border-color:var(--yellow);color:#9a6700}
+  .acts .a-un.on{background:var(--yellow);color:#fff}
+  .acts .a-shelf{border-color:var(--blue);color:var(--blue)}
+  .acts .a-shelf.on{background:var(--blue);color:#fff}
+  .badge{font-size:11px;padding:2px 7px;border-radius:10px;background:#eaeef2;color:#57606a;margin-left:6px}
+  .badge.lib{background:#ddf4ff;color:var(--blue)}
+  .badge.st{background:#dafbe1;color:#1a7f37}
+  .badge.rd{background:#ffebe9;color:var(--red)}
+  dialog{border:none;border-radius:12px;padding:16px;max-width:96vw;max-height:94vh;background:#fff}
+  dialog::backdrop{background:rgba(0,0,0,.75)}
+  dialog img{max-width:92vw;max-height:82vh;display:block}
+  #fixDlg input{font-size:16px;padding:8px 10px;width:100%;border:1px solid var(--line);border-radius:8px;
+                font-family:ui-monospace,Menlo,monospace;margin:6px 0 4px}
+  #fixDlg .hint{font-size:12px;color:var(--mute);margin-bottom:10px}
+  .empty{padding:40px;text-align:center;color:var(--mute)}
+  .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:24px;background:#24292f;color:#fff;
+         padding:8px 16px;border-radius:20px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}
+  .toast.show{opacity:1}
+</style>
+</head>
+<body>
+<header>
+  <span class="t" id="hCell">…</span>
+  <span class="meta" id="hMeta"></span>
+  <span style="flex:1"></span>
+  <a href="/app/pc.html">← 看板</a>
+  <a href="/app/m.html">+ 再拍一格</a>
+</header>
+
+<main>
+  <div class="card pane">
+    <img class="ov" id="ovImg" alt="标记图" title="点击放大">
+    <div class="cap" id="ovCap">加载中…</div>
+  </div>
+
+  <div class="card">
+    <div class="chips" id="chips"></div>
+    <div class="bar"><i id="barI"></i></div>
+    <div class="tools">
+      <button id="fAll" class="on">全部</button>
+      <button id="fTodo">只看待处理</button>
+      <button id="fArch">只看已归档</button>
+      <span class="kbd">键盘：j/k 移动 · 1 确认 · 2 改号 · 3 错架 · 4 读不出 · 5 归位 · 空格看大图</span>
+    </div>
+    <table><tbody id="rows"></tbody></table>
+    <div class="empty" id="empty" style="display:none">没有符合条件的条目</div>
+  </div>
+</main>
+
+<dialog id="lb"><img id="lbImg" alt="证据图"></dialog>
+
+<dialog id="fixDlg">
+  <div style="font-weight:600;font-size:15px" id="fixTitle">修正索书号</div>
+  <div class="hint">书确实在这一格，但机器读错了 → 改成正确的索书号。<br>
+    系统会去书目库按这个号查正确书名，一起更正（查不到、或库里有多本就只改号）。原始读数会保留在记录里。</div>
+  <input id="fixInput" placeholder="例如 J652.1/D582">
+  <div style="display:flex;gap:8px;justify-content:flex-end">
+    <button onclick="document.getElementById('fixDlg').close()">取消</button>
+    <button id="fixSave" style="background:#8250df;color:#fff;border:none;border-radius:8px;padding:8px 16px">保存并归档</button>
+  </div>
+</dialog>
+
+<dialog id="redDlg">
+  <div style="font-weight:600;font-size:15px" id="redTitle">标记为错架</div>
+  <div class="hint">这本书确实不该在这一格。如果机器也读错了，请把输入框改成书标上的正确索书号 ——
+    系统按它反查应归哪一格（区间 + 真值库两路）。</div>
+  <input id="redInput" placeholder="正确索书号（可改）">
+  <div style="display:flex;gap:8px;justify-content:flex-end">
+    <button onclick="document.getElementById('redDlg').close()">取消</button>
+    <button id="redSave" style="background:var(--red);color:#fff;border:none;border-radius:8px;padding:8px 16px">确认错架</button>
+  </div>
+</dialog>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const API='/api/v1';
+const CAP=new URLSearchParams(location.search).get('capture');
+let items=[], filter='all', cur=-1, fixIdx=-1, CUR_CELL=null;
+
+const ARCH=['auto_ok','ok','archived_fixed'];
+const isArch=it=>ARCH.includes(it.state);
+const isRes=it=>it.state==='reshelved';
+const isRed=it=>it.state==='misplaced';
+const isTodo=it=>!isArch(it)&&!isRes(it);
+
+function toast(msg,ms=1800){const t=document.getElementById('toast');t.textContent=msg;t.className='toast show';
+  clearTimeout(t._h);t._h=setTimeout(()=>t.className='toast',ms);}
+
+async function boot(){
+  if(!CAP){document.getElementById('ovCap').textContent='缺少 ?capture= 参数';return;}
+  const r=await fetch(`${API}/captures/${CAP}`);
+  if(!r.ok){document.getElementById('ovCap').textContent='找不到这次拍摄（可能已被清除）';return;}
+  const cap=await r.json();
+  items=cap.items||[];
+  CUR_CELL=cap.cell_id||null;
+  document.getElementById('hCell').textContent='格位 '+(cap.cell_id||'?');
+  document.getElementById('hMeta').textContent=
+    `${cap.created_at} · ${cap.engine?.version||''} · ${cap.engine?.elapsed_ms||0}ms`+
+    (cap.cell_source==='barcode'?' · 条码解码':cap.cell_source==='manual'?' · 手输格号':'');
+  const ov=document.getElementById('ovImg');
+  if(cap.overlay_url){ov.src=cap.overlay_url+'?t='+Date.now();
+    ov.onclick=()=>{document.getElementById('lbImg').src=ov.src;document.getElementById('lb').showModal();};}
+  else ov.style.display='none';
+  document.getElementById('ovCap').textContent='绿=已归档，黄=待处理，红=错架。点缩略图看证据放大图。';
+  render();
+  if(location.hash.startsWith('#item-')){
+    const id=location.hash.slice(6), idx=items.findIndex(i=>String(i.item_id)===id);
+    if(idx>=0){ if(filter!=='all'){filter='all';setF('fAll');} cur=idx; render();
+      document.getElementById('item-'+id)?.scrollIntoView({block:'center'}); }
+  }
+}
+
+function counts(){
+  return {n:items.length,
+    arch:items.filter(isArch).length,
+    todo:items.filter(isTodo).length,
+    red:items.filter(isRed).length,
+    res:items.filter(isRes).length,
+    lib:items.filter(i=>(i.catalog||[]).length).length};
+}
+
+function render(){
+  const c=counts();
+  document.getElementById('chips').innerHTML=
+    `<span class="chip">共 <b>${c.n}</b> 本</span>`+
+    `<span class="chip g">已归档 <b>${c.arch}</b></span>`+
+    `<span class="chip y">待处理 <b>${c.todo}</b></span>`+
+    `<span class="chip r">错架 <b>${c.red}</b></span>`+
+    `<span class="chip">已归位 <b>${c.res}</b></span>`+
+    `<span class="chip c">库中命中 <b>${c.lib}</b></span>`;
+  const done=c.arch+c.res;
+  document.getElementById('barI').style.width=(c.n? (done/c.n*100):0)+'%';
+
+  const vis=items.map((it,i)=>({it,i})).filter(({it})=>
+    filter==='all'?true:filter==='todo'?isTodo(it):(isArch(it)||isRes(it)));
+
+  document.getElementById('rows').innerHTML=vis.map(({it,i})=>{
+    const lib=(it.catalog||[]).length;
+    const dot=isArch(it)?'g':isRed(it)?'r':isRes(it)?'x':'y';
+    const cls=isArch(it)?'arch':isRes(it)?'res':'';
+    const badge=it.state==='archived_fixed'?'<span class="badge st">已修正</span>'
+      :isArch(it)&&it.state!=='auto_ok'?'<span class="badge st">已确认</span>'
+      :isRed(it)?'<span class="badge rd">错架</span>'
+      :it.state==='unreadable'?'<span class="badge">读不出</span>':'';
+    const thumb=it.evidence_url
+      ? `<img class="thumb" src="${it.evidence_url}" loading="lazy" data-full="${it.evidence_url}">`
+      : `<div class="thumb" style="display:flex;align-items:center;justify-content:center;font-size:11px;color:#8b949e">无图</div>`;
+    const old=(it.corrected_call_no&&it.corrected_call_no!==it.call_no)
+      ? `<span class="old" title="机器原始读数">${it.call_no||''}</span>`:'';
+    const oldT=(it.corrected_title&&it.title_text&&it.corrected_title!==it.title_text)
+      ? `<span class="old" title="机器原始书名">${it.title_text}</span>`:'';
+    let sug='';
+    if(it.state==='misplaced'){
+      const s=it.suggest||{};
+      const tgt=s.by_range||s.by_chain||s.by_catalog;
+      const how=s.by_range?'':s.by_chain?'（落在两格缝隙，按顺序应归）':'（真值库）';
+      sug=`<div class="sug">`+(tgt
+        ? '应归 '+tgt+how+(s.by_range&&s.by_catalog&&s.by_range!==s.by_catalog
+            ? `；真值库记录在 ${s.by_catalog}`:'')
+        : (s.by_range_ambiguous?'应归：多个格区间都包含它（区间表有重叠，需人工判断）'
+                               :'应归：库与区间表都定位不到'))+`</div>`;
+    } else if(it.state==='archived_fixed'){
+      const s=it.suggest||{}, tgt=s.by_range||s.by_chain||s.by_catalog;
+      if(tgt && CUR_CELL && tgt!==CUR_CELL)
+        sug=`<div class="sug" style="color:var(--blue)">提示：修正后按区间应归 ${tgt}，与当前格不同</div>`;
+    }
+    return `<tr class="row ${cls}${i===cur?' cur':''}" data-i="${i}" id="item-${it.item_id}">
+      <td style="width:60px">${thumb}</td>
+      <td><span class="dot ${dot}"></span><span style="color:#57606a;font-size:12px">#${it.seq}</span></td>
+      <td><div class="cn">${it.call_no_final||'—'}${old}${lib?'<span class="badge lib">库✓</span>':''}</div>
+          <div class="tt" title="${(it.title_final||'').replace(/"/g,'')}">${it.title_final||''}${oldT}</div>${sug}</td>
+      <td><div class="rs">${isArch(it)&&it.state!=='auto_ok'?'' : (it.reason||'')}</div>
+          ${(!isArch(it)&&it.hint)?`<div class="hintline">→ ${it.hint}</div>`:''}</td>
+      <td class="acts">
+        <button class="a-ok ${it.review==='ok'?'on':''}" data-act="ok" data-i="${i}" title="确认无误，归档">✔</button>
+        <button class="a-fix ${it.review==='fixed'?'on':''}" data-act="fixed" data-i="${i}" title="识别错但书在本格：改索书号">✎</button>
+        <button class="a-red ${isRed(it)?'on':''}" data-act="misplaced" data-i="${i}" title="确实错架">✘</button>
+        <button class="a-un ${it.state==='unreadable'?'on':''}" data-act="unreadable" data-i="${i}" title="读不出">?</button>
+        <button class="a-shelf ${isRes(it)?'on':''}" data-act="reshelve" data-i="${i}" title="已归位">📥</button>
+        ${badge}
+      </td></tr>`;
+  }).join('');
+  document.getElementById('empty').style.display=vis.length?'none':'block';
+  if(cur<0||cur>=items.length) cur=vis.length?vis[0].i:-1;
+  wire();
+}
+
+function wire(){
+  document.querySelectorAll('.thumb[data-full]').forEach(img=>{
+    img.onclick=e=>{e.stopPropagation();document.getElementById('lbImg').src=img.dataset.full;
+      document.getElementById('lb').showModal();};
+  });
+  document.querySelectorAll('button[data-act]').forEach(b=>{
+    b.onclick=e=>{e.stopPropagation();doAct(parseInt(b.dataset.i),b.dataset.act);};
+  });
+  document.querySelectorAll('tr.row').forEach(tr=>{
+    tr.onclick=()=>{cur=parseInt(tr.dataset.i);render();};
+  });
+}
+
+async function doAct(i,act){
+  const it=items[i];
+  if(act==='fixed'){                     // 改索书号（书在本格）→ 归档
+    fixIdx=i;
+    document.getElementById('fixTitle').textContent='修正索书号 · 第 '+it.seq+' 本';
+    const inp=document.getElementById('fixInput');
+    inp.value=it.corrected_call_no||it.call_no||'';
+    document.getElementById('fixDlg').showModal();
+    setTimeout(()=>inp.select(),50);
+    return;
+  }
+  if(act==='misplaced'){                 // 标错架 → 先确认/修正索书号，再反查应归
+    fixIdx=i;
+    document.getElementById('redTitle').textContent='标记为错架 · 第 '+it.seq+' 本';
+    const inp=document.getElementById('redInput');
+    inp.value=it.corrected_call_no||it.call_no||'';
+    document.getElementById('redDlg').showModal();
+    setTimeout(()=>inp.select(),50);
+    return;
+  }
+  await post(i, act==='reshelve'?'reshelve':'review',
+             act==='reshelve'?'done':act, null);
+}
+
+document.getElementById('redSave').onclick=async()=>{
+  const v=document.getElementById('redInput').value.trim();
+  document.getElementById('redDlg').close();
+  const it=items[fixIdx];
+  const corrected=(v && v!==(it.call_no||'')) ? v : null;
+  await post(fixIdx,'review','misplaced',corrected);
+};
+
+document.getElementById('fixSave').onclick=async()=>{
+  const v=document.getElementById('fixInput').value.trim();
+  if(!v){toast('请填写正确的索书号');return;}
+  document.getElementById('fixDlg').close();
+  await post(fixIdx,'review','fixed',v);
+};
+
+async function post(i,type,result,corrected){
+  const it=items[i];
+  const body={type,result,operator:'现场'};
+  if(corrected) body.corrected_call_no=corrected;
+  const r=await fetch(`${API}/items/${it.item_id}/actions`,{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const d=await r.json();
+  if(d.error){toast('失败：'+d.error.message);return;}
+  // 本地即时生效
+  if(type==='review'){
+    it.review=result;
+    it.corrected_call_no=corrected||null;
+    it.call_no_final=corrected||it.call_no;
+    if(d.catalog_title){ it.corrected_title=d.catalog_title; it.title_final=d.catalog_title; }
+  } else {
+    it.reshelved=new Date().toISOString().slice(0,19).replace('T',' ');
+  }
+  // 重新算状态与「应归」
+  it.state = it.reshelved ? 'reshelved'
+    : result==='ok' ? 'ok'
+    : result==='fixed' ? 'archived_fixed'
+    : result==='misplaced' ? 'misplaced'
+    : result==='unreadable' ? 'unreadable'
+    : (it.verdict==='ok'?'auto_ok':'suspect');
+  it.suggest = d.suggest || null;
+
+  if(result==='misplaced'){
+    const s=it.suggest;
+    const tgt=s&&(s.by_range||s.by_chain||s.by_catalog);
+    toast(tgt ? `已标错架 · 应归 ${tgt}` : '已标错架（定位不到应归格，请人工判断）');
+  } else if(result==='fixed'){
+    if(d.catalog_title) toast('已按书目库补正书名并归档：'+d.catalog_title, 2600);
+    else toast('已修正并归档'+(d.catalog_note?'（'+d.catalog_note+'）':''), 2600);
+  }
+  else if(result==='ok') toast('已确认，归档');
+  else if(result==='unreadable') toast('已标读不出（仍待处理）');
+  else toast('已标记归位');
+  render();
+}
+
+document.getElementById('fAll').onclick=()=>{filter='all';setF('fAll');render();};
+document.getElementById('fTodo').onclick=()=>{filter='todo';setF('fTodo');render();};
+document.getElementById('fArch').onclick=()=>{filter='arch';setF('fArch');render();};
+function setF(id){['fAll','fTodo','fArch'].forEach(x=>document.getElementById(x).classList.toggle('on',x===id));}
+
+document.addEventListener('keydown',e=>{
+  if(document.getElementById('fixDlg').open||document.getElementById('redDlg').open) return;
+  if(!items.length) return;
+  const vis=items.map((it,i)=>({it,i})).filter(({it})=>
+    filter==='all'?true:filter==='todo'?isTodo(it):(isArch(it)||isRes(it))).map(x=>x.i);
+  const p=vis.indexOf(cur);
+  if(e.key==='j'){cur=vis[Math.min(vis.length-1,p+1)];render();e.preventDefault();}
+  else if(e.key==='k'){cur=vis[Math.max(0,p-1)];render();e.preventDefault();}
+  else if('12345'.includes(e.key)&&cur>=0){
+    const map={'1':'ok','2':'fixed','3':'misplaced','4':'unreadable','5':'reshelve'};
+    doAct(cur,map[e.key]);e.preventDefault();
+  } else if(e.key===' '&&cur>=0){
+    const it=items[cur];
+    if(it.evidence_url){document.getElementById('lbImg').src=it.evidence_url;
+      document.getElementById('lb').showModal();}
+    e.preventDefault();
+  }
+});
+
+boot();
+document.getElementById('lb').addEventListener('click',e=>{if(e.target.id==='lb')e.target.close();});
+</script>
+</body>
+</html>
