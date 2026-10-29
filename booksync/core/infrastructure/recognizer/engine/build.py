@@ -17,9 +17,9 @@
 """
 from typing import Dict, List
 
-from reader2 import config as C
-from reader2 import rules, title
-from reader2.scan import Hit, dedup
+from . import config as C
+from . import rules, title
+from .scan import Hit, dedup
 
 SKIP_COST = 50.0   # 让某个 token 落单的代价；需与「平均配对距离」同量级
 MAX_PAIR_D = 120   # 超过此 x 距离的两块不允许配对

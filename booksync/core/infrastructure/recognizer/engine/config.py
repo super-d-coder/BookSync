@@ -1,14 +1,26 @@
 # -*- coding: utf-8 -*-
-"""reader2 全局参数。
+"""engine 全局参数。
 
 所有可调项集中在这里：改参数不改逻辑，跑出来的数字就能对上是谁改的。
 当前数值针对 data/book/1.jpg（34B-5-2 格）标定。
 """
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+def _project_root() -> Path:
+    """向上找项目根（同时有 main.py 和 booksync/ 的那一层）。
+
+    不用 parents[N] 数层数 —— 文件一挪层数就变，那种写法迟早悄悄指错地方。
+    """
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        if (parent / "main.py").exists() and (parent / "booksync").is_dir():
+            return parent
+    return here.parents[5]
+
+
+ROOT = _project_root()
 DATA_DIR = ROOT / "data" / "book"
-OUT_DIR = ROOT / "reader2" / "out"
+OUT_DIR = ROOT / "data" / "runtime" / "cache"
 TRUTH_FILE = ROOT / "data" / "truth" / "34B-5-2.export.json"
 
 # ── 条带定位（原图像素 y 范围）─────────────────────────────────

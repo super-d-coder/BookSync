@@ -16,7 +16,7 @@
 也直接量化了「多拍一张值不值」。
 
 用法：
-    python reader2/report.py data/book/*.jpg
+    python -m booksync.core.infrastructure.recognizer.engine.report data/book/*.jpg
 """
 import json
 import re
@@ -24,17 +24,14 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-from reader2 import config as C  # noqa: E402
-from reader2 import locate, rules, scan  # noqa: E402
-from reader2.build import build_records  # noqa: E402
-from reader2.rules import sort_key  # noqa: E402  逐位比较：J722.5 < J8-43 < J80
+from . import config as C  # noqa: E402
+from . import locate, rules, scan  # noqa: E402
+from .build import build_records  # noqa: E402
+from .rules import sort_key  # noqa: E402  逐位比较：J722.5 < J8-43 < J80
 
 
 def check_monotonic(records):

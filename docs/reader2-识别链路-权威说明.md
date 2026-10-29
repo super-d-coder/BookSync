@@ -1,5 +1,12 @@
 # reader2 识别链路 · 权威说明
 
+> ⚠ **2026-10-29 路径变更**：本文写的 `reader2/xxx.py` 已并入
+> `booksync/core/infrastructure/recognizer/engine/xxx.py`。
+> **文件名不变、行号不变**，只有 import 从 `from reader2 import ...` 改成了包内相对导入。
+> 读本文时按这个映射换路径即可。引擎逻辑一行未改，并已验证基线一致
+> （`1处理.jpg`：31 条 / 28 正确）。
+
+
 > **本文的唯一依据是 `reader2/` 源码 + `reader2/out/` 实际产物 + `data/truth/` 真值文件。**
 > 不引用任何其他文档，也不假设你读过任何其他文档 —— 每条"字段含义"都能在代码里指到行。
 >

@@ -22,7 +22,11 @@ from pathlib import Path
 
 CORE_DIR = Path(__file__).resolve().parents[2]   # booksync/core
 PKG_DIR = CORE_DIR.parent                       # booksync
-DB_PATH = PKG_DIR / "data" / "booksync.db"
+PROJECT_ROOT = PKG_DIR.parent                   # 项目根
+
+# 运行数据统一放在项目根的 data/runtime/ —— 与 data/reference（馆方凭证，
+# 必须入库）分开。这样 .gitignore 只需一句话，不会漏掉某个新产物。
+DB_PATH = PROJECT_ROOT / "data" / "runtime" / "booksync.db"
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
 
 

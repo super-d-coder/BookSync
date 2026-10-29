@@ -10,7 +10,8 @@ from pathlib import Path
 from ..infrastructure.db.connection import DB_PATH as _DEFAULT_DB_PATH
 
 PKG_DIR = Path(__file__).resolve().parents[2]      # booksync/
-DATA_DIR = Path(os.environ.get("BOOKSYNC_DATA", PKG_DIR / "data"))
+PROJECT_ROOT = PKG_DIR.parent                      # 项目根
+DATA_DIR = Path(os.environ.get("BOOKSYNC_DATA", PROJECT_ROOT / "data" / "runtime"))
 
 # 默认值来自 infrastructure/db/connection.py（那里是唯一真值源），
 # 这里只负责"允许环境变量覆盖"。两处各写一个常量是上一版的问题，已合并。
@@ -22,7 +23,7 @@ TMP_DIR = DATA_DIR / "tmp"            # 引擎要文件路径，用完即弃
 WEB_DIR = PKG_DIR / "web"             # 前端静态文件（无构建，改完刷新即生效）
 
 ENGINE = os.environ.get("BOOKSYNC_ENGINE", "real")
-"""'real' = 调 reader2 整带直链；以后换引擎时在这里加一个分支。"""
+"""'real' = 调内置引擎（recognizer/engine/，整带直读）；换引擎时在这里加分支。"""
 
 MIN_BARCODE_PX = float(os.environ.get("BOOKSYNC_MIN_BARCODE_PX", 200))
 """覆盖 SubmitPolicy 的默认值。默认值本身在 domain 里。"""

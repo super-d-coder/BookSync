@@ -6,8 +6,8 @@
 之后复用 —— 段与段之间本来就没有依赖。
 
 用法（项目根目录）：
-    python reader2/prefetch.py data/book/*.jpg --jobs 4
-    python reader2/prefetch.py data/book/2.jpg --fresh
+    python -m booksync.core.infrastructure.recognizer.engine.prefetch data/book/*.jpg --jobs 4
+    python -m booksync.core.infrastructure.recognizer.engine.prefetch data/book/2.jpg --fresh
 """
 import argparse
 import json
@@ -15,9 +15,6 @@ import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
@@ -40,7 +37,7 @@ def _scan_task(task):
     """
     img_path, rotate, y0, y1, x0, x1, zoom, seg_idx, variant = task
     import cv2
-    from reader2 import scan
+    from . import scan
     img = scan.load_image(img_path, orient=False)
     if img is None:
         return []
@@ -62,7 +59,7 @@ def main():
                          "长边超过 DET_LIMIT(2000) 就会被 OCR 内部缩放、字高下降。")
     args = ap.parse_args()
 
-    from reader2 import config as C, locate, scan
+    from . import config as C, locate, scan
     if args.model:
         C.OCR_MODEL = args.model
     if args.nseg:

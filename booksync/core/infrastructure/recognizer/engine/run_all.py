@@ -2,11 +2,11 @@
 """端到端入口：读格位码 -> 扫书标带 / 书脊带 -> 装配 -> 对真值评估 -> 出报告。
 
 用法（在项目根目录）：
-    python reader2/run_all.py                          # 默认跑 data/book/1.jpg
-    python reader2/run_all.py data/book/2.jpg
-    python reader2/run_all.py data/book/1处理.jpg --label 1760 2200 --spine 125 1760
-    python reader2/run_all.py --fresh                  # 忽略扫描缓存，重新跑 OCR
-    python reader2/run_all.py --no-truth               # 没有真值的图，只出结果不评估
+    python -m booksync.core.infrastructure.recognizer.engine.run_all                          # 默认跑 data/book/1.jpg
+    python -m booksync.core.infrastructure.recognizer.engine.run_all data/book/2.jpg
+    python -m booksync.core.infrastructure.recognizer.engine.run_all data/book/1处理.jpg --label 1760 2200 --spine 125 1760
+    python -m booksync.core.infrastructure.recognizer.engine.run_all --fresh                  # 忽略扫描缓存，重新跑 OCR
+    python -m booksync.core.infrastructure.recognizer.engine.run_all --no-truth               # 没有真值的图，只出结果不评估
 
 两条带子的 y 范围默认取 config.py（针对 1.jpg 标定）。换一张构图不同的图时，
 用 --label / --spine 覆盖即可 —— 这是目前唯一需要人工介入的地方。
@@ -22,13 +22,10 @@ from pathlib import Path
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 
-from reader2 import config as C  # noqa: E402
-from reader2 import locate, rules, scan  # noqa: E402
-from reader2.build import build_records  # noqa: E402
+from . import config as C  # noqa: E402
+from . import locate, rules, scan  # noqa: E402
+from .build import build_records  # noqa: E402
 
 
 def write_image(path, img):
@@ -168,7 +165,7 @@ def run(img_path, bands=None, fresh=False, use_truth=True):
 
     # 单调性纠错：书按索书号递增排列，逆序点几乎必然是读错 ——
     # 尝试单字符形近替换恢复单调，只在替换唯一时才动，否则仅标记。
-    from reader2 import correct
+    from . import correct
     nfix, namb = correct.apply(records)
     # 复本交叉对齐：相邻同种次号的复本，类号只差一个形近字符时，
     # 把破坏单调的那本对齐到另一本（实测 J852/X506 -> J652/X506）。

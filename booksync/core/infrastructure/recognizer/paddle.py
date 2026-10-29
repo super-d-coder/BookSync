@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
-"""把 `reader2` 包成一个纯函数：bytes -> RecognizedCell。
+"""把内置引擎包成一个纯函数：bytes -> RecognizedCell。
 
-这是整套系统里**唯一**允许 import reader2 的地方。
-reader2 是冻结的参考实现，我们只调它、不改它。
+这是整套系统里**唯一**调用引擎的地方。引擎在 `engine/` 子包里（原 reader2，
+2026-10-29 并入 infrastructure），改动它必须跑真值格验证：`1处理.jpg` 应为
+**31 条 / 28 正确**，变了就说明改坏了。
 
 第一版走 run_all.run()，代价是中间产物要落盘（引擎按文件路径工作）。
 但落盘目录被重定向到 `booksync/data/cache/`，仓库里一行不写。
@@ -30,7 +31,7 @@ class RecognizerError(RuntimeError):
 
 
 class PaddleRecognizer:
-    """IRecognizerPort 的实现。底层是 reader2 的整带直读链路。"""
+    """IRecognizerPort 的实现。底层是整带直读链路（不切书，转 90° 后按文本行读）。"""
 
     def __init__(self, data_dir: Path):
         self.data_dir = Path(data_dir)
@@ -64,11 +65,11 @@ class PaddleRecognizer:
     # ── 内部 ────────────────────────────────────────────────
 
     def _run_engine(self, img_path: Path) -> dict:
-        from reader2 import config as C
-        from reader2.run_all import run as engine_run
+        from .engine import config as C
+        from .engine.run_all import run as engine_run
 
         # 把引擎的产物目录搬到 booksync/data/cache，仓库里不落任何东西。
-        # C.OUT_DIR 是模块级变量，运行时改它不影响 reader2 的任何代码。
+        # C.OUT_DIR 是模块级变量，运行时改它不影响引擎代码本身。
         C.OUT_DIR = self.cache_dir
         C.OUT_DIR.mkdir(parents=True, exist_ok=True)
 

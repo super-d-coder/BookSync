@@ -30,7 +30,8 @@ booksync/
 │   │       └── action_service.py   复核：整格确认 / 单本处置 / 撤销
 │   ├── infrastructure/
 │   │   ├── db/                     connection.py（跨线程加锁）+ schema.sql
-│   │   ├── recognizer/paddle.py    ★ 唯一 import reader2 的地方
+│   │   ├── recognizer/paddle.py    ★ 唯一调用引擎的地方
+│   │   ├── recognizer/engine/      ★ 识别引擎（原 reader2，10-29 并入）
 │   │   ├── recognizer/barcode.py   只解条码，不加载模型（亚秒级）
 │   │   ├── storage/repo.py         SQLite 实现，所有 SQL 只在这个文件
 │   │   └── seed/positions.py       导入 6417 格
@@ -39,8 +40,9 @@ booksync/
 │   │   └── job/scan_worker.py      后台识别线程
 │   └── app/                        main（装配）/ container / settings
 ├── web/                            管理端 index.html + 拍摄端 m.html + app.js + style.css
-├── tools/ingest.py                 命令行灌图（不启服务，用来验证）
-└── data/                           库 + 图（不入 git，可重建）
+└── tools/ingest.py                 命令行灌图（不启服务，用来验证）
+
+运行数据不在 booksync/ 下，统一在项目根的 data/runtime/（不入 git，可重建）。
 ```
 
 ## 六层，看「它不知道什么」
@@ -82,7 +84,7 @@ python -m booksync.core.infrastructure.seed.positions
 
 | 目录 | 现在的作用 |
 |---|---|
-| `reader2/` | **不改一行，且不能归档** —— 新系统的识别引擎就是调它 |
+| `recognizer/engine/` | 识别引擎本体（原 `reader2/`，2026-10-29 并入 infrastructure）。改它之后必须跑基线 |
 | `data/reference/` | **唯一外部数据源**，只读 |
 | `_archive/old/` | 原来根目录的 `server/`、`web/`、`tools/`、`models/`、`ref_senior/` 和旧文档，全部归档。不入 git |
 

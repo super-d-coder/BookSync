@@ -13,7 +13,7 @@
 分母用真值本数（覆盖率口径）：**有多少本真值书的书名被至少一条记录命中**。
 
 用法：
-    python reader2/score.py 1 1处理
+    python -m booksync.core.infrastructure.recognizer.engine.score 1 1处理
 """
 import json
 import re
@@ -22,15 +22,12 @@ from collections import Counter
 from difflib import SequenceMatcher
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-from reader2 import config as C  # noqa: E402
-from reader2 import rules  # noqa: E402
+from . import config as C  # noqa: E402
+from . import rules  # noqa: E402
 
 PUNCT = re.compile(r"[\s·、，,。．.・:：;；!！?？\-—–（）()\[\]【】《》<>\u3000]")
 

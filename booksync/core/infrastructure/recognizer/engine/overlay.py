@@ -137,7 +137,7 @@ def crop_item(img_rgb: Image.Image, records, idx,
 
 
 if __name__ == "__main__":
-    # 冒烟：python reader2/overlay.py data/book/1处理.jpg
+    # 冒烟：python -m booksync.core.infrastructure.recognizer.engine.overlay data/book/1处理.jpg
     import json
     img_path = sys.argv[1] if len(sys.argv) > 1 else "data/book/1处理.jpg"
     truth = json.loads(Path("data/truth/34B-5-2.export.json").read_text(encoding="utf-8"))

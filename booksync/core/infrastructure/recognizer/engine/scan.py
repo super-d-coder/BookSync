@@ -61,7 +61,7 @@ def load_image(path, orient=True):
     if img is None:
         img = cv2.imdecode(np.fromfile(str(path), dtype=np.uint8), cv2.IMREAD_COLOR)
     if img is not None and orient:
-        from reader2 import locate          # 函数内导入，避免循环依赖
+        from . import locate          # 函数内导入，避免循环依赖
         img, _ = locate.orient(img)
     return img
 

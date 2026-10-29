@@ -9,7 +9,7 @@
 """
 import re
 
-from reader2.rules import sort_key  # 唯一实现在 rules.py（逐位比较，中图法层次十进制）
+from .rules import sort_key  # 唯一实现在 rules.py（逐位比较，中图法层次十进制）
 
 # OCR 实测形近混淆（双向使用）。只收实测出现过的，不脑补。
 _CONFUSIONS = [

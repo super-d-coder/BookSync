@@ -50,7 +50,7 @@ python main.py
    绿卡「34B-5-2 已收下」  或  红卡「没读到码 / 读到两个 / 码太小」+ 手输框
    ↓
 ② 后台线程（服务进程内，单线程）
-   取任务 → 调 reader2 整带直读 → 落 observations → 同格旧的 done 降级
+   取任务 → 调内置引擎整带直读 → 落 observations → 同格旧的 done 降级
    ↓ 约 12 秒一格
 ③ 管理端 /
    左栏轮次 · 顶部「已拍摄/6417」「已识别书数/馆方总数」
@@ -79,7 +79,8 @@ booksync/
       adapter/port.py      五个接口声明，零实现
       service/             scan（提交）/ reading（识别）/ query（查询）/ action（复核）
     infrastructure/        真正读写外部世界
-      recognizer/paddle.py  ★唯一 import reader2 的地方
+      recognizer/paddle.py  ★唯一调用引擎的地方
+      recognizer/engine/    ★识别引擎（原 reader2，10-29 并入）
       recognizer/barcode.py 只解条码，不加载模型（亚秒级）
       storage/repo.py      SQLite 实现，所有 SQL 只在这个文件
       db/                  connection + schema.sql
@@ -89,12 +90,12 @@ booksync/
       job/scan_worker.py   后台识别线程
     app/                   main（装配）/ container / settings
   web/                     index.html（管理端）m.html（拍摄端）app.js style.css
-  data/                    库 + 图（gitignore，可重建）
 
-reader2/                   ★识别引擎，**冻结，只调不改**
-data/book/                 测试图（1~5 原图 + *处理.jpg 裁剪版）
-data/truth/                真值 34B-5-2（32 本人工复核）
-data/reference/            馆方原始数据（只读，别写）
+data/
+  book/                      测试图（1~5 原图 + *处理.jpg 裁剪版）
+  truth/                     真值 34B-5-2（32 本人工复核）
+  reference/                 馆方原始数据（**只读**，别写）
+  runtime/                   运行数据（gitignore，可重建）：库 / 上传图 / 引擎缓存
 docs/refactor/             设计文档（01 事实 / 02 表 / 03 路线 / 04 架构）
 docs/README.md             哪个文档还算数
 _archive/old/              旧系统整体归档（不入 git）
@@ -135,7 +136,7 @@ _archive/old/              旧系统整体归档（不入 git）
 
 | 坑 | 说明 |
 |---|---|
-| **不要改 `reader2/`** | 它是冻结的参考实现，新代码只调它。它是**运行时依赖**，不能归档 |
+| **改引擎必须跑基线** | 引擎在 `booksync/core/infrastructure/recognizer/engine/`（原 reader2）。任何改动后跑 `1处理.jpg`，必须仍是 **31 条 / 28 正确**，变了就是改坏了 |
 | **「读数」≠「本数」** | 一格可能读到 79 段文字，其中只有 24 段有索书号，其余是书名碎片。界面必须分开写，写"79 本"是错的 |
 | **同图同轮只能传一次** | `UNIQUE(round_id, image_sha256)`。重拍可以，重复上传会被 409 挡 |
 | **裁剪下沿要带住条码** | 实测裁剪版下板距底边只剩 56px，再裁一点就断，而且系统不会报错，只会静默读少几本 |
