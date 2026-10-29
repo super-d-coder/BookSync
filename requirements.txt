@@ -24,5 +24,11 @@ python-calamine>=0.2
 paddleocr>=3.7
 paddlepaddle>=3.0
 
+# ── 书脊分割（BOOKSYNC_ENGINE=spine 时才用得到）──
+# 走 ONNX 而不是 ultralytics：服务跑在 paddle 环境里，那里没有 torch，
+# 也不该为了跑一个 6MB 的分割模型拖进 2GB 的 torch。
+# 模型是 weights/spine_seg.onnx，导出命令见 recognizer/spine/seg.py 文件头。
+onnxruntime>=1.16
+
 # ── 测试 ──
 pytest>=8.0

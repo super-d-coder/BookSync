@@ -22,6 +22,7 @@ from ..domain.stocktake.service.scan_service import ScanService
 from ..infrastructure.db.connection import connect, init_schema
 from ..infrastructure.recognizer.barcode import ZxingBarcodeReader
 from ..infrastructure.recognizer.paddle import PaddleRecognizer
+from ..infrastructure.recognizer.spine import SpineRecognizer
 from ..infrastructure.reference.catalog_xlsx import XlsxCatalog
 from ..infrastructure.seed.positions import ensure_seeded
 from ..infrastructure.storage.repo import (LocalFileStorage,
@@ -73,9 +74,13 @@ def build(db_path: Optional[Path] = None,
 
     if settings.ENGINE == "real":
         recognizer: IRecognizerPort = PaddleRecognizer(data_dir)
+    elif settings.ENGINE == "spine":
+        # 新引擎：分割每一本 + 逐本直读。旧引擎一行不动，两边可以随时切回来对比
+        # （BOOKSYNC_ENGINE=real / spine，见 app/settings.py）。
+        recognizer = SpineRecognizer(data_dir, settings.SPINE_MODEL)
     else:
         raise ValueError(
-            f"未知的识别引擎：{settings.ENGINE}（目前只实现 real；"
+            f"未知的识别引擎：{settings.ENGINE}（可选 real=整带直读 / spine=分割逐本读；"
             "假引擎等测试需要时再加，别用假数据跑真流程）")
 
     catalog = XlsxCatalog(settings.CATALOG_XLSX)

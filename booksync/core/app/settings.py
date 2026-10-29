@@ -30,7 +30,19 @@ CATALOG_XLSX = Path(os.environ.get(
 没有这份文件时系统照样跑，只是所有面显示"无馆方数据" —— 只能记录，不能判对错。"""
 
 ENGINE = os.environ.get("BOOKSYNC_ENGINE", "real")
-"""'real' = 调内置引擎（recognizer/engine/，整带直读）；换引擎时在这里加分支。"""
+"""识别引擎。两个实现都实现了同一个 `IRecognizerPort`，业务层不需要知道换过：
+
+    real  = `recognizer/engine/`（原 reader2）：整带直读，不切书。
+            现役默认，J 基线 31 条 / 28 正确。
+    spine = `recognizer/spine/`：YOLO 分割每一本 -> 按 mask 立正 -> 逐本 OCR。
+            基础依赖 onnxruntime + paddleocr + opencv（不含 torch）。
+
+切回来只要改这个环境变量，不用动任何业务代码。
+"""
+
+SPINE_MODEL = Path(os.environ.get(
+    "BOOKSYNC_SPINE_ONNX", PROJECT_ROOT / "weights" / "spine_seg.onnx"))
+"""分割模型。导出方式见 `recognizer/spine/seg.py` 的文件头。"""
 
 MIN_BARCODE_PX = float(os.environ.get("BOOKSYNC_MIN_BARCODE_PX", 200))
 """覆盖 SubmitPolicy 的默认值。默认值本身在 domain 里。"""
