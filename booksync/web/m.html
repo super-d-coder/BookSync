@@ -172,7 +172,17 @@ const btnCode = document.getElementById('btn-code');
 let srcDataUrl = null;        // 原图
 let lastRejected = null;      // 最近一张被拒的 scan_id
 let phase = 'idle';           // idle 无图 | cropping 裁剪中 | uploading 上传中
-const rect = { x: 0.15, y: 0.32, w: 0.70, h: 0.60 };   // 默认框：中间 70%，下沿 0.92 压过条码（可拖）
+
+/* 默认框：左右几乎到底（1%），上下各留 8%。
+   依据是 4 张原始样张实测（1/3/4/5.jpg，4624×3468）：
+     · 上一格的条码贴在画面 y≈3%，本格条码在 y≈75%~84%
+     · 左右几乎就是这一格的全部书，留 1% 防边缘切到书脊
+     · 上沿 8% 刚好躲开上一格的码（否则一上传就是 MULTI_BARCODE）
+     · 下沿 92% 稳稳带住本格条码
+   这个框在原图上跑识别：4.jpg 28 本（真值 28）、3.jpg 23 本（真值 27）、
+   5.jpg 25 本（真值 29），与手工精裁（底边 0.85~0.87）的读数差 0~1 本 ——
+   也就是**大多数照片可以直接点确认**，不用每次拖。 */
+const rect = { x: 0.01, y: 0.08, w: 0.98, h: 0.84 };
 
 /* ── 状态机 ──
    选图 → cropping（此刻还不检测！）→ 点「确认上传」→ uploading → idle
@@ -188,14 +198,32 @@ function setPhase(p) {
   document.getElementById('btn-file').disabled = busy;
 }
 
-/* ── 取景框 ── */
+/* ── 取景框 ──
+   ★ 框必须画在**图片自己的显示矩形**上，不能按取景框算。
+   图片是 object-fit:contain，居中之后上下（或左右）会留黑边，
+   取景框和图片不是同一个矩形；按取景框算的百分比套到原图上去裁，
+   就是"看着框住了，上传后却少一块"——这就是那个二次裁剪的来源。
+   拖拽用的是 photo 的矩形（见下面的 pointermove），所以只有绘制这半边错了。 */
+function imgBox() {
+  const ib = photo.getBoundingClientRect();
+  const vb = vf.getBoundingClientRect();
+  return { left: ib.left - vb.left, top: ib.top - vb.top, w: ib.width, h: ib.height };
+}
+
 function layoutCrop() {
-  crop.style.left = (rect.x * 100) + '%';
-  crop.style.top = (rect.y * 100) + '%';
-  crop.style.width = (rect.w * 100) + '%';
-  crop.style.height = (rect.h * 100) + '%';
+  const b = imgBox();
+  if (!b.w || !b.h) return;                 // 还没选图 / 图还没加载完
+  crop.style.left = (b.left + rect.x * b.w) + 'px';
+  crop.style.top = (b.top + rect.y * b.h) + 'px';
+  crop.style.width = (rect.w * b.w) + 'px';
+  crop.style.height = (rect.h * b.h) + 'px';
 }
 layoutCrop();
+
+// 图片加载完、旋屏、窗口变化都要重算，否则框会飘
+photo.addEventListener('load', layoutCrop);
+window.addEventListener('resize', layoutCrop);
+window.addEventListener('orientationchange', layoutCrop);
 
 let drag = null;
 crop.addEventListener('pointerdown', e => {
@@ -245,6 +273,9 @@ fileInput.onchange = async () => {
   photo.hidden = false;
   document.getElementById('hint').hidden = true;
   crop.hidden = false;
+  // 同一张图重选时 load 可能不触发（走缓存），补一次；这时矩形还没算出来的话
+  // layoutCrop 自己会 early-return，等 load 再来一次。
+  requestAnimationFrame(layoutCrop);
   setPhase('cropping');        // 只进裁剪态，**不自动上传** —— 等人点确认
 };
 

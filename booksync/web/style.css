@@ -198,6 +198,12 @@ td.time { color: var(--text-3); font-size: 13px; white-space: nowrap; }
   position: relative; flex: 1 1 auto; min-height: 0;
   background: #000; display: flex; align-items: center; justify-content: center;
   overflow: hidden;
+  /* 给四角的拖拽圆点留位置：默认框几乎贴着图片边，
+     不留这 14px 的话圆点会被 overflow:hidden 裁掉一半，抓不住。
+     注意布局：绝对定位的子元素是相对**padding box** 算偏移的，
+     无边框时 padding box 的左/上沿与 border box 重合，
+     所以 JS 里用 vf.getBoundingClientRect() 做基准仍然是对的。 */
+  padding: 14px;
 }
 .viewfinder canvas { max-width: 100%; max-height: 100%; display: block; }
 .viewfinder .hint {
