@@ -13,6 +13,9 @@ __pycache__/
 # 新库文件（可由 booksync/seed_positions.py 重建）
 data/runtime/
 
+# ultralytics 首次训练自动下载的基础权重（5.3MB，yolo 实验用，不接入清点系统）
+/weights/
+
 # 敏感配置：含真实 API key，绝不提交（只提交 *.example.json）
 api_config.json
 

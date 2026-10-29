@@ -4,26 +4,32 @@
 换识别引擎只改这里的 `build()` 一行；换数据库只改这里的 connect()。
 业务层（domain/service）对这一切一无所知。
 """
+import logging
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from ..domain.stocktake.adapter.port import (IBarcodeReaderPort, IFileStoragePort,
-                                             ILocationRepository, IRecognizerPort,
-                                             IScanRepository)
+from ..domain.stocktake.adapter.port import (IBarcodeReaderPort, ICatalogPort,
+                                             IFileStoragePort, ILocationRepository,
+                                             IRecognizerPort, IScanRepository)
 from ..domain.stocktake.model.valobj import SubmitPolicy
 from ..domain.stocktake.service.reading_service import ReadingService
 from ..domain.stocktake.service.action_service import ActionService
 from ..domain.stocktake.service.query_service import QueryService
+from ..domain.stocktake.service.reconcile_service import ReconcileService
 from ..domain.stocktake.service.scan_service import ScanService
 from ..infrastructure.db.connection import connect, init_schema
 from ..infrastructure.recognizer.barcode import ZxingBarcodeReader
 from ..infrastructure.recognizer.paddle import PaddleRecognizer
+from ..infrastructure.reference.catalog_xlsx import XlsxCatalog
+from ..infrastructure.seed.positions import ensure_seeded
 from ..infrastructure.storage.repo import (LocalFileStorage,
                                           SqliteLocationRepository,
                                           SqliteScanRepository)
 from . import settings
+
+log = logging.getLogger("booksync")
 
 
 @dataclass
@@ -38,6 +44,8 @@ class Container:
     reading_service: ReadingService
     query_service: QueryService
     action_service: ActionService
+    catalog: ICatalogPort
+    reconcile_service: ReconcileService
 
 
 def build(db_path: Optional[Path] = None,
@@ -48,6 +56,15 @@ def build(db_path: Optional[Path] = None,
 
     conn = connect(Path(db_path) if db_path else settings.DB_PATH)
     init_schema(conn)
+    # 空库（新机器第一次跑）自动导格位，否则每一张上传都会被判"系统里没有这一格"
+    try:
+        n = ensure_seeded(conn)
+        if n:
+            log.info("格位表是空的，已从馆方登记表导入 %d 格", n)
+    except SystemExit as e:                     # 有扫描数据时 seed() 会拒绝重导
+        log.warning("格位自动导入跳过：%s", e)
+    except Exception as e:                      # noqa: BLE001
+        log.warning("格位自动导入失败（不影响启动，但上传会被判 CELL_NOT_FOUND）：%s", e)
 
     files = LocalFileStorage(data_dir / "scans")
     locations = SqliteLocationRepository(conn)
@@ -61,6 +78,8 @@ def build(db_path: Optional[Path] = None,
             f"未知的识别引擎：{settings.ENGINE}（目前只实现 real；"
             "假引擎等测试需要时再加，别用假数据跑真流程）")
 
+    catalog = XlsxCatalog(settings.CATALOG_XLSX)
+
     policy = policy or SubmitPolicy(min_barcode_px=settings.MIN_BARCODE_PX)
 
     return Container(
@@ -69,7 +88,11 @@ def build(db_path: Optional[Path] = None,
         scan_service=ScanService(files=files, locations=locations,
                                  scans=scans, barcode=barcode, policy=policy),
         reading_service=ReadingService(files=files, scans=scans,
-                                      recognizer=recognizer),
+                                      recognizer=recognizer,
+                                      locations=locations, catalog=catalog),
         query_service=QueryService(scans=scans, locations=locations),
         action_service=ActionService(scans=scans),
+        catalog=catalog,
+        reconcile_service=ReconcileService(scans=scans, locations=locations,
+                                          catalog=catalog),
     )

@@ -16,19 +16,47 @@ title_raw 为那段原文的读数**。含义是"这里确有一本书，但它�
 """
 from typing import Optional, Tuple
 
-from ..adapter.port import IFileStoragePort, IRecognizerPort, IScanRepository
+from ..adapter.port import (ICatalogPort, IFileStoragePort, ILocationRepository,
+                            IRecognizerPort, IScanRepository)
 from ..model.entity import Observation, Scan
 from ..model.enums import ScanStatus
 from ....types.constants import now_iso
+
+# 馆方现状（HANDOFF §1 已核实）：4 楼 I 类在 20~33 架，J 类 34 架起。
+# 清单缺失时按这个推主类字母；清单有的面以清单为准。
+STACK_RANGE_BY_CLASS = (("I", range(20, 34)),)
+DEFAULT_MAIN_CLASS = "J"
+
+
+def main_class_for_side(stack_no: Optional[int],
+                        catalog_call_nos=None) -> str:
+    """这一面该按哪个主类字母读。优先级：馆方清单 > 架号段 > 默认 J。"""
+    if catalog_call_nos:
+        votes = {}
+        for cn in catalog_call_nos:
+            ch = cn[:1]
+            if ch.isalpha():
+                votes[ch] = votes.get(ch, 0) + 1
+        if votes:
+            return max(votes.items(), key=lambda kv: kv[1])[0]
+    if stack_no is not None:
+        for letter, rng in STACK_RANGE_BY_CLASS:
+            if stack_no in rng:
+                return letter
+    return DEFAULT_MAIN_CLASS
 
 
 class ReadingService:
     def __init__(self, files: IFileStoragePort,
                  scans: IScanRepository,
-                 recognizer: IRecognizerPort):
+                 recognizer: IRecognizerPort,
+                 locations: Optional[ILocationRepository] = None,
+                 catalog: Optional[ICatalogPort] = None):
         self.files = files
         self.scans = scans
         self.recognizer = recognizer
+        self.locations = locations
+        self.catalog = catalog
 
     def process(self, scan_id: int) -> Scan:
         scan = self.scans.get(scan_id)
@@ -40,7 +68,8 @@ class ReadingService:
         self.scans.mark_running(scan_id, now_iso())
         try:
             image = self.files.read(scan.image_path)
-            cell = self.recognizer.recognize(image)
+            cell = self.recognizer.recognize(
+                image, main_class=self._main_class_for(scan))
             observations = self._to_observations(scan_id, cell)
             self.scans.finish(scan_id, observations, cell.elapsed_ms)
         except Exception as e:                    # noqa: BLE001
@@ -53,6 +82,18 @@ class ReadingService:
         if got is None:
             raise LookupError(f"scan_id={scan_id} 落库后查不到")
         return got
+
+    def _main_class_for(self, scan: Scan) -> str:
+        """这一格所在面的主类字母。清单说了算，清单缺了按架号段，兜底 J。"""
+        if self.locations is None or scan.cell_id is None:
+            return DEFAULT_MAIN_CLASS
+        cell = self.locations.cell_by_id(scan.cell_id)
+        if cell is None:
+            return DEFAULT_MAIN_CLASS
+        side_code = f"{cell.stack_no}{cell.side_code}"
+        cat = self.catalog.side(side_code) if self.catalog is not None else None
+        return main_class_for_side(cell.stack_no,
+                                   cat.call_nos if cat is not None else None)
 
     @staticmethod
     def _to_observations(scan_id: int, cell) -> Tuple[Observation, ...]:

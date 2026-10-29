@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>格内复核</title>
+<style>
+  /* 这一页完全按 compare.html（主人钦定的基准）的形态重做：
+     图在上、表在下、全部书都列出、每本可定位可修正。
+     与 compare.html 唯一的区别：状态落到数据库（actions），刷新不丢。 */
+  :root { --line:#d8dbe0; --text:#1c1e21; --muted:#5b6070; --hint:#8b909c;
+          --blue:#1a6dd4; --blue-soft:#e8f0fc; --warn:#b26b00; --warn-soft:#fdf3e0;
+          --green:#16a34a; --green-soft:#ecfdf3; --red:#c62828; --red-soft:#fde8e8; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; }
+  body { display:flex; flex-direction:column; height:100vh;
+         font:14px/1.5 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif; color:var(--text); }
+
+  header { flex:0 0 auto; padding:6px 16px; width:100%; max-width:1180px; margin:0 auto;
+           border-bottom:1px solid var(--line); display:flex; align-items:center; gap:12px;
+           font-size:13px; background:#fff; flex-wrap:wrap; }
+  header b { font-size:14px; }
+  header .sub { color:var(--muted); }
+  header .grow { flex:1; }
+  header a { color:var(--blue); text-decoration:none; }
+  .kbd { border:1px solid var(--line); border-radius:4px; padding:0 5px;
+         font-size:11px; color:var(--hint); font-family:ui-monospace,monospace; }
+
+  .stage { flex:1 1 58%; min-height:0; position:relative; background:#f0f1f3;
+           display:flex; align-items:center; justify-content:center; overflow:hidden;
+           width:100%; max-width:1180px; margin:0 auto; }
+  .stage img { max-width:100%; max-height:100%; display:block; cursor:crosshair; }
+
+  .boxmark { position:absolute; border:2px solid #ffd166; background:rgba(255,209,102,.14);
+             pointer-events:none; display:none; }
+  .arrow { position:absolute; transform:translateX(-50%); pointer-events:none;
+           display:none; z-index:4; }
+  .arrow .stem { width:2px; height:52px; background:#ff8a3d; margin:0 auto; }
+  .arrow .head { width:0; height:0; margin:0 auto; border-left:7px solid transparent;
+                 border-right:7px solid transparent; border-top:9px solid #ff8a3d; }
+
+  /* 方形放大镜（compare.html 实测参数：按显示尺寸算倍率，不是原始像素） */
+  .lens { position:absolute; width:240px; height:240px; border:2px solid #ffd166;
+          background-repeat:no-repeat; background-color:#000;
+          pointer-events:none; display:none; z-index:6; }
+  .lens::after { content:'2.2x'; position:absolute; right:5px; bottom:3px;
+                 font-size:11px; color:#ffd166; }
+  .lensmark { position:absolute; top:0; bottom:0; left:50%; transform:translateX(-50%);
+              border-left:2px solid #ffd166; border-right:2px solid #ffd166; }
+
+  .grid { flex:1 1 42%; border-top:1px solid var(--line); background:#fff;
+          display:flex; flex-direction:column; min-height:0;
+          width:100%; max-width:1180px; margin:0 auto; }
+  .gridhead { display:grid; grid-template-columns:54px 168px minmax(0,1fr) 110px; gap:10px;
+              padding:6px 16px; font-size:11.5px; color:var(--hint);
+              border-bottom:1px solid var(--line); background:#fafbfc; flex:0 0 auto; }
+  .rows { flex:1; overflow-y:auto; }
+
+  .r { display:grid; grid-template-columns:54px 168px minmax(0,1fr) 110px; gap:10px;
+       align-items:center; padding:6px 16px; border-bottom:1px solid #f2f3f5;
+       cursor:pointer; font-size:13px; }
+  .r:hover { background:#fafbfc; }
+  .r.on { background:var(--blue-soft); box-shadow:inset 3px 0 0 var(--blue); }
+  .r .n { color:var(--hint); font-size:12px; text-align:right; font-variant-numeric:tabular-nums; }
+  .r .cn { font-family:ui-monospace,Consolas,monospace; font-weight:600; }
+  .r .cn.none { color:var(--hint); font-weight:400; font-family:inherit; }
+  .r .tt { color:var(--muted); font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tag { font-size:11.5px; padding:1px 7px; border-radius:999px; }
+  .tag.warn { background:var(--warn-soft); color:var(--warn); }
+  .tag.plain { background:#eef0f3; color:var(--hint); }
+  .tag.seen { background:var(--green-soft); color:var(--green); }
+  .tag.shelf { background:var(--red-soft); color:var(--red); }
+  .tag.ok { background:var(--green-soft); color:var(--green); }
+
+  .ops { background:#f7f9fc; border-bottom:1px solid var(--line);
+         padding:7px 16px 8px 64px; display:flex; gap:8px; align-items:center;
+         flex-wrap:wrap; }
+  .ops input { flex:1; min-width:180px; max-width:300px; padding:5px 9px;
+               border:1px solid var(--line); border-radius:5px; font-size:12.5px;
+               font-family:ui-monospace,Consolas,monospace; }
+  .ops button { padding:4px 12px; border:1px solid var(--line); background:#fff;
+                border-radius:5px; font-size:12.5px; cursor:pointer; }
+  .ops button.pri { border-color:var(--blue); color:var(--blue); }
+  .ops .hint { font-size:11.5px; color:var(--hint); }
+  .cands { display:flex; gap:6px; flex-wrap:wrap; width:100%; }
+  .cands button { font-family:ui-monospace,Consolas,monospace; }
+  .cands button small { display:block; color:#94a3b8; font-weight:400;
+                        font-family:inherit; font-size:10.5px; white-space:normal; }
+  .cands .none { font-size:11.5px; color:var(--hint); }
+
+  footer { flex:0 0 auto; padding:7px 16px; width:100%; max-width:1180px; margin:0 auto;
+           border-top:1px solid var(--line); background:#fff; display:flex;
+           align-items:center; gap:10px; font-size:12.5px; color:var(--muted); }
+  footer .grow { flex:1; }
+  footer button { padding:5px 14px; border:1px solid var(--line); background:#fff;
+                  border-radius:6px; font-size:12.5px; cursor:pointer; }
+  footer button.primary { border-color:var(--blue); color:var(--blue); }
+
+  .toast { position:fixed; left:50%; bottom:60px; transform:translateX(-50%);
+           background:#0f172a; color:#fff; padding:8px 16px; border-radius:8px;
+           font-size:13px; opacity:0; transition:opacity .18s; pointer-events:none; z-index:50; }
+  .toast.show { opacity:.94; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+
+<header>
+  <b id="title">格内复核</b>
+  <span class="sub" id="sub"></span>
+  <span class="grow"></span>
+  <span class="kbd">↑↓</span> 翻行
+  <span class="kbd">空格</span> 对
+  <span class="kbd">R</span> 待去架子
+  <span class="kbd">n</span> 下一本要看的
+  <label style="margin-left:8px;color:var(--hint);font-size:12px">
+    <input type="checkbox" id="lensOn" checked> 放大镜
+  </label>
+  <a href="/v2/side.html" id="back">返回面页</a>
+</header>
+
+<div class="stage" id="stage">
+  <img id="img" alt="">
+  <div class="boxmark" id="box"></div>
+  <div class="arrow" id="arrow"><div class="stem"></div><div class="head"></div></div>
+  <div class="lens" id="lens"><div class="lensmark" id="lensmark"></div></div>
+</div>
+
+<div class="grid">
+  <div class="gridhead">
+    <span>#</span><span>索书号</span><span>书名</span><span>状态</span>
+  </div>
+  <div class="rows" id="rows"></div>
+</div>
+
+<footer>
+  <span id="stat"></span>
+  <span class="grow"></span>
+  <button id="btn-next">下一个要看的</button>
+  <button id="btn-shelf">导出去架子清单</button>
+  <button class="primary" id="btn-done">这一格看完了</button>
+</footer>
+
+<div class="toast" id="toast"></div>
+
+<script src="assets/api.js"></script>
+<script>
+const APIV = window.API;
+const QS = new URLSearchParams(location.search);
+const cellId = QS.get('cell') || '';
+const roundId = QS.get('round') || null;
+const ZOOM = 2.2, LENS = 240;
+
+let data = null, rows = [], cur = 0, IMG_W = 4470, IMG_H = 2430, url = '';
+let lensOn = true;
+
+const $ = id => document.getElementById(id);
+const NL = String.fromCharCode(10);
+
+/* ── 状态（对齐 compare.html 的 rowState，但以库里的 actions 为准）──
+   顺序有讲究：unreadable 是"最后一次结论"，压过前面的改号/确认；
+   改号只要发生过就一直显示（先改号再确认，号不能退回引擎原文）。 */
+function rowState(b) {
+  if (b.actionType === 'unreadable') return { t: '待去架子', c: 'shelf' };
+  if (b.correctedCallNo)             return { t: '已改号', c: 'ok' };
+  if (b.actionType === 'confirm')    return { t: '已确认', c: 'seen' };
+  if (b.actionType === 'wrong_shelf')return { t: '错架', c: 'shelf' };
+  if (b.actionType === 'reshelved')  return { t: '已归位', c: 'seen' };
+  if (!b.complete)                   return { t: '有问题', c: 'warn' };
+  return { t: '系统默认正确', c: 'plain' };
+}
+/* 「还要人看」只有一种：读不全、且没给过任何结论。
+   标了「待去架子」的书已经有了结论（第 3 趟一起去架子），不算待办 ——
+   否则按 n 会一直跳回同一批书，底下的"待看"也永远清不到 0。 */
+const isTodo = b => !!b.needsReview;
+
+/* ── 载入 ── */
+async function load(keepId) {
+  data = await APIV.getCell(cellId, roundId);
+  if (data.error) {
+    $('rows').innerHTML = '<div style="padding:30px;color:#8b909c">' +
+                          esc(data.error.message) + '</div>';
+    return;
+  }
+  rows = data.books || [];            // 全部有号的书 —— 不是只有有问题的
+
+  $('title').textContent = data.cell.cell_id || cellId;
+  document.title = (data.cell.cell_id || cellId) + ' · 格内复核';
+  const full = rows.filter(b => b.complete).length;
+  $('sub').textContent = `${data.cell.path || ''} · ${rows.length} 本有号 · ${full} 本读全` +
+    (data.stats.books_orphan ? ` · 另有 ${data.stats.books_orphan} 段未归位文字` : '');
+  // 回面页必须带上 side：side.html 靠 ?side= 决定看哪一面，
+  // 只带 round 的话回去是一句"地址里没有面号"。
+  const side = (cellId.match(/^\d+[AB]/) || [null])[0];
+  $('back').href = '/v2/side.html' +
+    (side ? '?side=' + encodeURIComponent(side) : '') +
+    (roundId ? (side ? '&' : '?') + 'round=' + encodeURIComponent(roundId) : '');
+
+  const img = $('img');
+  url = data.cell.image_url;
+  img.onload = () => { IMG_W = img.naturalWidth; IMG_H = img.naturalHeight; draw(keepId); };
+  if (img.dataset.src !== url) { img.dataset.src = url; img.src = url; }
+  else { draw(keepId); }
+}
+
+/* ── 列表：全部书，每行状态，当前行展开操作条 ── */
+function renderList() {
+  if (!rows.length) {
+    // 0 本有两种：还没识别完（queued/running），或者识别了但一段号都没拼出来。
+    // 后者是"拍糊了"的典型样子，必须说清楚，否则人以为系统没干活。
+    const frag = (data && data.stats && data.stats.books_orphan) || 0;
+    let msg = '这一格还没有识别结果';
+    if (data && data.cell.state !== 'processing') {
+      msg = frag
+        ? `这一格读到 ${frag} 段文字，但没有一段能拼出索书号 —— 多半是拍糊了，建议重拍`
+        : '这一格没读到任何文字 —— 图可能是空的，建议重拍';
+    }
+    $('rows').innerHTML = '<div style="padding:30px;color:#8b909c;line-height:1.7">' +
+                          esc(msg) + '</div>';
+    updateStat();
+    return;
+  }
+  const box = $('rows');
+  let html = '';
+  rows.forEach((b, i) => {
+    const st = rowState(b);
+    const cn = b.call_no;              // mapCell 已经取过 corrected（人改的号优先）
+    html += `<div class="r${i === cur ? ' on' : ''}" data-i="${i}">
+      <span class="n">${i + 1}</span>
+      <span class="cn ${cn ? '' : 'none'}">${esc(cn || '（无号）')}</span>
+      <span class="tt">${esc(b.title || '')}</span>
+      <span><span class="tag ${st.c}">${st.t}</span></span>
+    </div>`;
+    if (i === cur) {
+      html += `<div class="ops">
+        <input id="editbox" value="${esc(cn || '')}" placeholder="正确索书号，如 I247.57/Z318">
+        <button class="pri" data-a="save">保存改号</button>
+        <button data-a="ok">确认这本没问题</button>
+        <button data-a="shelf">待去架子</button>
+        <span class="hint">空格=对 · R=待去架子</span>
+        <div class="cands" id="cands"></div>
+      </div>`;
+    }
+  });
+  box.innerHTML = html;
+  box.querySelectorAll('.r').forEach(n => n.onclick = () => focus(+n.dataset.i, true));
+  box.querySelectorAll('.ops button').forEach(n => n.onclick = () => act(n.dataset.a));
+  const inp = $('editbox');
+  if (inp) inp.onkeydown = e => { if (e.key === 'Enter') { e.stopPropagation(); act('save'); } };
+  updateStat();
+  const el = box.querySelectorAll('.r')[cur];
+  if (el) el.scrollIntoView({ block: 'nearest' });
+}
+
+/* ── 动作：全部落库（api.js → actions 表），成功后以库为准重拉 ── */
+async function act(a) {
+  const b = rows[cur];
+  if (!b) return;
+  const keep = b.book_id;
+
+  if (a === 'save') {
+    const v = ($('editbox').value || '').trim().toUpperCase();
+    if (!v) return;
+    const r = await APIV.updateBook(keep, { call_no: v });
+    if (r.error) return toast(r.error.message);
+  } else if (a === 'ok') {
+    const r = await APIV.setBookStatus(keep, 'done');
+    if (r.error) return toast(r.error.message);
+  } else if (a === 'shelf') {
+    // 不需要先撤销旧处置：unreadable 追加在最后，action_type 自然以它为准
+    const r = await APIV.markUnreadable(keep);
+    if (r.error) return toast(r.error.message);
+  }
+
+  await load(keep);          // 光标回到刚处理的这本，继续下一本
+}
+
+/* ── 改号候选：残号按分类号比，带书名 ── */
+async function loadCands() {
+  const box = $('cands');
+  if (!box) return;
+  const b = rows[cur];
+  const cn = b.call_no;              // 已有改号就用改后的号去查候选
+  if (!cn) { box.innerHTML = '<span class="none">这一行没有号，请手动输入</span>'; return; }
+  const token = b.book_id;
+  box.innerHTML = '<span class="none">查候选…</span>';
+  const side = (cellId.match(/^\d+[AB]/) || [null])[0];
+  try {
+    const q = new URLSearchParams({ call_no: cn });
+    if (side) q.set('side', side);
+    const d = await (await fetch(`/api/v1/catalog/suggest?` + q)).json();
+    // 按 j/k 连按时请求会并发返回，晚到的旧结果不能盖掉新行的候选
+    if (!rows[cur] || rows[cur].book_id !== token) return;
+    const list = d.items || [];
+    box.innerHTML = list.length
+      ? '<span class="none">库里相近的（靠书名认）：</span>' +
+        list.map(c =>
+          `<button data-c="${esc(c.call_no)}" title="${esc(c.title || '')}">${esc(c.call_no)}` +
+          (c.title ? `<small>${esc(c.title.slice(0, 12))}</small>` : '') + '</button>').join('')
+      : '<span class="none">这一面还没有馆方清单，只能手输</span>';
+    box.querySelectorAll('button[data-c]').forEach(n => n.onclick = () => {
+      $('editbox').value = n.dataset.c;
+      $('editbox').focus();
+    });
+  } catch (e) { box.innerHTML = '<span class="none">候选查询失败</span>'; }
+}
+
+/* ── 定位：黄框 + 箭头 + 方形放大镜（compare.html 实测参数）── */
+function imgRect() {
+  const img = $('img'), stage = $('stage');
+  const ib = img.getBoundingClientRect(), sb = stage.getBoundingClientRect();
+  return { left: ib.left - sb.left, top: ib.top - sb.top, w: ib.width, h: ib.height };
+}
+
+function showLens(px, py, g) {
+  const lens = $('lens'), stage = $('stage');
+  if (!lensOn) { lens.style.display = 'none'; return; }
+  const cx = g.left + px, cy = g.top + py;
+  const L = Math.max(0, Math.min(stage.clientWidth - LENS, cx - LENS / 2));
+  const T = Math.max(0, Math.min(stage.clientHeight - LENS, cy - LENS / 2));
+  lens.style.display = 'block';
+  lens.style.left = L + 'px';
+  lens.style.top = T + 'px';
+  lens.style.backgroundImage = `url(${url})`;
+  lens.style.backgroundSize = `${g.w * ZOOM}px ${g.h * ZOOM}px`;
+  const rx = cx - L, ry = cy - T;
+  lens.style.backgroundPosition = `-${px * ZOOM - rx}px -${py * ZOOM - ry}px`;
+  sizeLensMark();
+}
+
+/* 透镜里两条竖线 = 当前这本书的左右边界（一本书原始约 150px） */
+function sizeLensMark() {
+  if (!rows.length) return;
+  const g = imgRect();
+  const bookW = Math.max(30, 150 * (g.w / IMG_W) * ZOOM);
+  $('lensmark').style.width = Math.min(LENS - 4, bookW) + 'px';
+}
+
+function focus(i, scroll) {
+  if (!rows.length) return;
+  cur = Math.max(0, Math.min(rows.length - 1, i));
+  const b = rows[cur];
+
+  const g = imgRect();
+  const k = g.w / IMG_W;
+  const cx = g.left + b.x * k;
+  const bookTop = g.top + g.h * 0.74;      // 书标带顶部
+  const bandH = Math.max(20, 300 * k);
+
+  const box = $('box');
+  box.style.display = 'block';
+  box.style.left = (cx - Math.max(11, 75 * k)) + 'px';
+  box.style.top = bookTop + 'px';
+  box.style.width = Math.max(22, 150 * k) + 'px';
+  box.style.height = bandH + 'px';
+
+  const ar = $('arrow');
+  ar.style.display = 'block';
+  ar.style.left = cx + 'px';
+  ar.style.top = (bookTop - 56) + 'px';
+
+  showLens(b.x * k, g.h * 0.855, g);
+  renderList();
+  loadCands();
+  if (scroll) {
+    const el = $('rows').querySelectorAll('.r')[cur];
+    if (el) el.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+function draw(keepId) {
+  const i = rows.findIndex(b => b.book_id === keepId);
+  if (i >= 0) cur = i;
+  renderList();
+  if (rows.length) focus(cur, false);
+}
+
+function bindLens() {
+  const stage = $('stage'), img = $('img');
+  stage.addEventListener('mousemove', e => {
+    if (!img.complete || !img.naturalWidth || !lensOn) return;
+    const g = imgRect(), sb = stage.getBoundingClientRect();
+    const px = e.clientX - sb.left - g.left, py = e.clientY - sb.top - g.top;
+    if (px < 0 || px > g.w || py < 0 || py > g.h) { $('lens').style.display = 'none'; return; }
+    showLens(px, py, g);
+  });
+  stage.addEventListener('mouseleave', () => {
+    $('lens').style.display = 'none';
+    if (rows.length) focus(cur, false);
+  });
+}
+
+/* ── 统计 / 下一个要看的 / 导出 / 看完 ── */
+function updateStat() {
+  const todo = rows.filter(isTodo).length;
+  const seen = rows.filter(b => b.actionType === 'confirm' && !b.correctedCallNo).length;
+  const fixed = rows.filter(b => !!b.correctedCallNo).length;
+  const shelf = rows.filter(b => b.actionType === 'unreadable').length;
+  $('stat').textContent =
+    `${rows.length} 本 · 待看 ${todo} · 已确认 ${seen} · 已改号 ${fixed} · 待去架子 ${shelf}`;
+  // data.cell.state 与后端 cell_state 同口径（见 api.js mapCell）
+  const done = data && data.cell.state === 'processed';
+  $('btn-done').textContent = done ? '这一格已看完 ✓' : '这一格看完了';
+  $('btn-done').disabled = !!done;
+}
+
+/* 下一个要看的：从当前行向后找第一本「有问题或待去架子」的，绕一圈 */
+function nextTodo(from) {
+  const n = rows.length;
+  for (let j = 1; j <= n; j++) {
+    const i = (from + j) % n;
+    if (isTodo(rows[i])) return i;
+  }
+  return null;
+}
+
+$('btn-next').onclick = () => {
+  const i = nextTodo(cur);
+  if (i === null) return toast('都处理过了');
+  focus(i, true);
+};
+
+$('btn-shelf').onclick = () => {
+  const list = rows.filter(b => b.actionType === 'unreadable');
+  if (!list.length) return toast('还没有标「待去架子」的行（按 R 标记）');
+  const text = list.map((b, i) =>
+    `${i + 1}. ${b.call_no || '（无号）'}  ${b.title || ''}`).join(NL);
+  navigator.clipboard.writeText(text).then(
+    () => toast(`已复制 ${list.length} 条去架子清单`),
+    () => toast(text));
+};
+
+$('btn-done').onclick = async () => {
+  const r = await APIV.setCellStatus(cellId, 'processed', roundId);
+  if (r.error) return toast(r.error.message);
+  toast('这一格已标记为看完');
+  await load();
+};
+
+/* ── 键盘（与 compare.html 相同）── */
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); focus(cur + 1, true); }
+  else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); focus(cur - 1, true); }
+  else if (e.key === ' ') { e.preventDefault(); act('ok'); }
+  else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); act('shelf'); }
+  else if (e.key === 'n') { e.preventDefault(); $('btn-next').click(); }
+});
+
+$('lensOn').onchange = e => {
+  lensOn = e.target.checked;
+  if (!lensOn) $('lens').style.display = 'none';
+  else if (rows.length) focus(cur, false);
+};
+
+let toastTimer;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"]/g,
+    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+/* ── 起：光标默认停在第一本要看的书上 ── */
+bindLens();
+load().then(() => {
+  const i = rows.findIndex(isTodo);
+  if (i > 0) { cur = i; focus(i, true); }
+});
+</script>
+</body>
+</html>

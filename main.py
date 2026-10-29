@@ -99,7 +99,11 @@ def main() -> int:
         sys.stdout.reconfigure(encoding="utf-8")
 
     import uvicorn
-    from booksync.core.app.main import create_app
+    # 必须用模块里那一个 app，不能再调一次 create_app()：
+    # 模块级 `app = create_app()` 在 import 时已经建好、并且已经起了后台识别线程。
+    # 再建第二个 = 两个 worker 抢同一个队列、两条数据库连接，
+    # 而且 uvicorn 跑的是第二个，第一个线程永远没人管。
+    from booksync.core.app.main import app
 
     print("=" * 56)
     print("  BookSync 清点")
@@ -109,7 +113,7 @@ def main() -> int:
     print("  手机访问  用 ipconfig 查本机 IPv4，换成那个 IP")
     print("=" * 56)
 
-    uvicorn.run(create_app(), host="0.0.0.0", port=port, log_level="warning")
+    uvicorn.run(app, host="0.0.0.0", port=port, log_level="warning")
     return 0
 
 

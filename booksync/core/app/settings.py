@@ -22,6 +22,13 @@ TMP_DIR = DATA_DIR / "tmp"            # 引擎要文件路径，用完即弃
 
 WEB_DIR = PKG_DIR / "web"             # 前端静态文件（无构建，改完刷新即生效）
 
+CATALOG_XLSX = Path(os.environ.get(
+    "BOOKSYNC_CATALOG",
+    PROJECT_ROOT / "data" / "reference" / "4层I类在馆33547册.xlsx"))
+"""对账的分母。现在是 I 类（20~33 架）；拿到 J 类后改这一个环境变量即可换源。
+
+没有这份文件时系统照样跑，只是所有面显示"无馆方数据" —— 只能记录，不能判对错。"""
+
 ENGINE = os.environ.get("BOOKSYNC_ENGINE", "real")
 """'real' = 调内置引擎（recognizer/engine/，整带直读）；换引擎时在这里加分支。"""
 

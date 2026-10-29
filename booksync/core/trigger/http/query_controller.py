@@ -7,16 +7,32 @@ from typing import List, Optional
 
 from fastapi import APIRouter, HTTPException, Query
 
-from ...api.schemas import (HealthOut, OpenRoundIn, ProgressOut, RoundListItemOut,
-                            RoundOut, ScanDetailOut)
+from ...api.schemas import (ExtraBookOut, GridCellOut, GridOut, GridStatsOut,
+                            HealthOut, MissingBookOut, OpenRoundIn, ProgressOut,
+                            RoundListItemOut, RoundOut, SuggestItemOut,
+                            ScanDetailOut, SideDetailOut,
+                            SideListOut, SideOut, SuggestOut)
 from ...domain.stocktake.adapter.port import (ILocationRepository,
                                               IScanRepository)
 from ...domain.stocktake.service.query_service import QueryService
+from ...domain.stocktake.service.reconcile_service import ReconcileService
 from ...types.constants import now_iso
+from ...types.exception import NotFoundError
+
+
+def _side_out(r) -> SideOut:
+    return SideOut(side_code=r.side_code, floor=r.floor,
+                   cells_total=r.cells_total, cells_done=r.cells_done,
+                   cells_reviewed=r.cells_reviewed,
+                   status=r.status, has_catalog=r.has_catalog,
+                   catalog_volumes=r.catalog_volumes, catalog_titles=r.catalog_titles,
+                   read_volumes=r.read_volumes, read_titles=r.read_titles,
+                   pending=r.pending, diff=r.diff)
 
 
 def build_router(*, query: QueryService, scans: IScanRepository,
-                 locations: ILocationRepository, engine: str) -> APIRouter:
+                 locations: ILocationRepository, engine: str,
+                 reconcile: ReconcileService) -> APIRouter:
     from .scan_controller import detail_out          # 复用同一套序列化
 
     r = APIRouter(prefix="/api/v1", tags=["meta"])
@@ -80,10 +96,13 @@ def build_router(*, query: QueryService, scans: IScanRepository,
         rid = round_id if round_id is not None else (rnd.round_id if rnd else None)
         if rid is None:
             raise HTTPException(404, "没有可用的轮次")
+        # 轮次名要按 rid 查：不传 round_id 时用当前轮，传了就可能是历史轮，
+        # 直接拿 rnd.name 会让历史轮的标题变成空字符串。
+        name = next((x.name for x in scans.list_rounds() if x.round_id == rid), None)
+        if name is None:
+            raise HTTPException(404, f"round_id={rid} 不存在")
         p = query.progress(rid)
-        return ProgressOut(round_id=rid,
-                           round_name=rnd.name if rnd and rnd.round_id == rid else "",
-                           **p)
+        return ProgressOut(round_id=rid, round_name=name, **p)
 
     @r.get("/cells/count", summary="格位总数（进度的分母）")
     def cells_count() -> dict:
@@ -100,4 +119,84 @@ def build_router(*, query: QueryService, scans: IScanRepository,
                                      "（可能没拍，也可能拍了但被拒）")
         return detail_out(v)
 
+    # ── 面级对账（管理端主视图）──
+
+    @r.get("/sides", response_model=SideListOut,
+           summary="全部 130 个面的概况与对账结果")
+    def list_sides(round_id: Optional[int] = Query(None)) -> SideListOut:
+        rid = _resolve_round(scans, round_id)
+        rs = reconcile.all_sides(rid)
+        by = {}
+        for x in rs:
+            by[x.status] = by.get(x.status, 0) + 1
+        totals = {
+            "sides_total": len(rs),
+            "sides_unshot": by.get("unshot", 0),
+            "sides_partial": by.get("partial", 0),
+            "sides_reconciled": by.get("reconciled", 0),
+            "sides_no_catalog": by.get("no_catalog", 0),
+            "cells_total": sum(x.cells_total for x in rs),
+            "cells_done": sum(x.cells_done for x in rs),
+            "cells_reviewed": sum(x.cells_reviewed for x in rs),
+            "diff_total": sum(x.diff for x in rs),
+            "catalog_titles_total": sum(x.catalog_titles for x in rs),
+        }
+        return SideListOut(round_id=rid, catalog_source=reconcile.catalog.source,
+                           sides=[_side_out(x) for x in rs], totals=totals)
+
+    @r.get("/catalog/suggest", response_model=SuggestOut,
+           summary="改号候选：库里存在、且与它差一个字符的索书号")
+    def suggest(call_no: str = Query(..., description="当前读到的号，如 J80/B571"),
+                side: Optional[str] = Query(None, description="限定在哪个面里找，如 34B")) -> SuggestOut:
+        items = reconcile.suggest(call_no, side)
+        return SuggestOut(call_no=call_no, side_code=side,
+                          candidates=[x["call_no"] for x in items],
+                          items=[SuggestItemOut(call_no=x["call_no"], title=x["title"])
+                                 for x in items])
+
+    @r.get("/grid", response_model=GridOut,
+           summary="一个面的格列表 + 状态（管理端网格）")
+    def grid(round_id: Optional[int] = Query(None),
+             side: str = Query(..., description="面，如 34B"),
+             state: str = Query("all", description="all / unshot / processing / "
+                                                  "pending / processed / error"),
+             q: str = Query("", description="按格位码搜"),
+             sort: str = Query("asc", description="asc / desc")) -> GridOut:
+        rid = _resolve_round(scans, round_id)
+        try:
+            g = query.grid(rid, side, state=state, q=q, sort=sort)
+        except NotFoundError as e:
+            raise HTTPException(e.http_status, e.message)
+        return GridOut(
+            round_id=g.round_id, side_code=g.side_code,
+            stats=GridStatsOut(**g.stats),
+            cells=[GridCellOut(cell_code=c.code, col=c.col_no, row=c.row_no,
+                               state=c.state, scan_id=c.scan_id,
+                               captured_at=c.captured_at,
+                               capture_count=c.capture_count, book_count=c.book_count,
+                               done_count=c.done_count, pending_count=c.pending_count,
+                               unreadable_count=c.unreadable_count)
+                   for c in g.cells])
+
+    @r.get("/sides/{code}", response_model=SideDetailOut,
+           summary="单个面的对账明细：缺哪些、多哪些")
+    def side_detail(code: str,
+                    round_id: Optional[int] = Query(None)) -> SideDetailOut:
+        rid = _resolve_round(scans, round_id)
+        x = reconcile.side(rid, code)
+        base = _side_out(x).model_dump()
+        return SideDetailOut(
+            **base,
+            missing=[MissingBookOut(call_no=m.call_no, title=m.title) for m in x.missing],
+            extra=[ExtraBookOut(call_no=e.call_no, cell_code=e.cell_code) for e in x.extra])
+
     return r
+
+
+def _resolve_round(scans: IScanRepository, round_id: Optional[int]) -> int:
+    if round_id is not None:
+        return round_id
+    rnd = scans.current_round()
+    if rnd is None:
+        raise HTTPException(404, "没有可用的轮次")
+    return rnd.round_id

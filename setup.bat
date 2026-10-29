@@ -55,6 +55,6 @@ echo.
 echo   现在装的是 CPU 版 OCR，一张图约 1 分钟。
 echo   如果有 NVIDIA 显卡，再双击 setup-gpu.bat，一张图约 12 秒。
 echo.
-echo   然后双击 start.bat 启动。
+echo   然后启动：python main.py
 echo ============================================
 pause

@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>BookSync · 拍摄</title>
+<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+<style>
+  :root { --accent: #ffffff; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    margin: 0; height: 100%;
+    background: #000;
+    color: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  .screen {
+    position: fixed; inset: 0;
+    display: flex; flex-direction: column;
+  }
+
+  /* ── 顶部 ─────────────────────────────────────── */
+  .bar {
+    position: relative; z-index: 5;
+    display: flex; align-items: center;
+    height: 56px; padding: 0 16px;
+    padding-top: env(safe-area-inset-top);
+  }
+  .bar .title {
+    position: absolute; left: 0; right: 0;
+    text-align: center;
+    font-size: 16px; font-weight: 550;
+    pointer-events: none;
+  }
+  .xbtn {
+    display: grid; place-items: center;
+    width: 40px; height: 40px;
+    border: 0; border-radius: 50%;
+    background: transparent; color: #fff;
+    transition: .15s;
+  }
+  .xbtn:active { background: rgba(255,255,255,.12); }
+  .xbtn svg { width: 22px; height: 22px; }
+
+  /* ── 取景区 ───────────────────────────────────── */
+  .viewfinder {
+    position: relative;
+    flex: 1;
+    overflow: hidden;
+    display: grid; place-items: center;
+  }
+  .viewfinder video,
+  .viewfinder img {
+    width: 100%; height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .viewfinder .placeholder {
+    text-align: center;
+    color: #8b95a5;
+    font-size: 13.5px;
+    line-height: 1.7;
+    padding: 0 32px;
+  }
+  .viewfinder .placeholder b {
+    display: block;
+    color: #e5e7eb;
+    font-size: 15px;
+    font-weight: 550;
+    margin-bottom: 6px;
+  }
+
+  /* 取景辅助框：提示"框住一格" */
+  .guide {
+    position: absolute; inset: 12% 8%;
+    border: 1.5px solid rgba(255,255,255,.45);
+    border-radius: 10px;
+    pointer-events: none;
+    transition: opacity .2s;
+  }
+  .guide::before,
+  .guide::after {
+    content: "";
+    position: absolute; width: 22px; height: 22px;
+    border: 2.5px solid #fff;
+  }
+  .guide::before { left: -1px; top: -1px; border-right: 0; border-bottom: 0; border-radius: 10px 0 0 0; }
+  .guide::after { right: -1px; bottom: -1px; border-left: 0; border-top: 0; border-radius: 0 0 10px 0; }
+  .guide .tip {
+    position: absolute; left: 0; right: 0; bottom: -30px;
+    text-align: center;
+    font-size: 12px; color: rgba(255,255,255,.7);
+  }
+  .guide.hide { opacity: 0; }
+
+  /* ── 底部控制 ─────────────────────────────────── */
+  .controls {
+    position: relative; z-index: 5;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 18px 24px calc(24px + env(safe-area-inset-bottom));
+    background: linear-gradient(to top, rgba(0,0,0,.92), rgba(0,0,0,0));
+  }
+
+  .ctrl {
+    display: grid; place-items: center;
+    width: 50px; height: 50px;
+    border: 0; border-radius: 50%;
+    background: rgba(255,255,255,.10);
+    color: #fff;
+    transition: .15s;
+  }
+  .ctrl:active { background: rgba(255,255,255,.2); transform: scale(.94); }
+  .ctrl svg { width: 22px; height: 22px; }
+  .right-group {
+    display: flex; align-items: center; gap: 10px;
+  }
+
+  /* 快门 */
+  .shutter {
+    position: absolute;
+    left: 50%; transform: translateX(-50%);
+    width: 76px; height: 76px;
+    border: 0; border-radius: 50%;
+    background: transparent;
+    padding: 0;
+    display: grid; place-items: center;
+  }
+  .shutter::before {
+    content: "";
+    position: absolute; inset: 0;
+    border: 3px solid rgba(255,255,255,.9);
+    border-radius: 50%;
+  }
+  .shutter::after {
+    content: "";
+    width: 60px; height: 60px;
+    border-radius: 50%;
+    background: #fff;
+    transition: transform .1s;
+  }
+  .shutter:active::after { transform: scale(.92); }
+
+  /* 相册小按钮 */
+  .album {
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    border: 0; background: transparent; color: #cbd5e1;
+    font-size: 10.5px; padding: 0 0 2px;
+  }
+  .album .thumb {
+    width: 36px; height: 36px;
+    border-radius: 8px;
+    border: 1.5px solid rgba(255,255,255,.5);
+    background: rgba(255,255,255,.08);
+    display: grid; place-items: center;
+    overflow: hidden;
+  }
+  .album .thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .album svg { width: 18px; height: 18px; opacity: .85; }
+
+  /* ── 预览确认层 ───────────────────────────────── */
+  .review {
+    position: absolute; inset: 0; z-index: 20;
+    background: #000;
+    display: none;
+    flex-direction: column;
+  }
+  .review.show { display: flex; }
+  .review .pic {
+    flex: 1;
+    overflow: hidden;
+    display: grid; place-items: center;
+  }
+  .review .pic img {
+    max-width: 100%; max-height: 100%;
+    object-fit: contain;
+  }
+  .review .actions {
+    display: flex; gap: 12px;
+    padding: 16px 20px calc(24px + env(safe-area-inset-bottom));
+  }
+  .review .actions button {
+    flex: 1; height: 50px;
+    border-radius: 12px;
+    border: 0;
+    font-size: 15.5px;
+    font-weight: 550;
+  }
+  .review .retake { background: rgba(255,255,255,.12); color: #fff; }
+  .review .use { background: #fff; color: #000; }
+  .review .use[disabled] { opacity: .55; }
+
+  /* 上传中 */
+  .busy {
+    position: absolute; inset: 0; z-index: 30;
+    display: none;
+    place-items: center;
+    background: rgba(0,0,0,.62);
+    backdrop-filter: blur(2px);
+  }
+  .busy.show { display: grid; }
+  .busy .box { text-align: center; }
+  .spin {
+    width: 34px; height: 34px;
+    margin: 0 auto 12px;
+    border: 2.5px solid rgba(255,255,255,.25);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: sp .8s linear infinite;
+  }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .busy p { margin: 0; font-size: 14px; color: #e5e7eb; }
+
+  .toast {
+    position: absolute; left: 50%; bottom: 130px;
+    transform: translateX(-50%) translateY(8px);
+    padding: 9px 16px;
+    background: rgba(255,255,255,.14);
+    border-radius: 999px;
+    font-size: 13px;
+    opacity: 0; pointer-events: none;
+    transition: .2s;
+    backdrop-filter: blur(8px);
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%); }
+</style>
+</head>
+<body>
+
+<div class="screen">
+
+  <div class="bar">
+    <button class="xbtn" id="btnClose" aria-label="关闭">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M6 6l12 12M18 6 6 18"/>
+      </svg>
+    </button>
+    <div class="title">图像识别</div>
+  </div>
+
+  <div class="viewfinder" id="viewfinder">
+    <video id="video" playsinline muted autoplay style="display:none"></video>
+    <img id="snapshot" alt="" style="display:none">
+
+    <div class="placeholder" id="placeholder">
+      <b>点下方快门拍摄书架</b>
+      也可以从相册选一张已有的照片
+    </div>
+
+    <div class="guide hide" id="guide">
+      <span class="tip">把一格书架框进来，四边留一点余量</span>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button class="ctrl" id="btnTorch" aria-label="闪光灯">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+        <path d="M13 3 6 13h5l-1 8 8-11h-5l1-7Z"/>
+      </svg>
+    </button>
+
+    <button class="shutter" id="btnShutter" aria-label="快门"></button>
+
+    <div class="right-group">
+      <button class="ctrl" id="btnFlip" aria-label="翻转">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 9a8 8 0 0 1 13.5-3.5L20 8"/>
+          <path d="M20 15a8 8 0 0 1-13.5 3.5L4 16"/>
+          <path d="M20 4v4h-4M4 20v-4h4"/>
+        </svg>
+      </button>
+      <button class="album" id="btnAlbum">
+        <span class="thumb" id="albumThumb">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+            <rect x="3" y="5" width="18" height="14" rx="2.5"/>
+            <circle cx="8.5" cy="10" r="1.4"/>
+            <path d="M5 17l4.5-4.5 3 3L16 12l3 3"/>
+          </svg>
+        </span>
+        相册
+      </button>
+    </div>
+  </div>
+
+  <!-- 预览确认 -->
+  <div class="review" id="review">
+    <div class="pic"><img id="reviewImg" alt="预览"></div>
+    <div class="actions">
+      <button class="retake" id="btnRetake">重拍</button>
+      <button class="use" id="btnUse">使用这张</button>
+    </div>
+  </div>
+
+  <!-- 上传中 -->
+  <div class="busy" id="busy">
+    <div class="box">
+      <div class="spin"></div>
+      <p id="busyText">识别中…（约 10 秒）</p>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+</div>
+
+<!-- 隐藏的取景/相册输入：capture 会直接调系统相机，不依赖 getUserMedia -->
+<input type="file" id="fileCamera" accept="image/*" capture="environment" hidden>
+<input type="file" id="fileAlbum" accept="image/*" hidden>
+
+<script src="data/mock.js?v=20261028c"></script>
+<script src="assets/api.js?v=20261028c"></script>
+<script>
+const video = document.getElementById('video');
+const placeholder = document.getElementById('placeholder');
+const snapshot = document.getElementById('snapshot');
+const guide = document.getElementById('guide');
+const review = document.getElementById('review');
+const reviewImg = document.getElementById('reviewImg');
+const busy = document.getElementById('busy');
+
+let stream = null;
+let facing = 'environment';
+let pendingBlob = null;
+let camOK = false;
+
+/* ── 尝试实时取景（仅安全上下文可用：localhost / https）── */
+async function startCamera() {
+  stopCamera();
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: facing, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      audio: false,
+    });
+    video.srcObject = stream;
+    video.style.display = 'block';
+    placeholder.style.display = 'none';
+    guide.classList.remove('hide');
+    camOK = true;
+  } catch (e) {
+    // 局域网 http 下浏览器会拒绝 getUserMedia —— 退回系统相机
+    video.style.display = 'none';
+    placeholder.style.display = 'block';
+    guide.classList.add('hide');
+    camOK = false;
+  }
+}
+
+function stopCamera() {
+  if (stream) {
+    stream.getTracks().forEach(t => t.stop());
+    stream = null;
+  }
+}
+
+/* ── 快门 ─────────────────────────────────────────── */
+document.getElementById('btnShutter').addEventListener('click', () => {
+  if (camOK) {
+    // 从 video 截一帧
+    const c = document.createElement('canvas');
+    c.width = video.videoWidth;
+    c.height = video.videoHeight;
+    c.getContext('2d').drawImage(video, 0, 0);
+    c.toBlob(blob => {
+      if (blob) showReview(URL.createObjectURL(blob), blob);
+    }, 'image/jpeg', 0.92);
+  } else {
+    // 用系统相机
+    document.getElementById('fileCamera').click();
+  }
+});
+
+document.getElementById('btnAlbum').addEventListener('click', () => {
+  document.getElementById('fileAlbum').click();
+});
+
+/* 两种输入共用预览逻辑 */
+['fileCamera', 'fileAlbum'].forEach(id => {
+  document.getElementById(id).addEventListener('change', e => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    showReview(URL.createObjectURL(f), f);
+    e.target.value = '';
+  });
+});
+
+function showReview(url, blob) {
+  pendingBlob = blob;
+  reviewImg.src = url;
+  review.classList.add('show');
+  document.getElementById('btnUse').disabled = false;
+}
+
+document.getElementById('btnRetake').addEventListener('click', () => {
+  review.classList.remove('show');
+  reviewImg.src = '';
+  pendingBlob = null;
+});
+
+/* ── 使用这张：上传识别 ───────────────────────────── */
+document.getElementById('btnUse').addEventListener('click', async () => {
+  if (!pendingBlob) return;
+  const btn = document.getElementById('btnUse');
+  btn.disabled = true;
+  busy.classList.add('show');
+  document.getElementById('busyText').textContent = '识别中…（约 10 秒）';
+
+  try {
+    const r = await API.createCapture(pendingBlob);
+    stopCamera();
+
+    if (r.status === 'rejected') {
+      busy.classList.remove('show');
+      btn.disabled = false;
+      toast('被打回：' + (r.reject_reason || []).join('；'));
+      return;
+    }
+    // 识别完成 → 进格位详情
+    location.href = `detail.html?cell=${encodeURIComponent(r.cell_id || '34B-5-2')}`;
+  } catch (err) {
+    busy.classList.remove('show');
+    btn.disabled = false;
+    toast('网络错误：' + err.message);
+  }
+});
+
+/* ── 闪光灯（仅实时取景时可用）────────────────────── */
+document.getElementById('btnTorch').addEventListener('click', async () => {
+  if (!stream) { toast('当前使用系统相机，闪光灯请在相机内设置'); return; }
+  const track = stream.getVideoTracks()[0];
+  try {
+    const caps = track.getCapabilities ? track.getCapabilities() : {};
+    if (!caps.torch) { toast('这台设备不支持常亮补光'); return; }
+    const on = !track.__torch;
+    await track.applyConstraints({ advanced: [{ torch: !track.__torch }] });
+    track.__torch = on;
+  } catch (e) {
+    toast('无法切换闪光灯');
+  }
+});
+
+/* ── 翻转摄像头 ───────────────────────────────────── */
+document.getElementById('btnFlip').addEventListener('click', () => {
+  if (!camOK) { toast('当前使用系统相机，请直接在相机内切换'); return; }
+  facing = facing === 'environment' ? 'user' : 'environment';
+  startCamera();
+});
+
+/* ── 关闭 ─────────────────────────────────────────── */
+document.getElementById('btnClose').addEventListener('click', () => {
+  stopCamera();
+  location.href = 'pc.html';
+});
+
+/* ── 轻提示 ───────────────────────────────────────── */
+let toastTimer;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+}
+
+/* ── 相册缩略图：上次拍的图 ───────────────────────── */
+(function initAlbumThumb() {
+  const last = sessionStorage.getItem('lastShot');
+  if (last) {
+    document.getElementById('albumThumb').innerHTML = `<img src="${last}" alt="">`;
+  }
+})();
+
+startCamera();
+</script>
+</body>
+</html>

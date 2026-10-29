@@ -66,10 +66,18 @@ class ScanWorker:
     def run_forever(self) -> None:
         self.reclaim_stale()
         log.info("worker 启动")
+        n_idle = 0
         while not self._stop.is_set():
             try:
                 if self.process_one():
+                    n_idle = 0
                     continue
+                # 只在空闲时偶尔查一次超时：繁忙时空转的 UPDATE 是浪费，
+                # 而任务卡死恰恰发生在"一直有活干"的长跑里 —— 10 分钟查一次足够。
+                n_idle += 1
+                if n_idle >= 30:
+                    n_idle = 0
+                    self.reclaim_stale()
             except Exception as e:                # noqa: BLE001
                 log.exception("worker 主循环异常：%s", e)
             self._stop.wait(self.idle_sleep)

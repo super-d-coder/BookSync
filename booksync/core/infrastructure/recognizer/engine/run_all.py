@@ -116,10 +116,13 @@ def fmt(v):
     return "-" if v is None else f"{v:.2f}"
 
 
-def run(img_path, bands=None, fresh=False, use_truth=True):
+def run(img_path, bands=None, fresh=False, use_truth=True,
+        main_class=rules.MAIN_CLASS_DEFAULT):
     """可 import 的端到端入口（服务端用）。返回与 <stem>_result.json 同构的 dict。
 
     bands: {"label": (y0,y1), "spine": (y0,y1)} 手工覆盖；None = 自动定位。
+    main_class: 本面的主类字母（"J"/"I"…）。分类号判别全靠它 ——
+                传错面的类，整面 0 本（实测 25A 传 J 时 58 段文字全落空）。
     产物照常落盘到 C.OUT_DIR（结果 json + overlay 调试图）。
     """
     import time as _time
@@ -160,8 +163,26 @@ def run(img_path, bands=None, fresh=False, use_truth=True):
                       zoom=C.SPINE_ZOOM, fresh=fresh, variants=C.VOTES)
     t_scan = _time.time()
 
-    built = build_records(lab, spn)
+    built = build_records(lab, spn, main_class)
     records = built["records"]
+
+    # ── 0 本自救：书标带切偏时的比例带重扫 ──
+    # locate 的老假设是"图里有上下两条层板"（整带图成立）。新拍摄流程裁出的
+    # 单格图只有一条层板边，定位会把书标带切到标签下方 —— 实测 25A-3-2：
+    # 书标带 0 块、书脊带 102 块，索书号明明整排在 y≈600-660（图高 738）。
+    # 三组实测数据的标签带都在图高 70%~93%（标签贴书脊下端，构图使然），
+    # 所以 records=0 且书脊带文字很多时，按比例带重扫一次。
+    if not records and len(spn) >= 20:
+        ry0, ry1 = int(H * 0.68), int(H * 0.94)
+        print(f"\n[自救] 书标带 0 块但书脊带 {len(spn)} 块 —— 定位疑似切偏，"
+              f"按比例带 y=({ry0},{ry1}) 重扫书标带")
+        lab2 = scan_cached(img, stem, "label_ratio", ry0, ry1,
+                           zoom=C.LABEL_ZOOM, fresh=fresh, variants=C.VOTES)
+        built2 = build_records(lab2, spn, main_class)
+        if len(built2["records"]) > len(records):
+            print(f"[自救] 重扫得到 {len(built2['records'])} 条 —— 采纳")
+            built, records = built2, built2["records"]
+            band["label"] = (ry0, ry1)          # 产物与 overlay 跟着新带走
 
     # 单调性纠错：书按索书号递增排列，逆序点几乎必然是读错 ——
     # 尝试单字符形近替换恢复单调，只在替换唯一时才动，否则仅标记。

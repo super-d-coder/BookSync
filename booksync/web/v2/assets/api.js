@@ -1,0 +1,639 @@
+/* BookSync · 前端数据层（接真后端）
+ *
+ * 页面只认这里导出的函数，不直接碰接口。队友的界面原样保留，
+ * 差异全部在这一层消化 —— 页面代码一行不用改。
+ *
+ * 契约以**后端 `core/api/schemas.py` 为准**，不是《前端接口约定-v2》。
+ * 两边不一样的地方，下面每个函数都有注释说明怎么翻译、以及哪几处后端给不出。
+ *
+ * 已知给不出的（界面上会显示空/提示，不是 bug）：
+ *   · 单本裁剪图 crop_url  —— 后端不产裁剪图，页面按 seq 均分示意（队友已实现退化）
+ *   · 错架判定 verdict     —— 我们只做面级范围校验，没有逐本判错架，一律 ok
+ *   · 删除（deleted）      —— actions 表没有"这条记录不成立"这个动作，点了会提示暂不支持
+ *   · 书级/格级备注 note   —— 没有落点，同理
+ *   · 手动补录 addBook     —— observations 是引擎产物，人工条目没有位置
+ * 这四项要真做，得先改表结构（走 docs/refactor/02 的评审）。
+ */
+
+window.API = (() => {
+  const MODE = 'http';          // 'mock' | 'http'
+  const BASE = '/api/v1';
+
+  // ══════════════════════════════════════════════════════════
+  // 面（side）
+  //
+  // 后端的一轮是**全局**的（6417 格），没有"一面一轮"。
+  // 界面是**按面**看的（48 格），所以面由前端记住：
+  //   URL 上的 ?side=34A 优先，其次上次选过的，最后默认 34B。
+  // ══════════════════════════════════════════════════════════
+  const SIDE_KEY = 'booksync_side';
+  const DEFAULT_SIDE = '34B';
+
+  function currentSide() {
+    try {
+      const q = new URLSearchParams(location.search).get('side');
+      if (q) {
+        localStorage.setItem(SIDE_KEY, q.trim().toUpperCase());
+        return q.trim().toUpperCase();
+      }
+      return localStorage.getItem(SIDE_KEY) || DEFAULT_SIDE;
+    } catch (e) {
+      return DEFAULT_SIDE;
+    }
+  }
+
+  function setSide(code) {
+    try { localStorage.setItem(SIDE_KEY, String(code).trim().toUpperCase()); } catch (e) { /* 忽略 */ }
+  }
+
+  // ══════════════════════════════════════════════════════════
+  // 请求
+  //
+  // 后端出错是 FastAPI 的 `{detail: "中文"}`，页面认的是
+  // `{error:{code,message}}`。**不抛异常，一律返回 error 对象** ——
+  // 页面里到处是 `if (r.error)`，抛出去就变成没人接的 unhandledrejection。
+  // ══════════════════════════════════════════════════════════
+  function toError(msg, code = 'HTTP_ERROR') {
+    return { error: { code, message: msg } };
+  }
+
+  function msgOf(d, status) {
+    if (!d) return `请求失败（HTTP ${status}）`;
+    if (typeof d.detail === 'string') return d.detail;
+    if (Array.isArray(d.detail)) return d.detail.map(x => x.msg || JSON.stringify(x)).join('；');
+    if (d.error && d.error.message) return d.error.message;
+    return `请求失败（HTTP ${status}）`;
+  }
+
+  async function req(path, opt) {
+    let r;
+    try {
+      r = await fetch(BASE + path, opt);
+    } catch (e) {
+      return toError('连不上后端（服务没起？）', 'NETWORK');
+    }
+    let d = null;
+    try { d = await r.json(); } catch (e) { d = null; }
+    if (!r.ok) return toError(msgOf(d, r.status), 'HTTP_' + r.status);
+    return d;
+  }
+
+  // ══════════════════════════════════════════════════════════
+  // 1. 轮次列表
+  //    GET /api/v1/rounds  → 我们的轮次是全局的，没有 side
+  //    注意：轮次的 done/total 是**全库**口径（6417 格），不是某一个面的。
+  //    面级的数在 getSides / getGrid 里，别在这里混着用。
+  // ══════════════════════════════════════════════════════════
+  async function getRounds() {
+    if (MODE === 'mock') return mockRounds();
+    const side = currentSide();
+    const rs = await req('/rounds');
+    if (!Array.isArray(rs)) return rs;
+
+    return {
+      side,
+      rounds: rs.map(r => ({
+        round_id: String(r.round_id),
+        name: r.name,
+        side,
+        status: r.status,
+        started_at: r.started_at,
+        closed_at: r.closed_at,
+        cells_total: r.total_cells,     // 全库 6417
+        cells_done: r.done_cells,       // 全库已读完的格数
+      })),
+    };
+  }
+
+  // ══════════════════════════════════════════════════════════
+  // 2. 格级列表（管理端主视图）
+  //    GET /api/v1/grid?side=34B&round_id=&state=&q=&sort=
+  //    返回的 cells 用 cell_code，这里翻成界面要的 cell_id
+  // ══════════════════════════════════════════════════════════
+  async function getGrid({ round_id = null, state = 'all', q = '', sort = 'asc' } = {}) {
+    if (MODE === 'mock') return mockGrid({ round_id, state, q, sort });
+    const side = currentSide();
+    const qs = new URLSearchParams({ side, state, q, sort });
+    if (round_id) qs.set('round_id', round_id);
+    const d = await req('/grid?' + qs.toString());
+    if (d.error) return d;
+
+    return {
+      round_id: String(d.round_id),
+      side_code: d.side_code,
+      stats: d.stats,
+      cells: (d.cells || []).map(c => ({
+        cell_id: c.cell_code,          // 界面到处拿它当 ID
+        row: c.col,                    // 后端的 col 是"第几列"，界面叫 row
+        layer: c.row,                  // 后端的 row 是"第几层"，界面叫 layer
+        state: c.state,
+        note: '',                      // 备注没有落点
+        book_count: c.book_count,
+        done_count: c.done_count,
+        misplaced_count: 0,            // 没有逐本错架判定
+        range: null,                   // 格级索书号区间没有
+        shot_at: c.captured_at,
+        scan_id: c.scan_id,
+        capture_count: c.capture_count,
+        pending_count: c.pending_count,
+      })),
+    };
+  }
+
+  // ══════════════════════════════════════════════════════════
+  // 2b. 面级列表（轮次 → 面 → 格 的第一层）
+  //     GET /api/v1/sides  → 130 个面的进度 + 对账
+  //     GET /api/v1/sides/{code} → 这一面缺哪些、多哪些
+  // ══════════════════════════════════════════════════════════
+  const SIDE_STATUS = {
+    unshot: '没拍', partial: '拍到一半', reconciled: '对完账', no_catalog: '无馆方数据',
+  };
+
+  async function getSides(roundId) {
+    if (MODE === 'mock') return { sides: [], totals: {}, catalog_source: '' };
+    const qs = roundId ? '?round_id=' + encodeURIComponent(roundId) : '';
+    const d = await req('/sides' + qs);
+    if (d.error) return d;
+    return {
+      round_id: d.round_id,
+      catalog_source: d.catalog_source,
+      totals: d.totals,
+      sides: (d.sides || []).map(s => ({
+        side_code: s.side_code,
+        floor: s.floor,
+        // 格一级的"第几列"在面号里，面只按架号排
+        cells_total: s.cells_total,
+        cells_done: s.cells_done,
+        cells_reviewed: s.cells_reviewed,
+        state: s.status,               // unshot / partial / reconciled / no_catalog
+        state_label: SIDE_STATUS[s.status] || s.status,
+        has_catalog: s.has_catalog,
+        catalog_titles: s.catalog_titles,
+        read_titles: s.read_titles,
+        read_volumes: s.read_volumes,
+        pending: s.pending,
+        diff: s.diff,
+      })),
+    };
+  }
+
+  async function getSideDetail(sideCode, roundId) {
+    if (MODE === 'mock') return { missing: [], extra: [] };
+    const qs = roundId ? '?round_id=' + encodeURIComponent(roundId) : '';
+    const d = await req('/sides/' + encodeURIComponent(sideCode) + qs);
+    if (d.error) return d;
+    return d;
+  }
+
+  // ══════════════════════════════════════════════════════════
+  // 3. 单格详情
+  //    GET /api/v1/cells/{code}  → ScanDetailOut（readings 已按 x 排序）
+  // ══════════════════════════════════════════════════════════
+  async function getCell(cellId, roundId = null) {
+    if (MODE === 'mock') return mockCell(cellId, roundId);
+    const qs = roundId ? `?round_id=${encodeURIComponent(roundId)}` : '';
+    const d = await req(`/cells/${encodeURIComponent(cellId)}${qs}`);
+    if (d.error) return d;
+    return mapCell(d);
+  }
+
+  // 后端 action_type → 界面的书级三态。unreadable 不算处理完：
+  // 人只是标了"看不清"，这本书在哪还没有结论。
+  const FINISHED = new Set(['confirm', 'correct', 'wrong_shelf', 'reshelved']);
+
+  function mapCell(d) {
+    // 一格常读到 50+ 段文字，其中一半是"园水""人民"这种书名碎片 —— 它们不是书。
+    // 混进表格会让人对着"园水"发呆（这是哪本书？），所以只留有索书号的，
+    // 碎片单独计数（HANDOFF §6「碎片不能进对照表」）。
+    // 例外：人工给它补了号的，那是书，必须留。
+    const raw = d.readings || [];
+    const usable = raw.filter(r => !r.orphan || r.corrected_call_no);
+    const nOrphan = raw.length - usable.length;
+
+    const books = usable.map((r, i) => {
+      const handled = FINISHED.has(r.action_type);
+      // 这本书要不要人去看？**读不全且没有给出任何结论**才要。
+      //   读全            → 系统默认对，不用看
+      //   有处置          → 已给结论（含「读不出」＝攒到第 3 趟去架子）
+      //   读不全且没人动  → 唯一需要人看的
+      const needsReview = !r.complete && !handled && r.action_type !== 'unreadable';
+      return {
+        // book_id 要能反解出 scan_id + obs_id —— updateBook 只拿到这一个字符串
+        book_id: `s${d.scan_id}o${r.obs_id}`,
+        capture_id: `s${d.scan_id}`,
+        seq: i + 1,
+        // 人改过号就显示人改的；call_no 永远是引擎原文，不能拿去显示。
+        // corrected_call_no 与 action_type 解耦：改完再点确认，号也要留住。
+        call_no: r.corrected_call_no || r.call_no || '',
+        ocr_call_no: r.call_no || '',
+        title: r.title || '',
+        status: needsReview ? 'pending' : 'done',
+        complete: !!r.complete,
+        needsReview,
+        note: '',
+        verdict: 'ok',              // 没有错架判定，不要伪造
+        confidence: Math.min(
+          r.cls_conf == null ? 1 : r.cls_conf,
+          r.cutter_conf == null ? 1 : r.cutter_conf),
+        crop_url: null,             // 后端不产裁剪图，页面会退化成按 seq 均分
+        source: r.orphan ? 'orphan' : 'ocr',
+        x: r.x,
+        w: null,
+        actionType: r.action_type || null,        // 界面全用 camelCase，别混
+        correctedCallNo: r.corrected_call_no || null,
+      };
+    });
+
+    const nPending = books.filter(b => b.status === 'pending').length;
+    const nDone = books.length - nPending;
+
+    // 格状态：详情接口没有网格的 stats，就地推一遍，**口径必须与后端
+    // `domain/stocktake/service/query_service.cell_state` 一致**：
+    // 绿 = 人点过整格确认 + 没有要人看的书。
+    // 曾经把「系统默认正确」的书也算成 pending，结果按钮永远变不了「已看完」。
+    let state;
+    if (d.status !== 'done') {
+      state = (d.status === 'rejected' || d.status === 'failed') ? 'error'
+            : (d.status === 'superseded') ? 'pending' : 'processing';
+    } else if (d.reviewed && nPending === 0) {
+      state = 'processed';
+    } else {
+      state = 'pending';
+    }
+
+    return {
+      cell: {
+        cell_id: d.cell_code || '',
+        path: d.cell_path || '',
+        state,
+        note: '',
+        shot_at: d.captured_at,
+        image_url: d.image_url,
+        capture_count: 1,           // 详情接口不带次数，只有网格有
+        range: null,
+        scan_id: d.scan_id,
+      },
+      stats: {
+        books_total: books.length,
+        books_done: nDone,
+        books_pending: nPending,
+        books_deleted: 0,           // 没有删除功能
+        books_orphan: nOrphan,      // 没归位的碎片，界面上单独说一句
+      },
+      books,
+      reviewed: !!d.reviewed,
+    };
+  }
+
+  // ══════════════════════════════════════════════════════════
+  // 4. 修改索书号
+  //    PATCH /books/{id} → POST /scans/{s}/observations/{o}/actions type=correct
+  //    书名没有落点：observations.title_raw 是"引擎读到的原文，不可改"
+  // ══════════════════════════════════════════════════════════
+  async function updateBook(bookId, patch) {
+    if (MODE === 'mock') return mockUpdateBook(bookId, patch);
+    if (Object.prototype.hasOwnProperty.call(patch, 'title')) {
+      return toError('书名暂不支持修改（observations 里的书名是引擎原文，按设计不可改）',
+                     'NOT_SUPPORTED');
+    }
+    const loc = parseBookId(bookId);
+    if (!loc) return toError('这本书的 ID 认不出来', 'BAD_ID');
+    const callNo = (patch.call_no || '').trim().toUpperCase();
+    if (!callNo) return toError('索书号不能为空', 'BAD_CALL_NO');
+
+    const r = await req(
+      `/scans/${loc.scanId}/observations/${loc.obsId}/actions`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'correct', corrected_call_no: callNo,
+                               operator: '复核' }) });
+    if (r.error) return r;
+    return { book: { book_id: bookId, call_no: callNo, status: 'done' } };
+  }
+
+  function parseBookId(id) {
+    const m = /^s(\d+)o(\d+)$/.exec(String(id || ''));
+    return m ? { scanId: Number(m[1]), obsId: Number(m[2]) } : null;
+  }
+
+  // ══════════════════════════════════════════════════════════
+  // 5. 改书级状态
+  //    done    → confirm
+  //    pending → 撤销那条有效处置（本来就没有处置，等于已经是 pending）
+  //    deleted → 没有对应动作
+  // ══════════════════════════════════════════════════════════
+  async function setBookStatus(bookId, status, note) {
+    if (MODE === 'mock') return mockSetBookStatus(bookId, status, note);
+    const loc = parseBookId(bookId);
+    if (!loc) return toError('这本书的 ID 认不出来', 'BAD_ID');
+
+    if (status === 'deleted') {
+      return toError('「已删除」暂未开放：需要新增一种人工处置记录，正在等表结构评审',
+                     'NOT_SUPPORTED');
+    }
+
+    if (status === 'pending') {
+      const revoked = await revokeObsAction(loc.scanId, loc.obsId);
+      if (revoked && revoked.error) return revoked;
+      return { book: { book_id: bookId, status: 'pending' }, cell_state: 'pending' };
+    }
+
+    const r = await req(
+      `/scans/${loc.scanId}/observations/${loc.obsId}/actions`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'confirm', operator: '复核', note: note || null }) });
+    if (r.error) return r;
+    return { book: { book_id: bookId, status: 'done' }, cell_state: 'pending' };
+  }
+
+  /* 标记「待去架子」（书标被挡/破损，人也读不出）。
+
+     不要先撤销旧处置：action_type 取的是**最近一条**，追加一条 unreadable
+     自然就盖住了前面的 confirm / correct。
+     旧实现是「先 revoke 再写」——第二步一旦失败，这本书就变成"从没处理过"，
+     一条已经给过的结论白丢。 */
+  async function markUnreadable(bookId, note) {
+    if (MODE === 'mock') return mockSetBookStatus(bookId, 'shelf', note);
+    const loc = parseBookId(bookId);
+    if (!loc) return toError('这本书的 ID 认不出来', 'BAD_ID');
+    const r = await req(
+      `/scans/${loc.scanId}/observations/${loc.obsId}/actions`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'unreadable', operator: '复核',
+                               note: note || null }) });
+    if (r.error) return r;
+    return { book: { book_id: bookId, status: 'shelf' } };
+  }
+
+  /* 撤销某一本的全部有效处置。
+
+     坑：不能只撤最后一条。先点"对"、后来又"改号"，这时候有两条有效记录；
+     只撤 correct 的话还剩 confirm，状态依旧是"归位"，看起来像没撤掉。
+     必须一条一条撤到干净，才算真的回到"待归位"。
+
+     actions 只追加 —— 撤销不是删记录，是再追加一条 revoke 指向它。 */
+  async function revokeObsAction(scanId, obsId) {
+    const acts = await req(`/scans/${scanId}/actions`);
+    if (!Array.isArray(acts)) return acts;
+    const revoked = new Set(acts.filter(a => a.type === 'revoke').map(a => a.revokes));
+    const live = acts.filter(a => a.type !== 'revoke' && !revoked.has(a.action_id)
+                                  && a.obs_id === obsId);
+    for (const a of live) {
+      const r = await req(`/scans/${scanId}/actions/${a.action_id}/revoke`,
+                          { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ operator: '复核' }) });
+      if (r && r.error) return r;
+    }
+    return { ok: true };
+  }
+
+  // ══════════════════════════════════════════════════════════
+  // 6. 改格级状态
+  //    processed → POST /scans/{id}/review（整格 confirm）
+  //    pending   → 撤销那条整格 confirm
+  //    后端**不校验**"还有书没处理完"，所以校验放在这里：
+  //    否则会出现"里面还有 28 本待归位，格子却写着已处理"。
+  // ══════════════════════════════════════════════════════════
+  async function setCellStatus(cellId, status, roundId = null) {
+    if (MODE === 'mock') return mockSetCellStatus(cellId, status, roundId);
+    const qs = roundId ? `?round_id=${encodeURIComponent(roundId)}` : '';
+    const d = await req(`/cells/${encodeURIComponent(cellId)}${qs}`);
+    if (d.error) return d;
+    if (!d.scan_id) return toError('这一格还没有识别结果，不能标记处理', 'NO_SCAN');
+
+    if (status === 'processed') {
+      // 门槛 = 没有遗留的**疑点**。两种都算：
+      //   · 读不全且没人处置的（needsReview）—— 系统不敢认，必须人看
+      //   · 人标了「读不出」的 —— 还没有结论
+      // 读全的书不算（默认对），碎片不算（不是书）。
+      // 漏掉第一种的话，34B-5-2 那 4 本残号会被"这一格看完了"直接放过去。
+      // 只挡「读不全且没人处置」的。标了「读不出」**就是处理完了** ——
+      // 人已经给出结论（攒到去架子清单，第 3 趟去架子前一次看完），
+      // 第 2 趟的"看完"不该被它挡住，否则一格永远绿不了。
+      // 注意 d.readings 是后端原始字段（snake_case），跟 mapCell 的输出不一样。
+      const books = (d.readings || []).filter(r => !r.orphan || r.corrected_call_no);
+      const pending = books.filter(r => !r.complete
+          && r.action_type !== 'unreadable'
+          && !FINISHED.has(r.action_type)).length;
+      if (pending > 0) {
+        return { error: { code: 'HAS_PENDING',
+                          message: `还有 ${pending} 本读不全、还没给结论（对 / 改号 / 去架子）。`,
+                          detail: { pending } } };
+      }
+      const r = await req(`/scans/${d.scan_id}/review`,
+                          { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ operator: '复核' }) });
+      if (r.error) return r;
+      return { cell: { cell_id: cellId, state: 'processed' } };
+    }
+
+    // 退回待处理：撤销**所有**整格 confirm（同 revokeObsAction，只撤一条不够）
+    const acts = await req(`/scans/${d.scan_id}/actions`);
+    if (!Array.isArray(acts)) return acts;
+    const revoked = new Set(acts.filter(a => a.type === 'revoke').map(a => a.revokes));
+    const live = acts.filter(a => a.type === 'confirm' && a.obs_id == null
+                                  && !revoked.has(a.action_id));
+    for (const a of live) {
+      const r = await req(`/scans/${d.scan_id}/actions/${a.action_id}/revoke`,
+                          { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ operator: '复核' }) });
+      if (r && r.error) return r;
+    }
+    return { cell: { cell_id: cellId, state: 'pending' } };
+  }
+
+  // ══════════════════════════════════════════════════════════
+  // 7. 上传识别（拍摄页）
+  //    POST /api/v1/scans   multipart: image
+  //    注意：我们的提交**只解条码 + 入队**，识别在后台线程跑。
+  //    所以 books_total 恒为 0 —— 这是异步，不是失败。
+  // ══════════════════════════════════════════════════════════
+  async function createCapture(blob) {
+    if (MODE === 'mock') return mockCreateCapture(blob);
+    const fd = new FormData();
+    fd.append('image', blob, 'cell.jpg');
+    const r = await fetch(BASE + '/scans', { method: 'POST', body: fd });
+    let d = null;
+    try { d = await r.json(); } catch (e) { d = null; }
+    if (!r.ok) return toError(msgOf(d, r.status), 'HTTP_' + r.status);
+
+    const rejected = d.status === 'rejected';
+    return {
+      capture_id: String(d.scan_id),
+      status: rejected ? 'rejected' : 'ok',
+      cell_id: d.cell_code || '',
+      cell_source: d.cell_code ? 'barcode' : 'none',
+      reject_reason: (d.reasons || []).map(x => x.message),
+      books_total: 0,
+      misplaced: 0,
+      suspect: 0,
+      overlay_url: '',            // 没有标记图，详情页用原图
+      scan_id: d.scan_id,
+      can_manual: !!d.can_manual,
+    };
+  }
+
+  // ══════════════════════════════════════════════════════════
+  // 8. 格级备注 —— 没有落点
+  //    cells 是"物理位置的描述，几乎不变"，备注是"这一轮为什么没处理"，
+  //    属于每轮的事实，塞进 cells 会跨轮串味。要真做，得给它一张表或挂到 scans 上。
+  // ══════════════════════════════════════════════════════════
+  async function updateCellNote(cellId, note, roundId = null) {
+    if (MODE === 'mock') return mockUpdateCellNote(cellId, note, roundId);
+    return toError('格位备注暂未开放：还没定它挂在格上还是挂在这一次拍摄上',
+                   'NOT_SUPPORTED');
+  }
+
+  // ══════════════════════════════════════════════════════════
+  // 9. 手动补录 —— 没有落点
+  //    observations 是"引擎读到的原文，只追加不改"，人工补一条进去会把
+  //    "读数"和"人工结论"混在一张表里，将来算召回率就分不清了。
+  // ══════════════════════════════════════════════════════════
+  async function addBook(cellId, roundId, { call_no, title = '', status = 'pending' }) {
+    if (MODE === 'mock') return mockAddBook(cellId, roundId, { call_no, title, status });
+    return toError('手动补录暂未开放：需要给人工条目一个正式的落点（改表，走评审）',
+                   'NOT_SUPPORTED');
+  }
+
+  // ══════════════════════════════════════════════════════════
+  // mock 分支（保留，后端没起时可以切回来演示）
+  // ══════════════════════════════════════════════════════════
+  const LS_KEY = 'booksync_mock_db_' +
+    ((window.MOCK && window.MOCK.meta && window.MOCK.meta.mock_version) || 'v1');
+  let db = null;
+
+  function store() {
+    if (db) return db;
+    try {
+      const raw = localStorage.getItem(LS_KEY);
+      if (raw) { db = JSON.parse(raw); return db; }
+    } catch (e) { /* 隐私模式，退化为纯内存 */ }
+    db = JSON.parse(JSON.stringify(window.MOCK || { rounds: [], cells: [], books: [] }));
+    return db;
+  }
+  function persist() {
+    if (!db) return;
+    try { localStorage.setItem(LS_KEY, JSON.stringify(db)); } catch (e) { /* 忽略 */ }
+  }
+  function resetMock() {
+    try { localStorage.removeItem(LS_KEY); db = null; } catch (e) { /* 忽略 */ }
+  }
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  async function mockRounds() {
+    await sleep(20);
+    return { rounds: store().rounds };
+  }
+
+  async function mockGrid({ round_id, state, q, sort }) {
+    await sleep(30);
+    const d = store();
+    const rid = round_id || (d.rounds[0] && d.rounds[0].round_id);
+    const all = d.cells.filter(c => c.round_id === rid);
+    const books = d.books.filter(b => b.round_id === rid);
+    const stats = {
+      cells_total: all.length,
+      cells_unshot: all.filter(c => c.state === 'unshot').length,
+      cells_processing: all.filter(c => c.state === 'processing').length,
+      cells_pending: all.filter(c => c.state === 'pending').length,
+      cells_processed: all.filter(c => c.state === 'processed').length,
+      cells_error: all.filter(c => c.state === 'error').length,
+      books_total: books.length,
+      books_processed: books.filter(b => b.status === 'done').length,
+    };
+    let list = state === 'all' ? all : all.filter(c => c.state === state);
+    const kw = (q || '').trim().toUpperCase();
+    if (kw) list = list.filter(c => c.cell_id.toUpperCase().includes(kw));
+    list = list.slice().sort((a, b) =>
+      sort === 'desc' ? (b.row * 100 + b.layer) - (a.row * 100 + a.layer)
+                      : (a.row * 100 + a.layer) - (b.row * 100 + b.layer));
+    return { round_id: rid, stats, cells: list };
+  }
+
+  async function mockCell(cellId, roundId) {
+    await sleep(30);
+    const d = store();
+    const rid = roundId || (d.rounds[0] && d.rounds[0].round_id);
+    const cell = d.cells.find(c => c.cell_id === cellId && c.round_id === rid);
+    if (!cell) return toError('这一轮还没有该格位的记录', 'NOT_FOUND');
+    const books = d.books.filter(b => b.cell_id === cellId && b.round_id === rid)
+                          .sort((a, b) => a.seq - b.seq);
+    const nDone = books.filter(b => b.status === 'done').length;
+    return {
+      cell,
+      stats: { books_total: books.length, books_done: nDone,
+               books_pending: books.length - nDone,
+               books_deleted: books.filter(b => b.status === 'deleted').length },
+      books,
+    };
+  }
+
+  async function mockUpdateBook(bookId, patch) {
+    await sleep(20);
+    const b = store().books.find(x => x.book_id === bookId);
+    if (!b) return toError('书不存在', 'NOT_FOUND');
+    Object.assign(b, patch);
+    persist();
+    return { book: b };
+  }
+
+  async function mockSetBookStatus(bookId, status, note) {
+    await sleep(20);
+    const d = store();
+    const b = d.books.find(x => x.book_id === bookId);
+    if (!b) return toError('书不存在', 'NOT_FOUND');
+    b.status = status;
+    if (note !== undefined) b.note = note;
+    persist();
+    return { book: b, cell_state: null };
+  }
+
+  async function mockSetCellStatus(cellId, status, roundId) {
+    await sleep(20);
+    const d = store();
+    const rid = roundId || (d.rounds[0] && d.rounds[0].round_id);
+    const cell = d.cells.find(c => c.cell_id === cellId && c.round_id === rid);
+    if (!cell) return toError('格位不存在', 'NOT_FOUND');
+    cell.state = status;
+    persist();
+    return { cell };
+  }
+
+  async function mockCreateCapture() {
+    await sleep(600);
+    return { capture_id: 'c_mock', status: 'ok', cell_id: '34B-5-2',
+             cell_source: 'barcode', reject_reason: [], books_total: 0,
+             misplaced: 0, suspect: 0, overlay_url: '' };
+  }
+
+  async function mockUpdateCellNote(cellId, note, roundId) {
+    await sleep(20);
+    const d = store();
+    const rid = roundId || (d.rounds[0] && d.rounds[0].round_id);
+    const c = d.cells.find(x => x.cell_id === cellId && x.round_id === rid);
+    if (!c) return toError('格位不存在', 'NOT_FOUND');
+    c.note = note;
+    persist();
+    return { cell: c };
+  }
+
+  async function mockAddBook(cellId, roundId, { call_no, title, status }) {
+    await sleep(20);
+    const d = store();
+    const rid = roundId || (d.rounds[0] && d.rounds[0].round_id);
+    const sib = d.books.filter(b => b.cell_id === cellId && b.round_id === rid);
+    const seq = sib.length ? Math.max(...sib.map(b => b.seq)) + 1 : 1;
+    const book = { round_id: rid, book_id: 'b_m' + Date.now(), cell_id: cellId,
+                   seq, call_no, title, status, note: '', verdict: 'ok',
+                   confidence: 1, ocr_call_no: '', source: 'manual', crop_url: null };
+    d.books.push(book);
+    persist();
+    return { book };
+  }
+
+  return {
+    getRounds, getGrid, getCell, getSides, getSideDetail,
+    updateBook, setBookStatus, setCellStatus, markUnreadable, createCapture,
+    updateCellNote, addBook, resetMock,
+    currentSide, setSide,
+  };
+})();

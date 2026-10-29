@@ -31,7 +31,7 @@ def build_router(*, actions: ActionService) -> APIRouter:
         try:
             return _out(actions.confirm_cell(scan_id, operator=body.operator,
                                              note=body.note))
-        except NotFoundError as e:
+        except (NotFoundError, InvalidInputError) as e:
             raise HTTPException(e.http_status, e.message)
 
     @r.post("/scans/{scan_id}/observations/{obs_id}/actions", response_model=ActionOut,

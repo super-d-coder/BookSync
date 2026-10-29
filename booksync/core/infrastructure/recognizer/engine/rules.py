@@ -43,6 +43,29 @@ LETTER_AS_DIGIT = {"O": "08", "Q": "0", "D": "08", "I": "1", "L": "1",
 REPAIRABLE_CLASS_RE = re.compile(r"^[A-Z][A-Z\d.\-]+$")
 
 
+def repair_class_lead(t: str, main_class: str = MAIN_CLASS_DEFAULT):
+    """数字开头的类号候选：判别「首字母被读成数字」还是「首字母整个丢了」。
+
+    必须先过**形近白名单**（DIGIT_AS_LETTER）：主类字母得和首数字是一对
+    实测形近（I↔1、O↔0）才允许替换。J 与 7 不是形近 —— 705-3 换成 J05-3
+    这种"碰巧像类号"的替换在 J 基线上是灾难（2026-10-29 实测改坏一条）。
+
+    中图法类号点前最多 3 位数字（CLASS_RE 的 \\d{1,3}）。
+    前补主类字母后若数字超 3 位（1247.57 → J1247.57，四位），前补不成立；
+    此时若「首字符替换为主类字母」能成立（1247.57 → I247.57），走替换。
+    两种都可能成立时（652.1：J652.1 / J52.1 都像）返回 None，
+    调用方落回原来的前补分支 —— 不引入新猜测。
+    """
+    if not t or not t[0].isdigit():
+        return None
+    if main_class not in DIGIT_AS_LETTER.get(t[0], ""):
+        return None
+    patched = main_class + t[1:]
+    if CLASS_RE.match(patched):
+        return patched
+    return None
+
+
 def normalize(s: str) -> str:
     """全角转半角、去掉空白、把常见混淆符号归一到索书号字符集。"""
     out = []

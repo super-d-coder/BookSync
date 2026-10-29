@@ -98,13 +98,23 @@ class ScanService:
 
     def rescue_with_code(self, scan_id: int, cell_code: str) -> Scan:
         """被拒的图可以手输格位码救回。**只接受 cells 表里已有的码** ——
-        条码只会解出已存在的格位，不存在"发现新格位"这条路径。"""
+        条码只会解出已存在的格位，不存在"发现新格位"这条路径。
+
+        只救 `rejected`：对已经识别完的那条再调一次，会让 worker 重读一遍、
+        把当前结果覆盖掉 —— 那不是"救回"，是"悄悄重跑"。
+        """
         code = cell_code.strip().upper()
         if not CELL_CODE_RE.match(code):
             raise InvalidInputError(f"格位码格式不对：{cell_code}（应形如 34B-5-2）")
         cell = self.locations.cell_by_code(code)
         if cell is None:
             raise NotFoundError(f"系统里没有 {code} 这一格")
+        old = self.scans.get(scan_id)
+        if old is None:
+            raise NotFoundError(f"scan_id={scan_id} 不存在")
+        if not old.is_rejected:
+            raise InvalidInputError(
+                f"scan_id={scan_id} 当前状态是 {old.status.value}，只有被拒的才能手输救回")
         self.scans.requeue(scan_id, cell.cell_id)
         got = self.scans.get(scan_id)
         if got is None:

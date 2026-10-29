@@ -7,7 +7,7 @@
 from dataclasses import dataclass, field
 from typing import Dict, Optional, Tuple
 
-from .entity import Cell, Observation, Round, Scan
+from .entity import Action, Cell, Observation, Round, Scan
 
 
 @dataclass(frozen=True)
@@ -50,8 +50,52 @@ class ScanDetailView:
     cell: Optional[Cell]
     readings: Tuple[Observation, ...]
     reviewed: bool = False
-    action_types: Dict[int, str] = field(default_factory=dict)
-    """{obs_id: 处置类型}，只含未被撤销的。前端用来画每本书的状态。"""
+    action_types: Dict[int, Action] = field(default_factory=dict)
+    """{obs_id: 有效处置}，只含未被撤销的。前端用来画每本书的状态。
+
+    存整个 Action 而不是只存类型字符串：人工改号之后界面要显示"改成了哪个号"，
+    只留 type 的话，刷新一次那个号就丢了（`corrected_call_no` 在 Action 上）。
+    """
+
+    corrections: Dict[int, str] = field(default_factory=dict)
+    """{obs_id: 最近一次有效改号}，与 action_types **分开存**。
+
+    为什么要分开：一个人可能先「改号」再按空格「确认这本没问题」，
+    这时 action_types[obs] 的最后一条是 confirm（没有号），
+    但界面显示和面级对账都**必须用他改过的那个号** ——
+    否则复核白做，还会多报一条"多出 + 一条"缺失。
+    """
+
+
+@dataclass(frozen=True)
+class CellRowView:
+    """管理端网格里的一行。
+
+    `state` 五态是**算出来的**，不是表里存的：拍没拍、拍得行不行、书处理完没，
+    三段各占一个值。存进库就会和事实脱钩。
+    """
+
+    code: str
+    col_no: int
+    row_no: int
+    state: str
+    scan_id: Optional[int] = None
+    captured_at: Optional[str] = None
+    capture_count: int = 0
+    book_count: int = 0
+    done_count: int = 0
+    pending_count: int = 0
+    unreadable_count: int = 0
+
+
+@dataclass(frozen=True)
+class GridView:
+    """一个面的网格：统计（全量）+ 格列表（过滤后）。"""
+
+    round_id: int
+    side_code: str
+    stats: Dict[str, int]
+    cells: Tuple[CellRowView, ...]
 
 
 @dataclass(frozen=True)

@@ -6,7 +6,8 @@
     uvicorn booksync.core.app.main:app --host 0.0.0.0 --port 8000
 
 三个入口：
-    /            管理端（PC 就是它，手机也能看）
+    /            管理端（旧版，抽屉式）
+    /app         新管理端（队友做的 pc.html，按面看 48 格网格）
     /m.html      拍摄端（手机）
     /docs        接口文档（自动生成）
 
@@ -51,8 +52,15 @@ def create_app(container: Container = None, start_worker: bool = None) -> FastAP
         files=c.files, locations=c.locations))
     app.include_router(query_controller.build_router(
         query=c.query_service, scans=c.scans,
-        locations=c.locations, engine=settings.ENGINE))
+        locations=c.locations, engine=settings.ENGINE,
+        reconcile=c.reconcile_service))
     app.include_router(action_controller.build_router(actions=c.action_service))
+
+    # 馆方清单 15MB，首次读要 1.1 秒。放启动期，别让第一个请求背这个延迟。
+    try:
+        c.catalog.all_sides()
+    except Exception as e:                      # noqa: BLE001
+        log.warning("馆方清单读取失败（对账会显示「无馆方数据」）：%s", e)
 
     @app.get("/api", include_in_schema=False)
     def api_index() -> dict:
@@ -71,6 +79,18 @@ def create_app(container: Container = None, start_worker: bool = None) -> FastAP
     # ── 前端静态文件（必须最后 mount，否则会盖住 /api） ──
 
     if settings.WEB_DIR.is_dir():
+        # 根路径直接给新界面。旧管理端还留着（/index.html、/compare.html），
+        # 但**不能让它占着 `/`** —— 打开根路径看到旧界面，会以为新界面没生效。
+        @app.get("/", include_in_schema=False)
+        def root_index() -> RedirectResponse:
+            return RedirectResponse("/v2/pc.html")
+
+        # 队友做的新界面（pc / detail / shoot），接口由 web/v2/assets/api.js 翻译
+        @app.get("/app", include_in_schema=False)
+        @app.get("/app/", include_in_schema=False)
+        def app_index() -> RedirectResponse:
+            return RedirectResponse("/v2/pc.html")
+
         app.mount("/", StaticFiles(directory=str(settings.WEB_DIR), html=True),
                   name="web")
     else:

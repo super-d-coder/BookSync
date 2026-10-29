@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>格内核对</title>
+<style>
+  :root { --line:#d8dbe0; --text:#1c1e21; --muted:#5b6070; --hint:#8b909c;
+          --blue:#1a6dd4; --blue-soft:#e8f0fc; --warn:#b26b00; --warn-soft:#fdf3e0; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; }
+  body { display:flex; flex-direction:column; height:100vh;
+         font:14px/1.5 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif; color:var(--text); }
+
+  header { flex:0 0 auto; padding:6px 16px; width:100%; max-width:1180px; margin:0 auto; border-bottom:1px solid var(--line);
+           display:flex; align-items:center; gap:14px; font-size:13px; background:#fff; }
+  header b { font-size:14px; }
+  header .grow { flex:1; }
+  header a { color:var(--blue); text-decoration:none; }
+  .kbd { border:1px solid var(--line); border-radius:4px; padding:0 5px;
+         font-size:11px; color:var(--hint); font-family:ui-monospace,monospace; }
+
+  .stage { flex:1 1 58%; min-height:0; position:relative; background:#f0f1f3;
+           display:flex; align-items:center; justify-content:center; overflow:hidden;
+           width:100%; max-width:1180px; margin:0 auto; }
+  .stage img { max-width:100%; max-height:100%; display:block; cursor:crosshair; }
+
+  .boxmark { position:absolute; border:2px solid #ffd166; background:rgba(255,209,102,.14);
+             pointer-events:none; display:none; }
+
+  .arrow { position:absolute; transform:translateX(-50%); pointer-events:none;
+           display:none; z-index:4; }
+  .arrow .stem { width:2px; height:52px; background:#ff8a3d; margin:0 auto; }
+  .arrow .head { width:0; height:0; margin:0 auto;
+                 border-left:7px solid transparent; border-right:7px solid transparent;
+                 border-top:9px solid #ff8a3d; }
+
+  .ops { background:#f7f9fc; border-bottom:1px solid var(--line);
+         padding:7px 16px 8px 64px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .ops input { flex:1; min-width:180px; max-width:300px; padding:5px 9px;
+               border:1px solid var(--line); border-radius:5px; font-size:12.5px;
+               font-family:ui-monospace,Consolas,monospace; }
+  .ops button { padding:4px 12px; border:1px solid var(--line); background:#fff;
+                border-radius:5px; font-size:12.5px; cursor:pointer; }
+  .ops button.pri { border-color:var(--blue); color:var(--blue); }
+  .ops .hint { font-size:11.5px; color:var(--hint); }
+
+  .lens { position:absolute; width:240px; height:240px; border:2px solid #ffd166;
+          background-repeat:no-repeat; background-color:#000;
+          pointer-events:none; display:none; z-index:6; }
+  .lens::after { content:'2.2x'; position:absolute; right:5px; bottom:3px;
+                 font-size:11px; color:#ffd166; }
+  .lensmark { position:absolute; top:0; bottom:0; left:50%; transform:translateX(-50%);
+              border-left:2px solid #ffd166; border-right:2px solid #ffd166; }
+  .cands { display:flex; gap:6px; flex-wrap:wrap; width:100%; }
+  .cands button { font-family:ui-monospace,Consolas,monospace; }
+  .cands .none { font-size:11.5px; color:var(--hint); }
+
+  .grid { flex:1 1 42%; border-top:1px solid var(--line); background:#fff;
+          display:flex; flex-direction:column; min-height:0;
+          width:100%; max-width:1180px; margin:0 auto; }
+  .gridhead { display:grid; grid-template-columns:54px 168px minmax(0,1fr) 96px; gap:10px;
+              padding:6px 16px; font-size:11.5px; color:var(--hint);
+              border-bottom:1px solid var(--line); background:#fafbfc; flex:0 0 auto; }
+  .rows { flex:1; overflow-y:auto; }
+
+  .r { display:grid; grid-template-columns:54px 168px minmax(0,1fr) 96px; gap:10px;
+       align-items:center; padding:6px 16px; border-bottom:1px solid #f2f3f5;
+       cursor:pointer; font-size:13px; }
+  .r:hover { background:#fafbfc; }
+  .r.on { background:var(--blue-soft); box-shadow:inset 3px 0 0 var(--blue); }
+  .r .n { color:var(--hint); font-size:12px; text-align:right; font-variant-numeric:tabular-nums; }
+  .r .cn { font-family:ui-monospace,Consolas,monospace; font-weight:600; }
+  .r .cn.none { color:var(--hint); font-weight:400; font-family:inherit; }
+  .r .tt { color:var(--muted); font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tag { font-size:11.5px; padding:1px 7px; border-radius:999px; }
+  .tag.warn { background:var(--warn-soft); color:var(--warn); }
+  .tag.seen { background:#eef0f3; color:var(--hint); }
+  .tag.shelf { background:#fde8e8; color:#c62828; }
+
+  footer { flex:0 0 auto; padding:7px 16px; width:100%; max-width:1180px; margin:0 auto; border-top:1px solid var(--line);
+           background:#fff; display:flex; align-items:center; gap:10px; font-size:12.5px; color:var(--muted); }
+  footer .grow { flex:1; }
+  footer button { padding:5px 14px; border:1px solid var(--line); background:#fff;
+                  border-radius:6px; font-size:12.5px; cursor:pointer; }
+  footer button.primary { border-color:var(--blue); color:var(--blue); }
+</style>
+</head>
+<body>
+
+<header>
+  <b id="title">格内核对</b>
+  <span id="sub" style="color:var(--muted)"></span>
+  <span class="grow"></span>
+  <span class="kbd">↑↓</span> 翻行
+  <span class="kbd">空格</span> 已看
+  <span class="kbd">R</span> 待去架子
+  <label style="margin-left:8px;color:var(--hint);font-size:12px"><input type="checkbox" id="lensOn" checked> 放大镜</label>
+  <a href="/" style="margin-left:10px">管理端</a>
+</header>
+
+<div class="stage" id="stage">
+  <img id="img" alt="">
+  <div class="boxmark" id="box"></div>
+  <div class="arrow" id="arrow"><div class="stem"></div><div class="head"></div></div>
+  <div class="lens" id="lens"><div class="lensmark" id="lensmark"></div></div>
+</div>
+
+<div class="grid">
+  <div class="gridhead">
+    <span>#</span><span>索书号</span><span>书名</span><span>状态</span>
+  </div>
+  <div class="rows" id="rows"></div>
+</div>
+
+<footer>
+  <span id="stat"></span>
+  <span class="grow"></span>
+  <button id="btn-next">下一个未处理</button>
+  <button id="btn-shelf">导出去架子清单</button>
+  <button class="primary" id="btn-done">这一格看完了</button>
+</footer>
+
+<script>
+const API = '/api/v1';
+const ZOOM = 2.2, LENS = 240;
+
+let rows = [], orphans = [], cur = 0;
+let seen = new Set(), shelf = new Set(), edited = new Map();
+let url = '', IMG_W = 4470, IMG_H = 2430, lensOn = true;
+
+const $ = id => document.getElementById(id);
+
+async function boot(){
+  const scanId = new URLSearchParams(location.search).get('scan') || '1';
+  const d = await (await fetch(`${API}/scans/${scanId}`)).json();
+  url = d.image_url;
+  $('title').textContent = d.cell_code || ('scan #' + scanId);
+  $('sub').textContent = `${d.cell_path || ''} · ${d.n_with_call_no} 本有号 · ${d.n_complete} 本读全`;
+
+  const all = d.readings || [];
+  rows = all.filter(r => r.call_no);
+  orphans = all.filter(r => !r.call_no);
+  renderRows();
+
+  const img = $('img');
+  img.onload = () => { IMG_W = img.naturalWidth; IMG_H = img.naturalHeight; focus(0); };
+  img.src = url;
+
+  $('lensOn').onchange = e => {
+    lensOn = e.target.checked;
+    if (!lensOn) $('lens').style.display = 'none';
+  };
+  bindLens();
+}
+
+function rowState(i){
+  if (edited.has(i)) return { t: '已改号', c: 'edit' };
+  if (seen.has(i)) return { t: '已确认', c: 'ok' };
+  if (shelf.has(i)) return { t: '待去架子', c: 'shelf' };
+  if (!rows[i].complete) return { t: '有问题', c: 'warn' };
+  return { t: '系统默认正确', c: 'plain' };
+}
+
+function renderRows(){
+  const box = $('rows');
+  let html = '';
+  rows.forEach((r, i) => {
+    const st = rowState(i);
+    const cn = edited.has(i) ? edited.get(i) : r.call_no;
+    html += `<div class="r" data-i="${i}">
+      <span class="n">${i + 1}</span>
+      <span class="cn ${cn ? '' : 'none'}">${esc(cn || '（无号）')}</span>
+      <span class="tt">${esc(r.title || '')}</span>
+      <span><span class="tag ${st.c}">${st.t}</span></span>
+    </div>`;
+    if (i === cur) {
+      html += `<div class="ops">
+        <input id="editbox" value="${esc(cn || '')}" placeholder="正确索书号，如 J652.1/D582">
+        <button class="pri" data-a="save">保存改号</button>
+        <button data-a="ok">确认这本没问题</button>
+        <button data-a="shelf">待去架子</button>
+        <span class="hint">空格=确认 · R=待去架子</span>
+        <div class="cands" id="cands"></div>
+      </div>`;
+    }
+  });
+  box.innerHTML = html;
+  box.querySelectorAll('.r').forEach(n => n.onclick = () => focus(+n.dataset.i));
+  box.querySelectorAll('.ops button').forEach(n => n.onclick = () => act(n.dataset.a));
+  const inp = $('editbox');
+  if (inp) inp.onkeydown = e => { if (e.key === 'Enter') { e.stopPropagation(); act('save'); } };
+  updateStat();
+}
+
+async function loadCands(){
+  const box = $('cands');
+  if (!box) return;
+  const r = rows[cur];
+  const cn = edited.has(cur) ? edited.get(cur) : r.call_no;
+  if (!cn) { box.innerHTML = '<span class="none">这一行没有号，请手动输入</span>'; return; }
+  box.innerHTML = '<span class="none">查候选…</span>';
+  const side = (($('title').textContent || '').match(/^\d+[AB]/) || [null])[0];
+  try {
+    const q = new URLSearchParams({ call_no: cn });
+    if (side) q.set('side', side);
+    const d = await (await fetch(`${API}/catalog/suggest?` + q)).json();
+    const list = d.candidates || [];
+    if (list.length) {
+      box.innerHTML = '<span class="none">库里的相近号：</span>' +
+        list.map(c => `<button data-c="${esc(c)}">${esc(c)}</button>`).join('');
+      box.querySelectorAll('button[data-c]').forEach(n => n.onclick = () => {
+        $('editbox').value = n.dataset.c;
+        $('editbox').focus();
+      });
+    } else {
+      box.innerHTML = '<span class="none">馆方库里没有相近的号（这一面可能还没有清单，或确实要手输）</span>';
+    }
+  } catch (e) {
+    box.innerHTML = '<span class="none">候选查询失败</span>';
+  }
+}
+
+function act(a){
+  if (a === 'save') {
+    const v = ($('editbox').value || '').trim().toUpperCase();
+    if (!v) return;
+    edited.set(cur, v); seen.add(cur); shelf.delete(cur);
+    renderRows(); focus(cur + 1);
+  } else if (a === 'ok') {
+    seen.add(cur); shelf.delete(cur); edited.delete(cur);
+    renderRows(); focus(cur + 1);
+  } else if (a === 'shelf') {
+    shelf.add(cur); seen.delete(cur);
+    renderRows(); focus(cur + 1);
+  }
+}
+
+function imgRect(){
+  const img = $('img'), stage = $('stage');
+  const ib = img.getBoundingClientRect(), sb = stage.getBoundingClientRect();
+  return { left: ib.left - sb.left, top: ib.top - sb.top, w: ib.width, h: ib.height };
+}
+
+/* px,py 是相对「图片显示区域左上角」的坐标。
+   放大倍率按「当前显示尺寸」算（显示字高 10.5px × 2.6 ≈ 27px），
+   不是按原始像素 —— 按原始算会变成 104px，又大又糊。 */
+function showLens(px, py, g){
+  const lens = $('lens'), stage = $('stage');
+  if (!lensOn) { lens.style.display = 'none'; return; }
+  const cx = g.left + px, cy = g.top + py;
+  const L = Math.max(0, Math.min(stage.clientWidth - LENS, cx - LENS / 2));
+  const T = Math.max(0, Math.min(stage.clientHeight - LENS, cy - LENS / 2));
+  lens.style.display = 'block';
+  lens.style.left = L + 'px';
+  lens.style.top = T + 'px';
+  lens.style.backgroundImage = `url(${url})`;
+  lens.style.backgroundSize = `${g.w * ZOOM}px ${g.h * ZOOM}px`;
+  // 关键：用「鼠标在透镜内的实际位置」反推背景，贴边时也不会偏
+  const rx = cx - L, ry = cy - T;
+  lens.style.backgroundPosition = `-${px * ZOOM - rx}px -${py * ZOOM - ry}px`;
+  sizeLensMark();
+}
+
+/* 透镜里标出「当前这一本」的左右边界：一本书原始约 150px，
+   显示宽 150*k，再乘透镜倍率就是它在透镜里的宽度。 */
+function sizeLensMark(){
+  if (!rows.length) return;
+  const g = imgRect();
+  const bookW = Math.max(30, 150 * (g.w / IMG_W) * ZOOM);
+  const m = $('lensmark');
+  m.style.width = Math.min(LENS - 4, bookW) + 'px';
+}
+
+function focus(i){
+  if (!rows.length) return;
+  cur = Math.max(0, Math.min(rows.length - 1, i));
+  const r = rows[cur];
+
+  const g = imgRect();
+  const k = g.w / IMG_W;
+  const cx = g.left + r.x * k;
+  const bookTop = g.top + g.h * 0.74;     // 书标带顶部
+  const bandH = Math.max(20, 300 * k);
+
+  const box = $('box');
+  box.style.display = 'block';
+  box.style.left = (cx - Math.max(11, 75 * k)) + 'px';
+  box.style.top = bookTop + 'px';
+  box.style.width = Math.max(22, 150 * k) + 'px';
+  box.style.height = bandH + 'px';
+
+  const ar = $('arrow');
+  ar.style.display = 'block';
+  ar.style.left = cx + 'px';
+  ar.style.top = (bookTop - 56) + 'px';
+
+  showLens(r.x * k, g.h * 0.855, g);
+  renderRows();
+  loadCands();
+}
+
+function bindLens(){
+  const stage = $('stage'), img = $('img');
+  stage.addEventListener('mousemove', e => {
+    if (!img.complete || !img.naturalWidth || !lensOn) return;
+    const g = imgRect(), sb = stage.getBoundingClientRect();
+    const px = e.clientX - sb.left - g.left, py = e.clientY - sb.top - g.top;
+    if (px < 0 || px > g.w || py < 0 || py > g.h) { $('lens').style.display = 'none'; return; }
+    showLens(px, py, g);
+  });
+  stage.addEventListener('mouseleave', () => { $('lens').style.display = 'none'; });
+}
+
+function updateStat(){
+  const bad = rows.filter((r, i) => !r.complete && !edited.has(i)).length;
+  const done = seen.size;
+  $('stat').textContent =
+    `${rows.length} 本 · 待看 ${bad} · 已确认 ${done} · 待去架子 ${shelf.size}`
+    + (orphans.length ? ` · 另有 ${orphans.length} 段未归位文字` : '');
+}
+
+function nextTodo(from){
+  for (let j = from + 1; j < rows.length; j++) if (!seen.has(j) && !shelf.has(j)) return j;
+  for (let j = 0; j < rows.length; j++) if (!seen.has(j) && !shelf.has(j)) return j;
+  return null;
+}
+
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); focus(cur + 1); }
+  else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); focus(cur - 1); }
+  else if (e.key === ' ') { e.preventDefault(); act('ok'); }
+  else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); act('shelf'); }
+  else if (e.key === 'n') { e.preventDefault(); const i = nextTodo(cur); if (i !== null) focus(i); }
+});
+
+$('btn-next').onclick = () => { const i = nextTodo(cur); if (i === null) alert('都处理过了'); else focus(i); };
+
+const NL = String.fromCharCode(10);
+
+$('btn-shelf').onclick = () => {
+  if (!shelf.size) return alert('还没有标「待去架子」的行（按 R 标记）');
+  const list = [...shelf].sort((a, b) => a - b)
+    .map(i => `${i + 1}. ${rows[i].call_no || '（无号）'}  ${rows[i].title || ''}`)
+    .join(NL);
+  navigator.clipboard.writeText(list).then(
+    () => alert(`已复制 ${shelf.size} 条：` + NL + NL + list),
+    () => alert(list));
+};
+
+$('btn-done').onclick = () => {
+  const left = rows.length - seen.size - shelf.size;
+  $('stat').textContent = left > 0
+    ? `还有 ${left} 本没确认（已确认 ${seen.size} · 待去架子 ${shelf.size}）`
+    : `这一格完毕：${seen.size} 本已确认 · ${shelf.size} 处待去架子`;
+};
+
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+boot();
+</script>
+</body>
+</html>

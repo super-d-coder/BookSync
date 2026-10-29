@@ -17,7 +17,7 @@ booksync/
 │   │   ├── constants.py            时间格式、分页上限
 │   │   └── exception.py            跨层共用的异常（重复图 / 找不到 / 格式错）
 │   ├── domain/stocktake/           ★ 全部业务判断都在这里
-│   │   ├── adapter/port.py         5 个接口声明，零实现
+│   │   ├── adapter/port.py         6 个接口声明，零实现
 │   │   ├── model/
 │   │   │   ├── entity.py           Cell / Round / Scan / Observation / Action
 │   │   │   ├── enums.py            ScanStatus / RejectCode / ActionType
@@ -27,19 +27,25 @@ booksync/
 │   │       ├── scan_service.py     提交：存图 + 解条码 + 校验
 │   │       ├── reading_service.py  识别：调端口 + 落 observations
 │   │       ├── query_service.py    查询：列表 / 详情 / 进度 / 按格位
+│   │       ├── reconcile_service.py  面级对账：应有 vs 读到 / 形近候选
 │   │       └── action_service.py   复核：整格确认 / 单本处置 / 撤销
 │   ├── infrastructure/
 │   │   ├── db/                     connection.py（跨线程加锁）+ schema.sql
 │   │   ├── recognizer/paddle.py    ★ 唯一调用引擎的地方
 │   │   ├── recognizer/engine/      ★ 识别引擎（原 reader2，10-29 并入）
 │   │   ├── recognizer/barcode.py   只解条码，不加载模型（亚秒级）
+│   │   ├── reference/catalog_xlsx.py  馆方逐册清单 → 面级索引（对账分母）
 │   │   ├── storage/repo.py         SQLite 实现，所有 SQL 只在这个文件
 │   │   └── seed/positions.py       导入 6417 格
 │   ├── trigger/
 │   │   ├── http/                   scan / query / action 三个 controller
 │   │   └── job/scan_worker.py      后台识别线程
 │   └── app/                        main（装配）/ container / settings
-├── web/                            管理端 index.html + 拍摄端 m.html + app.js + style.css
+├── web/
+│   ├── index.html                  管理端（轮次 + 扫描列表 + 单次详情）
+│   ├── m.html                      手机拍摄端（裁剪框 + 上传 + 手输救回）
+│   ├── compare.html                格内复核页（图在上、表在下、放大镜、改号候选）
+│   └── app.js / style.css          共用
 └── tools/ingest.py                 命令行灌图（不启服务，用来验证）
 
 运行数据不在 booksync/ 下，统一在项目根的 data/runtime/（不入 git，可重建）。
@@ -62,8 +68,9 @@ booksync/
 2. **`infrastructure` 只实现 `domain` 声明的接口**，不反过来依赖。
 3. **`app/` 是唯一 import `infrastructure` 的地方**（装配层 = `main.py` + `container.py`）。
 
-> ⚠ 这三条**还没有**落地成静态检查（`test_architecture.py` 不存在），目前靠自觉。
-> 必须补 —— 否则分层只是一句口号，而 Python 不会拦任何人。
+> 这三条已由 [`../tests/test_architecture.py`](../tests/test_architecture.py) 静态落地：
+> `python tests/test_architecture.py`（不需要 pytest、不 import 任何模块）。
+> 业务规则在 [`../tests/test_domain_rules.py`](../tests/test_domain_rules.py)，用假仓库跑，不需要 GPU。
 
 ## 怎么跑
 

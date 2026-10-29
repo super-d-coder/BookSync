@@ -45,6 +45,6 @@ echo 检查：
 echo.
 echo ============================================
 echo   如果上面 compiled_with_cuda 是 True，就成功了。
-echo   然后双击 start.bat 启动。
+echo   然后启动：python main.py
 echo ============================================
 pause

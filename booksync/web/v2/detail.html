@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BookSync · 格位详情</title>
+<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  /* 详情页专属 */
+  .detail-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+
+  .cell-title {
+    display: flex; align-items: baseline; gap: 10px;
+    font-size: 19px; font-weight: 680; letter-spacing: -.01em;
+  }
+  .cell-title .mono { font-size: 19px; }
+  .range { color: var(--ink-3); font-size: 12.5px; font-family: ui-monospace, Menlo, monospace; }
+  .retake {
+    font-size: 11.5px; color: var(--ink-3);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    padding: 1px 6px;
+    white-space: nowrap;
+  }
+  .retake:empty { display: none; }
+
+  /* 上半：原图 + 单本裁剪 */
+  .viewer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 150px;
+    gap: 12px;
+    margin: 16px 0;
+  }
+  .pane {
+    position: relative;
+    background: #0b1220;
+    border-radius: var(--r-md);
+    overflow: hidden;
+    border: 1px solid var(--line);
+  }
+  .pane .cap {
+    position: absolute; left: 10px; top: 10px; z-index: 2;
+    padding: 3px 8px;
+    background: rgba(15, 23, 42, .72);
+    color: #fff;
+    border-radius: 6px;
+    font-size: 11.5px;
+    letter-spacing: .02em;
+    backdrop-filter: blur(4px);
+  }
+  .pane.orig { position: relative; min-height: 240px; }
+  .noshot {
+    position: absolute; inset: 0;
+    display: none; place-items: center; text-align: center;
+    background: #f8fafc;
+    border-radius: inherit;
+  }
+  .noshot.show { display: grid; }
+  .noshot .t { font-size: 15px; color: var(--ink-2); font-weight: 600; }
+  .noshot .s {
+    margin-top: 6px; font-size: 12.5px; color: var(--ink-3);
+    font-family: ui-monospace, Menlo, monospace;
+  }
+  .pane.orig img { width: 100%; height: auto; display: block; }
+  .sel {
+    position: absolute;
+    border: 2px solid #38bdf8;
+    background: rgba(56, 189, 248, .14);
+    border-radius: 4px;
+    box-shadow: 0 0 0 9999px rgba(0, 0, 0, .18);
+    pointer-events: none;
+    transition: left .18s, width .18s, top .18s, height .18s;
+  }
+
+  .pane.crop {
+    display: flex; flex-direction: column;
+  }
+  .pane.crop canvas {
+    width: 100%; height: 100%;
+    display: block;
+    flex: 1;
+    background: #0b1220;
+  }
+  .pane.crop .hint {
+    position: absolute; bottom: 10px; left: 0; right: 0;
+    text-align: center;
+    color: #cbd5e1; font-size: 11.5px;
+  }
+
+  /* 书本表格 */
+  .books-head {
+    display: flex; align-items: center; gap: 10px;
+    margin: 22px 0 10px;
+  }
+  .books-head h2 { margin: 0; font-size: 15px; font-weight: 650; }
+  .books-head .meta { color: var(--ink-3); font-size: 13px; }
+
+  td.editable { cursor: pointer; }
+  td.editable:hover { background: #f1f5f9; }
+  td.editable .val { border-bottom: 1px dashed transparent; }
+  td.editable:hover .val { border-bottom-color: var(--line-2); }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 26px; padding: 0 10px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    border: 1px solid transparent;
+    white-space: nowrap;
+  }
+  .pill.pending { background: var(--amber-bg); color: var(--amber); border-color: #fde68a; }
+  .pill.done { background: var(--green-bg); color: var(--green); border-color: #bbf7d0; }
+  .pill.deleted { background: var(--slate-bg); color: var(--ink-3); border-color: var(--line); }
+
+  .tag {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    background: var(--amber-bg);
+    color: var(--amber);
+  }
+  .tag.suspect { background: #fff7ed; color: #c2410c; }
+
+  /* 顶部格状态 */
+  .cellstate {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 30px; padding: 0 12px;
+    border-radius: 999px;
+    font-size: 13px;
+    border: 1px solid var(--line);
+    background: #fff;
+  }
+  .cellstate .dot { width: 7px; height: 7px; border-radius: 50%; }
+  .cellstate.processed .dot { background: var(--green); }
+  .cellstate.pending .dot { background: var(--amber); }
+  .cellstate.unshot .dot { background: #d4d4d8; }
+  .cellstate.processing .dot { background: #4f46e5; }
+  .cellstate.error .dot { background: var(--red); }
+
+  /* 右下角添加按钮 */
+  .fab {
+    position: fixed; right: 26px; bottom: 26px; z-index: 40;
+    width: 54px; height: 54px;
+    display: grid; place-items: center;
+    border: 0; border-radius: 50%;
+    background: var(--ink); color: #fff;
+    box-shadow: 0 6px 20px rgba(15, 23, 42, .28);
+    transition: .15s;
+  }
+  .fab:hover { transform: translateY(-2px); box-shadow: 0 10px 26px rgba(15, 23, 42, .34); }
+  .fab:active { transform: scale(.94); }
+  .fab svg { width: 24px; height: 24px; }
+
+  .flabel { display: block; font-size: 13px; color: var(--ink-2); margin-bottom: 6px; }
+  .tag.manual { background: #eef2ff; color: #4f46e5; }
+
+  @media (max-width: 720px) {
+    .viewer { grid-template-columns: 1fr; }
+    .pane.crop { height: 220px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <button class="icon-btn" id="btnBack" aria-label="返回">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M15 6l-6 6 6 6"/>
+    </svg>
+  </button>
+
+  <div class="cell-title">
+    <span class="mono" id="cellId">—</span>
+    <span class="range" id="cellRange"></span>
+    <span class="retake" id="cellRetake"></span>
+  </div>
+
+  <div class="spacer"></div>
+
+  <span class="cellstate" id="cellState"><i class="dot"></i><span>—</span></span>
+  <button class="btn primary" id="btnMarkDone">标记本格已处理</button>
+</header>
+
+<main class="page">
+
+  <section class="viewer">
+    <div class="pane orig">
+      <span class="cap">整格原图</span>
+      <img id="origImg" alt="整格原图">
+      <div class="sel" id="selBox"></div>
+      <div class="noshot" id="noShot">
+        <div class="t">尚未拍摄</div>
+        <div class="s" id="noShotRange"></div>
+      </div>
+    </div>
+    <div class="pane crop">
+      <span class="cap">单本</span>
+      <canvas id="cropCanvas"></canvas>
+      <div class="hint" id="cropHint">点下方任意一本书切换</div>
+    </div>
+  </section>
+
+  <div class="books-head">
+    <h2>书级记录</h2>
+    <span class="meta" id="booksMeta"></span>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:52px">#</th>
+          <th style="width:210px">索书号</th>
+          <th>书名</th>
+          <th style="width:110px">状态</th>
+          <th style="width:200px">备注</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+
+</main>
+
+<button class="fab" id="btnAdd" title="添加记录" aria-label="添加记录">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+    <path d="M12 5v14M5 12h14"/>
+  </svg>
+</button>
+
+<div class="modal" id="addModal">
+  <div class="sheet">
+    <h3>添加记录</h3>
+    <div class="sub">补录系统漏读的书（无裁剪图）</div>
+
+    <label class="flabel">索书号</label>
+    <input class="field" id="addCall" placeholder="如 J722.211/L699" autocomplete="off">
+
+    <label class="flabel" style="margin-top:12px">书名</label>
+    <input class="field" id="addTitle" placeholder="选填" autocomplete="off">
+
+    <label class="flabel" style="margin-top:12px">状态</label>
+    <div class="cands" id="addStatus" style="gap:8px;margin-top:0">
+      <button class="cand on" data-astatus="pending" style="padding:8px 16px">待归位</button>
+      <button class="cand" data-astatus="done" style="padding:8px 16px">归位</button>
+    </div>
+
+    <div class="sheet-actions">
+      <button class="btn" data-close id="addCancel">取消</button>
+      <button class="btn primary" id="addSave">添加</button>
+    </div>
+  </div>
+</div>
+
+<!-- 编辑弹窗 -->
+<div class="modal" id="editModal">
+  <div class="sheet">
+    <h3 id="editTitle">修改</h3>
+    <div class="sub" id="editSub">可直接输入，或点下方候选</div>
+    <input class="field" id="editInput" autocomplete="off">
+    <div class="cands" id="editCands"></div>
+    <div class="sheet-actions">
+      <button class="btn" data-close>取消</button>
+      <button class="btn primary" id="editSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 状态弹窗 -->
+<div class="modal" id="statusModal">
+  <div class="sheet">
+    <h3>设置状态</h3>
+    <div class="sub">「已删除」用于识别错误、实际无此书的条目</div>
+
+    <div class="cands" style="gap:8px">
+      <button class="cand" data-status="pending" style="padding:10px 16px">待归位</button>
+      <button class="cand" data-status="done" style="padding:10px 16px">归位</button>
+      <button class="cand" data-status="deleted" style="padding:10px 16px">已删除</button>
+    </div>
+
+    <div id="delBox" style="display:none">
+      <div class="flabel" style="margin-top:16px">删除原因（点一个填入，也可直接改）</div>
+      <div class="cands" id="delReasons" style="gap:6px;margin-top:0">
+        <button class="cand" data-reason="识别错误，实际无此书">识别错误，实际无此书</button>
+        <button class="cand" data-reason="重复条目">重复条目</button>
+        <button class="cand" data-reason="索书号与实际不符">索书号与实际不符</button>
+        <button class="cand" data-reason="书本已下架或遗失">书本已下架或遗失</button>
+        <button class="cand" data-reason="书脊破损，无法确认">书脊破损，无法确认</button>
+      </div>
+      <input class="field" id="delOther" placeholder="或直接输入原因" style="margin-top:10px">
+
+      <div class="sheet-actions" style="margin-top:16px">
+        <button class="btn" data-close>取消</button>
+        <button class="btn primary" id="delConfirm" disabled>确认删除</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 提示弹窗 -->
+<div class="modal" id="alertModal">
+  <div class="sheet alert-sheet">
+    <div class="ico">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M12 8v5M12 16.5v.5"/><circle cx="12" cy="12" r="9"/>
+      </svg>
+    </div>
+    <p id="alertText">还有书籍未被处理。</p>
+    <button class="btn primary" style="width:100%" data-close>确定</button>
+  </div>
+</div>
+
+<script src="data/mock.js?v=20261028e"></script>
+<script src="assets/api.js?v=20261028e"></script>
+<script>
+const QS = new URLSearchParams(location.search);
+const cellId = QS.get('cell') || '34B-5-2';
+const roundId = QS.get('round') || null;
+const fromState = QS.get('state') || '';
+const fromQ = QS.get('q') || '';
+const LABEL = { processed: '已处理', pending: '待处理', unshot: '待拍摄', processing: '待识别', error: '异常' };
+const SLABEL = { pending: '待归位', done: '归位', deleted: '已删除' };
+
+let data = null;
+let curBook = null;
+let editField = null;      // 'call_no' | 'title'
+let statusTarget = null;
+
+/* ── 载入 ─────────────────────────────────────────── */
+async function load() {
+  data = await API.getCell(cellId, roundId);
+  if (data.error) {
+    document.getElementById('rows').innerHTML =
+      `<tr><td colspan="5"><div class="empty">${data.error.message}</div></td></tr>`;
+    return;
+  }
+
+  const { cell, stats, books } = data;
+
+  document.getElementById('cellId').textContent = cell.cell_id;
+  document.getElementById('cellRange').textContent =
+    cell.range && cell.range.from ? `${cell.range.from} → ${cell.range.to}` : '';
+
+  // 拍过多次的格：后端已取最佳一批，这里只做提示
+  const rt = document.getElementById('cellRetake');
+  rt.textContent = (cell.capture_count || 1) > 1 ? `重拍 ${cell.capture_count} 次` : '';
+  if ((cell.capture_count || 1) > 1) rt.title = '多次拍摄的结果已清洗，只保留识别效果最好的一次';
+
+  const cs = document.getElementById('cellState');
+  cs.className = 'cellstate ' + cell.state;
+  cs.querySelector('span').textContent = LABEL[cell.state] || cell.state;
+
+  const mark = document.getElementById('btnMarkDone');
+  if (cell.state === 'unshot' || cell.state === 'processing') {
+    mark.textContent = cell.state === 'unshot' ? '去拍摄' : '识别中…';
+    mark.disabled = cell.state === 'processing';
+    mark.onclick = null;
+    if (cell.state === 'unshot') {
+      mark.addEventListener('click', () => { location.href = 'shoot.html'; });
+    }
+  } else {
+    mark.textContent = '标记本格已处理';
+    mark.disabled = false;
+  }
+
+  document.getElementById('booksMeta').textContent =
+    `共 ${stats.books_total} 本 · 已处理 ${stats.books_done} · 待处理 ${stats.books_pending}` +
+    (stats.books_deleted ? ` · 已删除 ${stats.books_deleted}` : '');
+
+  const img = document.getElementById('origImg');
+  const noShot = document.getElementById('noShot');
+  if (cell.image_url) {
+    noShot.classList.remove('show');
+    img.style.display = '';
+    if (img.dataset.src !== cell.image_url) {
+      img.dataset.src = cell.image_url;
+      img.src = cell.image_url;
+      img.onload = () => drawCrop(books[0]);
+    }
+  } else {
+    // 待拍摄：只有格位和应有范围
+    img.removeAttribute('src');
+    img.style.display = 'none';
+    noShot.classList.add('show');
+    document.getElementById('noShotRange').textContent =
+      cell.range && cell.range.from ? `${cell.range.from} → ${cell.range.to}` : '';
+    document.getElementById('cropHint').textContent = '—';
+  }
+
+  renderRows(books);
+  if (books.length) drawCrop(books[0]);
+}
+
+/* ── 表格 ─────────────────────────────────────────── */
+function renderRows(books) {
+  const tbody = document.getElementById('rows');
+  if (!books.length) {
+    tbody.innerHTML = `<tr><td colspan="5"><div class="empty">这一格还没有识别记录</div></td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = books.map(b => {
+    const flags = [];
+    if (b.verdict === 'misplaced') flags.push('<span class="tag">错架</span>');
+    if (b.verdict === 'suspect') flags.push('<span class="tag suspect">待确认</span>');
+
+    return `
+      <tr data-book="${b.book_id}">
+        <td class="mono" style="color:var(--ink-3)">${b.seq}</td>
+        <td class="mono editable" data-edit="call_no">
+          <span class="val">${b.call_no || '—'}</span>${flags.join('')}
+        </td>
+        <td class="editable" data-edit="title">
+          <span class="val">${b.title || '—'}</span>${b.source === 'manual' ? '<span class="tag manual">手动</span>' : ''}
+        </td>
+        <td><button class="pill ${b.status}" data-status-btn>${SLABEL[b.status]}</button></td>
+        <td class="note editable" data-edit="note">
+          <span class="val">${b.note || '点此填写'}</span>
+        </td>
+      </tr>`;
+  }).join('');
+
+  tbody.querySelectorAll('tr[data-book]').forEach(tr => {
+    const bookId = tr.dataset.book;
+    const book = books.find(b => b.book_id === bookId);
+
+    tr.addEventListener('click', e => {
+      const editCell = e.target.closest('[data-edit]');
+      if (editCell) {
+        e.stopPropagation();
+        openEdit(book, editCell.dataset.edit);
+        return;
+      }
+      const statusBtn = e.target.closest('[data-status-btn]');
+      if (statusBtn) {
+        e.stopPropagation();
+        openStatus(book);
+        return;
+      }
+      drawCrop(book);
+      highlightRow(tr);
+    });
+  });
+}
+
+function highlightRow(tr) {
+  document.querySelectorAll('#rows tr').forEach(x => x.style.background = '');
+  tr.style.background = '#eef6ff';
+}
+
+/* ── 单本裁剪图：按 seq 在原图上切一条 ────────────── */
+function drawCrop(book) {
+  const img = document.getElementById('origImg');
+  const canvas = document.getElementById('cropCanvas');
+  const sel = document.getElementById('selBox');
+  if (!img.complete || !img.naturalWidth || !book) return;
+
+  const box0 = canvas.parentElement.getBoundingClientRect();
+  const dpr0 = window.devicePixelRatio || 1;
+  const cw0 = Math.max(80, box0.width - 2);
+  const ch0 = Math.max(120, box0.height - 2);
+
+  // 手动补录的书没有裁剪图，画占位
+  if (book.source === 'manual') {
+    canvas.width = cw0 * dpr0; canvas.height = ch0 * dpr0;
+    canvas.style.width = cw0 + 'px'; canvas.style.height = ch0 + 'px';
+    const c0 = canvas.getContext('2d');
+    c0.setTransform(dpr0, 0, 0, dpr0, 0, 0);
+    c0.fillStyle = '#f8fafc'; c0.fillRect(0, 0, cw0, ch0);
+    c0.fillStyle = '#94a3b8';
+    c0.font = '13px -apple-system, "PingFang SC", sans-serif';
+    c0.textAlign = 'center';
+    c0.fillText('手动补录', cw0 / 2, ch0 / 2 - 6);
+    c0.fillText('无裁剪图', cw0 / 2, ch0 / 2 + 16);
+    if (sel) sel.style.display = 'none';
+    document.getElementById('cropHint').textContent = `#${book.seq} · 手动添加`;
+    return;
+  }
+  if (sel) sel.style.display = '';
+
+  const books = data.books;
+  const i = books.findIndex(b => b.book_id === book.book_id);
+  const n = books.length || 1;
+
+  // 按书序在原图上横向均分（真实实现应由后端返回每本的 x / 宽度）
+  const W = img.naturalWidth, H = img.naturalHeight;
+  const slot = W / n;
+  const srcW = slot * 0.88;
+  const sx = i * slot + (slot - srcW) / 2;
+  const sy = H * 0.10;
+  const srcH = H * 0.80;
+
+  // 原图上标出选中位置
+  sel.style.left = (sx / W * 100) + '%';
+  sel.style.width = (srcW / W * 100) + '%';
+  sel.style.top = (sy / H * 100) + '%';
+  sel.style.height = (srcH / H * 100) + '%';
+
+  // canvas：按 contain 显示这一条，不拉伸
+  const box = canvas.parentElement.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const cw = Math.max(80, box.width - 2);
+  const ch = Math.max(120, box.height - 2);
+  canvas.width = cw * dpr;
+  canvas.height = ch * dpr;
+  canvas.style.width = cw + 'px';
+  canvas.style.height = ch + 'px';
+
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cw, ch);
+
+  const s = Math.min(cw / srcW, ch / srcH);
+  const dw = srcW * s, dh = srcH * s;
+  ctx.drawImage(img, sx, sy, srcW, srcH, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+
+  document.getElementById('cropHint').textContent =
+    `#${book.seq} · ${book.call_no || ''}`;
+}
+
+/* ── 编辑弹窗 ─────────────────────────────────────── */
+function openEdit(book, field) {
+  curBook = book;
+  editField = field;
+
+  const isCall = field === 'call_no';
+  document.getElementById('editTitle').textContent = isCall ? '修改索书号' : (field === 'title' ? '修改书名' : '备注');
+  document.getElementById('editSub').textContent = isCall
+    ? '同一格的索书号应当递增，改动会记入操作日志'
+    : (field === 'title' ? '点下方候选可快速填入' : '记录特殊情况，如删除原因');
+
+  const input = document.getElementById('editInput');
+  input.value = book[field] || '';
+  input.placeholder = isCall ? '如 J652.1/D582' : (field === 'title' ? '输入书名' : '输入备注');
+
+  // 候选：同格其它条目 + 同格出现过的值
+  const cands = document.getElementById('editCands');
+  const pool = [...new Set(data.books.map(b => b[field]).filter(Boolean))]
+    .filter(v => v !== book[field]).slice(0, 12);
+  cands.innerHTML = pool.map(v => `<button class="cand">${v}</button>`).join('');
+  cands.querySelectorAll('.cand').forEach(btn => {
+    btn.addEventListener('click', () => { input.value = btn.textContent; });
+  });
+
+  document.getElementById('editModal').classList.add('show');
+  setTimeout(() => input.focus(), 30);
+}
+
+document.getElementById('editSave').addEventListener('click', async () => {
+  const val = document.getElementById('editInput').value.trim();
+  if (!val) return;
+  const patch = {};
+  patch[editField] = val;
+  await API.updateBook(curBook.book_id, patch);
+  closeAll();
+  load();
+});
+
+/* ── 状态弹窗 ─────────────────────────────────────── */
+let delReasonValue = '';
+
+function openStatus(book) {
+  statusTarget = book;
+  delReasonValue = '';
+  document.getElementById('delBox').style.display = 'none';
+  document.getElementById('delOther').value = '';
+  document.getElementById('delConfirm').disabled = true;
+  document.querySelectorAll('#delReasons .cand').forEach(b => b.classList.remove('on'));
+  document.querySelector('#statusModal [data-status="deleted"]').classList.remove('on');
+  document.getElementById('statusModal').classList.add('show');
+}
+
+function refreshDelBtn() {
+  document.getElementById('delConfirm').disabled = !delReasonValue;
+}
+
+// 点"已删除" → 展开原因选项
+document.querySelector('#statusModal [data-status="deleted"]').addEventListener('click', () => {
+  const box = document.getElementById('delBox');
+  box.style.display = box.style.display === 'none' ? 'block' : 'none';
+});
+
+// 点选项 → 填进输入框，之后仍可自由修改
+document.querySelectorAll('#delReasons [data-reason]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#delReasons .cand').forEach(b => b.classList.remove('on'));
+    btn.classList.add('on');
+
+    const input = document.getElementById('delOther');
+    input.value = btn.dataset.reason;
+    delReasonValue = input.value.trim();
+    refreshDelBtn();
+    input.focus();
+  });
+});
+
+// 直接输入（也可以改选项填进来的文字）
+document.getElementById('delOther').addEventListener('input', e => {
+  delReasonValue = e.target.value.trim();
+  // 文字被改动了就取消选项的高亮，表示"这是自定义的"
+  const matched = document.querySelector(`#delReasons [data-reason="${delReasonValue}"]`);
+  document.querySelectorAll('#delReasons .cand').forEach(b => b.classList.toggle('on', b === matched));
+  refreshDelBtn();
+});
+
+// 其它两个状态：点了立刻生效
+document.querySelectorAll('#statusModal [data-status]:not([data-status="deleted"])').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const st = btn.dataset.status;
+    await API.setBookStatus(statusTarget.book_id, st, st === 'done' ? '' : undefined);
+    closeAll();
+    load();
+  });
+});
+
+document.getElementById('delConfirm').addEventListener('click', async () => {
+  if (!delReasonValue) return;
+  await API.setBookStatus(statusTarget.book_id, 'deleted', delReasonValue);
+  closeAll();
+  load();
+});
+
+/* ── 添加记录 ─────────────────────────────────────── */
+let addStatus = 'pending';
+
+document.getElementById('btnAdd').addEventListener('click', () => {
+  document.getElementById('addCall').value = '';
+  document.getElementById('addTitle').value = '';
+  addStatus = 'pending';
+  document.querySelectorAll('#addStatus .cand').forEach((b, i) =>
+    b.classList.toggle('on', i === 0));
+  document.getElementById('addModal').classList.add('show');
+  setTimeout(() => document.getElementById('addCall').focus(), 40);
+});
+
+document.querySelectorAll('#addStatus [data-astatus]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    addStatus = btn.dataset.astatus;
+    document.querySelectorAll('#addStatus .cand').forEach(b =>
+      b.classList.toggle('on', b === btn));
+  });
+});
+
+async function saveAdd() {
+  const call = document.getElementById('addCall').value.trim();
+  const title = document.getElementById('addTitle').value.trim();
+  if (!call) {
+    document.getElementById('addCall').focus();
+    toastMsg('请填写索书号');
+    return;
+  }
+  const r = await API.addBook(cellId, roundId, { call_no: call, title, status: addStatus });
+  if (r && r.error) { toastMsg(r.error.message); return; }
+  closeAll();
+  await load();
+  const id = r.book && r.book.book_id;
+  const tr = document.querySelector(`#rows tr[data-book="${id}"]`);
+  if (tr) {
+    tr.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    highlightRow(tr);
+  }
+}
+
+document.getElementById('addSave').addEventListener('click', saveAdd);
+document.getElementById('addCall').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('addTitle').focus();
+});
+document.getElementById('addTitle').addEventListener('keydown', e => {
+  if (e.key === 'Enter') saveAdd();
+});
+
+function toastMsg(msg) {
+  const el = document.getElementById('alertText');
+  el.textContent = msg;
+  document.getElementById('alertModal').classList.add('show');
+}
+
+/* ── 标记本格已处理 ───────────────────────────────── */
+document.getElementById('btnMarkDone').addEventListener('click', async () => {
+  const r = await API.setCellStatus(cellId, 'processed', roundId);
+  if (r.error) {
+    document.getElementById('alertText').textContent =
+      r.error.code === 'HAS_PENDING' ? '还有书籍未被处理。' : r.error.message;
+    document.getElementById('alertModal').classList.add('show');
+    return;
+  }
+  load();
+});
+
+/* ── 弹窗关闭 ─────────────────────────────────────── */
+function closeAll() {
+  document.querySelectorAll('.modal').forEach(m => m.classList.remove('show'));
+}
+document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeAll));
+document.querySelectorAll('.modal').forEach(m => {
+  m.addEventListener('click', e => { if (e.target === m) closeAll(); });
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAll(); });
+
+/* ── 返回 ─────────────────────────────────────────── */
+document.getElementById('btnBack').addEventListener('click', () => {
+  // 带着原来的筛选条件返回，别把用户的选择丢掉
+  const p = new URLSearchParams();
+  if (roundId) p.set('round', roundId);
+  if (fromState) p.set('state', fromState);
+  if (fromQ) p.set('q', fromQ);
+  location.href = 'pc.html' + (p.toString() ? '?' + p.toString() : '');
+});
+
+window.addEventListener('resize', () => {
+  const first = data && data.books[0];
+  if (first) drawCrop(first);
+});
+
+load().catch(e => {
+  const d = document.createElement('div');
+  d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:999;background:#fef2f2;color:#b91c1c;padding:10px;font:12px/1.5 monospace;white-space:pre-wrap';
+  d.textContent = 'JS ERROR: ' + (e && (e.stack || e.message) || e);
+  document.body.appendChild(d);
+});
+
+// 调试参数：?add=1 开添加弹窗；?status=1 开第一条的状态弹窗
+if (QS.get('add') === '1') setTimeout(() => document.getElementById('btnAdd').click(), 300);
+if (QS.get('mark') === '1') setTimeout(() => {
+  document.getElementById('btnMarkDone').click();
+}, 800);
+if (QS.get('status') === '1') setTimeout(() => {
+  if (data && data.books && data.books[0]) {
+    openStatus(data.books[0]);
+    if (QS.get('del') === '1')
+      document.querySelector('#statusModal [data-status="deleted"]').click();
+    if (QS.get('do')) setTimeout(() => {
+      const b = document.querySelector(`#statusModal [data-status="${QS.get('do')}"]`);
+      if (b) b.click();
+    }, 300);
+    if (QS.get('clickreason')) setTimeout(() => {
+      const b = document.querySelector(`#delReasons [data-reason="${QS.get('clickreason')}"]`);
+      if (b) b.click();
+    }, 200);
+  }
+}, 500);
+// 任何未捕获的错误都显示出来，避免"点了没反应"这种哑巴故障
+window.addEventListener('unhandledrejection', e => {
+  const d = document.createElement('div');
+  d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:999;background:#fef2f2;color:#b91c1c;padding:10px;font:12px/1.5 monospace;white-space:pre-wrap';
+  const r = e.reason;
+  d.textContent = 'JS ERROR: ' + (r && (r.stack || r.message) || r);
+  document.body.appendChild(d);
+});
+window.addEventListener('error', e => {
+  const d = document.createElement('div');
+  d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:999;background:#fef2f2;color:#b91c1c;padding:10px;font:12px/1.5 monospace;white-space:pre-wrap';
+  d.textContent = 'JS ERROR: ' + e.message;
+  document.body.appendChild(d);
+});
+</script>
+</body>
+</html>

@@ -18,6 +18,7 @@ FastAPI 的同步端点在线程池里跑，每个请求可能落在不同线程
 """
 import sqlite3
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 CORE_DIR = Path(__file__).resolve().parents[2]   # booksync/core
@@ -60,6 +61,24 @@ class LockedConnection(sqlite3.Connection):
     def rollback(self):
         with self._lock:
             return super().rollback()
+
+    @contextmanager
+    def transaction(self):
+        """把一组语句连同 commit 包成**一次**加锁的原子操作。
+
+        为什么单条 execute 加锁不够：sqlite3 的隐式事务是"每条连接一个"，
+        两条语句之间只要别的线程调了一次 commit，就会把上一条一起提交掉。
+        `finish()` 的"降级旧结果 + 落读数 + 标记 done"一旦被撕开，
+        轻则格子暂时没有当前结果，重则那条 scan 卡在 running 永远不 done。
+        """
+        with self._lock:
+            try:
+                yield self
+            except Exception:
+                super().rollback()
+                raise
+            else:
+                super().commit()
 
 
 def connect(db_path=None) -> sqlite3.Connection:

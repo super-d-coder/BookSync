@@ -42,7 +42,12 @@ class PaddleRecognizer:
 
     # ── 主入口 ──────────────────────────────────────────────
 
-    def recognize(self, image: bytes) -> RecognizedCell:
+    def recognize(self, image: bytes, main_class: str = "J") -> RecognizedCell:
+        """main_class：本面的主类字母。分类号判别全靠它（J 面传 I 会整面 0 本）。
+
+        为什么不让引擎自己猜：面的类号范围是馆方事实（25A=I、34B=J），
+        调用方（ReadingService）从馆方清单/架号段拿得到，引擎拿不到。
+        """
         t0 = time.time()
 
         # 用内容哈希当文件名：同一张图第二次跑会命中引擎自己的扫描缓存，
@@ -53,7 +58,7 @@ class PaddleRecognizer:
             img_path.write_bytes(image)
 
         try:
-            result = self._run_engine(img_path)
+            result = self._run_engine(img_path, main_class)
         except SystemExit as e:
             raise RecognizerError(str(e) or "引擎中止") from e
         except Exception as e:                    # noqa: BLE001 —— 引擎内部什么都可能抛
@@ -64,7 +69,7 @@ class PaddleRecognizer:
 
     # ── 内部 ────────────────────────────────────────────────
 
-    def _run_engine(self, img_path: Path) -> dict:
+    def _run_engine(self, img_path: Path, main_class: str) -> dict:
         from .engine import config as C
         from .engine.run_all import run as engine_run
 
@@ -75,7 +80,7 @@ class PaddleRecognizer:
 
         buf = io.StringIO()
         with redirect_stdout(buf):
-            result = engine_run(img_path, use_truth=False)
+            result = engine_run(img_path, use_truth=False, main_class=main_class)
         return result
 
     def _to_cell(self, result: dict, elapsed_ms: int) -> RecognizedCell:

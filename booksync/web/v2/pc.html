@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BookSync · 巡检记录</title>
+<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  /* 三层导航的第一层：轮次 → **面** → 格 → 复核。
+     这一页只回答"哪个面还没干完"，不显示任何一本书。 */
+  .side-state { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; white-space: nowrap; }
+  .side-state .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .side-state.unshot { color: var(--ink-3); }
+  .side-state.partial { color: var(--amber); }
+  .side-state.reconciled { color: var(--green); }
+  .side-state.no_catalog { color: #6366f1; }
+  .bar { width: 96px; height: 6px; border-radius: 3px; background: #eef1f5; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--green); }
+  .bar.part i { background: var(--amber); }
+  .num { font-variant-numeric: tabular-nums; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+  .num.zero { color: var(--ink-3); }
+  .num.bad { color: var(--red); }
+  tbody tr { cursor: pointer; }
+  .errbox { margin: 16px 0; padding: 14px 16px; border-radius: var(--r-md);
+            background: var(--red-bg); color: #991b1b; font-size: 13.5px; }
+  /* 面级四态的点色（.cell-mini .d 在 style.css 里只有格五态） */
+  .cell-mini .d.partial { background: var(--amber); }
+  .cell-mini .d.reconciled { background: var(--green); }
+  .cell-mini .d.no_catalog { background: #6366f1; }
+  .cell-mini .cnt { font-size: 10.5px; color: var(--ink-3);
+                    font-variant-numeric: tabular-nums; }
+  .cell-mini .cnt.has { color: var(--ink-2); }
+
+  /* style.css 的 .filters 第一列 52px 是留给排序按钮的；本页没放排序按钮，
+     空列在左边露出一截白 —— 收成单列对齐上方容器 */
+  .filters { grid-template-columns: minmax(0, 1fr); }
+  .filters .filter-grid { grid-column: 1; }
+</style>
+</head>
+<body>
+
+<div class="page">
+  <div class="topbar">
+    <button class="icon-btn dir" id="btnDir" title="切换轮次">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+           stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+    </button>
+    <div class="crumb">
+      <span class="round" id="crumbRound">—</span>
+      <span class="sep">/</span>
+      <span>全部面</span>
+    </div>
+    <span class="spacer"></span>
+    <a class="btn" href="/m.html">去拍摄</a>
+  </div>
+
+  <div class="summary">
+    <div>
+      <div class="k">已拍格 / 总格</div>
+      <div class="v" id="sCell">—</div>
+    </div>
+    <div>
+      <div class="k">已复核格（人点过看完）</div>
+      <div class="v" id="sRev">—</div>
+    </div>
+    <div>
+      <div class="k">已对完账的面</div>
+      <div class="v" id="sSide">—</div>
+    </div>
+    <div>
+      <div class="k">全库差（种）</div>
+      <div class="v" id="sDiff">—</div>
+    </div>
+  </div>
+
+  <div class="filters">
+    <div class="filter-grid" id="chips">
+      <button class="chip on" data-f="all"><span class="name">全部</span><span class="n" data-n="all">–</span></button>
+      <button class="chip" data-f="shot"><span class="name">拍过</span><span class="n" data-n="shot">–</span></button>
+      <button class="chip" data-f="reviewed"><span class="name">复核完</span><span class="n" data-n="reviewed">–</span></button>
+      <button class="chip" data-f="unshot"><span class="name">还没拍</span><span class="n" data-n="unshot">–</span></button>
+      <button class="chip" data-f="diff"><span class="name">有差异</span><span class="n" data-n="diff">–</span></button>
+      <div class="chip search"><input id="q" placeholder="搜面号，如 34B"></div>
+    </div>
+  </div>
+
+  <div id="err"></div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:92px">面</th>
+          <th style="width:70px">楼层</th>
+          <th>格（拍完 / 总数）</th>
+          <th style="width:96px">已复核</th>
+          <th style="width:96px">馆方种</th>
+          <th style="width:96px">读到种</th>
+          <th style="width:70px">差</th>
+          <th style="width:130px">状态</th>
+          <th style="width:66px"></th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+</div>
+
+<aside class="drawer" id="drawer">
+  <div class="drawer-head">
+    <div>
+      <div style="font-size:15px;font-weight:650">巡检轮次</div>
+      <div style="font-size:12.5px;color:var(--ink-3);margin-top:2px">一轮 = 一次全库清点</div>
+    </div>
+    <span class="spacer"></span>
+    <button class="icon-btn" id="btnCloseDir" title="关闭">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+           stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+  <div class="drawer-body" id="drawerBody"></div>
+</aside>
+<div class="scrim" id="scrim"></div>
+
+<script src="assets/api.js"></script>
+<script>
+const state = { rounds: [], round: null, filter: 'all', q: '', data: null };
+
+const $ = id => document.getElementById(id);
+const QS = new URLSearchParams(location.search);
+
+async function boot() {
+  const rd = await API.getRounds();
+  if (rd.error) return fail(rd.error.message);
+  state.rounds = rd.rounds || [];
+  if (!state.rounds.length) {
+    $('rows').innerHTML = '<tr><td colspan="9"><div class="empty">还没有巡检轮次 —— 去拍摄端拍一张会自动建</div></td></tr>';
+    return;
+  }
+  const want = QS.get('round');
+  state.round = (want && state.rounds.some(r => r.round_id === want))
+    ? want : pickRound(state.rounds);
+  await load();
+}
+
+function pickRound(list) {
+  const open = list.filter(r => r.status === 'open');
+  return (open.length ? open[open.length - 1] : list[0]).round_id;
+}
+
+async function load() {
+  const cur = state.rounds.find(r => r.round_id === state.round);
+  $('crumbRound').textContent = cur ? cur.name : '—';
+
+  const d = await API.getSides(state.round);
+  if (d.error) return fail(d.error.message);
+  state.data = d;
+  render();
+}
+
+function fail(msg) {
+  $('err').innerHTML = '<div class="errbox">加载失败：' + esc(msg) + '</div>';
+}
+
+function filtered() {
+  const all = (state.data && state.data.sides) || [];
+  let arr = all;
+  if (state.filter === 'shot') arr = arr.filter(s => s.cells_done > 0);
+  else if (state.filter === 'reviewed') arr = arr.filter(s => s.cells_reviewed >= s.cells_total && s.cells_total > 0);
+  else if (state.filter === 'unshot') arr = arr.filter(s => s.cells_done === 0);
+  else if (state.filter === 'diff') arr = arr.filter(s => s.diff > 0);
+  const kw = (state.q || '').trim().toUpperCase();
+  if (kw) arr = arr.filter(s => s.side_code.toUpperCase().includes(kw));
+  return arr;
+}
+
+function render() {
+  const t = (state.data && state.data.totals) || {};
+  $('sCell').innerHTML = (t.cells_done || 0) + '<small> / ' + (t.cells_total || 0) + '</small>';
+  $('sRev').innerHTML = (t.cells_reviewed || 0) + '<small> / ' + (t.cells_done || 0) + ' 已拍</small>';
+  // 「能对账」是错的：no_catalog 那一类恰恰是**没有馆方数据、对不了账**的面。
+  const able = (t.sides_reconciled || 0);
+  $('sSide').innerHTML = able + '<small> / ' + (t.sides_total || 0) + '</small>';
+  $('sDiff').textContent = (t.diff_total || 0);
+
+  const all = (state.data && state.data.sides) || [];
+  const nums = {
+    all: all.length,
+    shot: all.filter(s => s.cells_done > 0).length,
+    reviewed: all.filter(s => s.cells_reviewed >= s.cells_total && s.cells_total > 0).length,
+    unshot: all.filter(s => s.cells_done === 0).length,
+    diff: all.filter(s => s.diff > 0).length,
+  };
+  document.querySelectorAll('[data-n]').forEach(el => { el.textContent = nums[el.dataset.n] ?? 0; });
+
+  const rows = filtered();
+  if (!rows.length) {
+    $('rows').innerHTML = '<tr><td colspan="9"><div class="empty">没有符合条件的面</div></td></tr>';
+    return;
+  }
+
+  $('rows').innerHTML = rows.map(s => {
+    const pct = s.cells_total ? Math.round(s.cells_done / s.cells_total * 100) : 0;
+    const rev = s.cells_reviewed || 0;
+    return '<tr data-side="' + esc(s.side_code) + '">' +
+      '<td><b>' + esc(s.side_code) + '</b></td>' +
+      '<td>' + (s.floor == null ? '—' : s.floor + ' 楼') + '</td>' +
+      '<td><div style="display:flex;align-items:center;gap:10px">' +
+        '<span class="num ' + (s.cells_done ? '' : 'zero') + '">' + s.cells_done + '/' + s.cells_total + '</span>' +
+        '<span class="bar ' + (pct >= 100 ? '' : 'part') + '"><i style="width:' + pct + '%"></i></span>' +
+      '</div></td>' +
+      '<td><span class="num ' + (rev ? '' : 'zero') + '">' + rev + '</span></td>' +
+      '<td><span class="num ' + (s.catalog_titles ? '' : 'zero') + '">' +
+        (s.has_catalog ? s.catalog_titles : '—') + '</span></td>' +
+      '<td><span class="num ' + (s.read_titles ? '' : 'zero') + '">' + s.read_titles + '</span></td>' +
+      '<td><span class="num ' + (s.diff > 0 ? 'bad' : 'zero') + '">' + (s.diff || '—') + '</span></td>' +
+      '<td><span class="side-state ' + s.state + '"><i class="dot"></i>' + esc(s.state_label) + '</span></td>' +
+      '<td><button class="link" data-go="' + esc(s.side_code) + '">进入</button></td>' +
+    '</tr>';
+  }).join('');
+
+  $('rows').querySelectorAll('tr[data-side]').forEach(tr => {
+    tr.onclick = () => enter(tr.dataset.side);
+  });
+}
+
+function enter(side) {
+  location.href = 'side.html?side=' + encodeURIComponent(side) +
+                  '&round=' + encodeURIComponent(state.round);
+}
+
+/* ── 筛选 ── */
+$('chips').addEventListener('click', e => {
+  const b = e.target.closest('.chip[data-f]');
+  if (!b) return;
+  document.querySelectorAll('.chip[data-f]').forEach(x => x.classList.toggle('on', x === b));
+  state.filter = b.dataset.f;
+  render();
+});
+
+let timer;
+$('q').addEventListener('input', e => {
+  clearTimeout(timer);
+  timer = setTimeout(() => { state.q = e.target.value; render(); }, 180);
+});
+
+/* ── 轮次抽屉：只列轮次（带开始时间，倒序），点一下切换 ──
+   面级导航跟主表格重复，已去掉（2026-10-29 主人拍板）。 */
+const drawer = $('drawer'), scrim = $('scrim');
+
+function openDrawer() {
+  drawer.classList.add('show');
+  scrim.classList.add('show');
+  renderDrawer();
+}
+
+function fmtStart(iso) {
+  // '2026-10-29T15:51:21' → '10-29 15:51'；抽屉窄，年份省掉
+  const m = iso && iso.match(/^\d{4}-(\d{2}-\d{2})T(\d{2}:\d{2})/);
+  return m ? m[1] + ' ' + m[2] : (iso || '');
+}
+
+function renderDrawer() {
+  // 按开始时间倒序：最新一轮在最上面（started_at 是 ISO 串，字典序即时间序）
+  const sorted = state.rounds.slice()
+    .sort((a, b) => (b.started_at || '').localeCompare(a.started_at || ''));
+  $('drawerBody').innerHTML = sorted.map(r =>
+    '<button class="round-item ' + (r.round_id === state.round ? 'active' : '') +
+        '" data-round="' + esc(r.round_id) + '">' +
+      '<span>' + esc(r.name) +
+        '<span style="display:block;font-size:11px;color:var(--ink-3);margin-top:1px">' +
+          esc(fmtStart(r.started_at)) + '</span>' +
+      '</span>' +
+      '<span class="rmeta">' + (r.status === 'open' ? '进行中' : '已结束') + '</span>' +
+    '</button>').join('') || '<div class="empty">没有巡检轮次</div>';
+  $('drawerBody').querySelectorAll('[data-round]').forEach(btn => {
+    btn.onclick = async () => {
+      state.round = btn.dataset.round;
+      closeDrawer();
+      await load();
+    };
+  });
+}
+
+function closeDrawer() {
+  drawer.classList.remove('show');
+  scrim.classList.remove('show');
+}
+$('btnDir').onclick = openDrawer;
+$('btnCloseDir').onclick = closeDrawer;
+scrim.onclick = closeDrawer;
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"]/g,
+    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+boot();
+</script>
+</body>
+</html>

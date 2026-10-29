@@ -41,6 +41,18 @@ def classify_hits(hits, main_class: str = rules.MAIN_CLASS_DEFAULT):
             cls_toks.append((h, t, [], []))
         elif rules.looks_like_cutter(t) and not t.startswith(main_class):
             cut_toks.append((h, t, [], []))
+        elif t[0].isdigit() and ("." in t or "-" in t) \
+                and main_class in rules.DIGIT_AS_LETTER.get(t[0], "") \
+                and not rules.NUMERIC_DOT_RE.match(t) \
+                and rules.CLASS_RE.match(main_class + t[1:]):
+            # 首字母被读成**形近数字**（实测 25A 面：I247.57 整批读成 1247.57 —— I↔1）。
+            # 三重保险，缺一不换：
+            #   ① 主类字母与首数字必须在形近表里（I↔1、O↔0；J 与 7 不是形近，
+            #      705-3 绝不许变成 J05-3 —— 基线上这条是真类号 J8-43 的组成部分）
+            #   ② 前补主类字母不成立（1247.57 → J1247.57 点前四位，非法）——
+            #      652.1 两种都像 → 不进这支，落回下面的前补（旧行为，零回归）
+            #   ③ 替换后整体像分类号
+            cls_toks.append((h, main_class + t[1:], ["CLS_LEAD_DIGIT_FIXED"], []))
         elif "." in t and rules.NUMERIC_DOT_RE.match(t):
             # 分类号首字母被切掉（实测 652.1 应为 J652.1）。
             # 本面分类号范围固定，补主类字母是有依据的，可以确定地补。

@@ -85,6 +85,11 @@ class ReadingOut(BaseModel):
 
     action_type: Optional[str] = Field(
         None, description="这一本最近一条有效处置的类型；null = 还没人看过")
+    corrected_call_no: Optional[str] = Field(
+        None, description="人工改成过的正确索书号（最近一条有效改号）。"
+                          "**界面显示与对账必须用它，不能用 call_no** —— call_no 是引擎原文，永不改。"
+                          "注意：先改号再确认时 action_type 会是 confirm，这里仍然有值，"
+                          "因为「改过号」这件事不会因为又点了一次确认而消失。")
 
 
 # ══════════════════════════════════════════════════════════
@@ -165,3 +170,114 @@ class HealthOut(BaseModel):
     cells: int = Field(description="格位总数，应为 6417")
     engine: str
     round_id: Optional[int] = None
+
+
+# ══════════════════════════════════════════════════════════
+# 面级对账（管理端主视图）
+# ══════════════════════════════════════════════════════════
+
+class SideOut(BaseModel):
+    """一个面的概况。**面是清点的对账单位**，格只是拍摄单元。"""
+
+    side_code: str = Field(description="如 21A（21 架 A 面）")
+    floor: Optional[int] = None
+    cells_total: int = Field(description="这一面有几格")
+    cells_done: int = Field(description="已拍完几格（有 done 的拍摄）")
+    cells_reviewed: int = Field(0, description="人点过「这一格看完了」的格数。"
+                                              "**跟 cells_done 不是一回事**")
+
+    status: str = Field(description="unshot 没拍完 / partial 拍了一部分 / "
+                                    "reconciled 对完账 / no_catalog 没有馆方数据")
+    has_catalog: bool = Field(description="有没有馆方清单可对账")
+
+    catalog_volumes: int = Field(0, description="馆方在馆册数（分母，不是对账键）")
+    catalog_titles: int = Field(0, description="馆方在馆种数（对账键）")
+    read_volumes: int = Field(0, description="读到的条数")
+    read_titles: int = Field(0, description="读到的种数")
+    pending: int = Field(0, description="人工标了「读不出」的条数。**不算读到也不算缺失**，"
+                                        "但馆方库里对应的一本仍会出现在 missing 里 —— "
+                                        "它只是给这些 missing 一个解释，别急着判丢书")
+
+    diff: int = Field(0, description="差几种。**只有 status=reconciled 时才非 0**")
+
+
+class MissingBookOut(BaseModel):
+    call_no: str
+    title: Optional[str] = None
+
+
+class ExtraBookOut(BaseModel):
+    call_no: str
+    cell_code: Optional[str] = None
+
+
+class SideDetailOut(SideOut):
+    missing: List[MissingBookOut] = Field(default_factory=list,
+                                          description="库里有、没读到。可能是漏读，也可能真丢了")
+    extra: List[ExtraBookOut] = Field(default_factory=list,
+                                      description="读到了、库里没有。可能是读错，也可能是未编目")
+
+
+class SideListOut(BaseModel):
+    round_id: int
+    catalog_source: str = Field(description="分母来自哪份表。必须显示，否则数字没人敢信")
+    sides: List[SideOut]
+    totals: dict = Field(description="全库汇总：130 面里拍了几个、有几个能对账、共缺几种")
+
+
+class SuggestItemOut(BaseModel):
+    """一个候选 = 完整索书号 + 书名。**人靠书名挑，不只靠号** ——
+    残号（只有分类号）的候选可能来自同分类号下几十种书，没书名没法选。"""
+    call_no: str
+    title: Optional[str] = None
+
+
+class SuggestOut(BaseModel):
+    """改号时的形近候选。只含**馆方库里真实存在**的号。"""
+    call_no: str
+    side_code: Optional[str] = None
+    candidates: List[str] = Field(default_factory=list,
+                                  description="纯号列表（旧字段，旧页面在用）")
+    items: List[SuggestItemOut] = Field(default_factory=list,
+                                        description="带书名的候选（新页面用）")
+
+
+# ══════════════════════════════════════════════════════════
+# 面级网格（管理端那一屏）
+# ══════════════════════════════════════════════════════════
+
+class GridCellOut(BaseModel):
+    """网格里的一格。"""
+
+    cell_code: str = Field(description="格位码，如 34B-5-2。前端直接当 ID 用")
+    col: int
+    row: int
+    state: str = Field(description="unshot 待拍摄 / processing 待识别 / "
+                                   "pending 待处理 / processed 已处理 / error 异常")
+    scan_id: Optional[int] = Field(None, description="这一格当前算数的那次拍摄；没拍过是 null")
+    captured_at: Optional[str] = None
+    capture_count: int = Field(0, description="本轮拍过几次（含被取代的）")
+    book_count: int = Field(0, description="认出来的书数（有索书号的），不含碎片")
+    done_count: int = Field(0, description="不用再管的：人确认过的 + **默认就对**的（读全、没人动）")
+    pending_count: int = Field(0, description="**要人去看的**：读不全且没人处置")
+    unreadable_count: int = Field(0, description="标了「读不出」，必须去架子前看，会挡住整格变绿")
+
+
+class GridStatsOut(BaseModel):
+    """**恒为全量**，不受 state / q 影响。否则筛选标签的计数会互相打架。"""
+
+    cells_total: int
+    cells_unshot: int
+    cells_processing: int
+    cells_pending: int
+    cells_processed: int
+    cells_error: int
+    books_total: int
+    books_processed: int
+
+
+class GridOut(BaseModel):
+    round_id: int
+    side_code: str
+    stats: GridStatsOut
+    cells: List[GridCellOut]

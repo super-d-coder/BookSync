@@ -42,19 +42,26 @@ def detail_out(v: ScanDetailView) -> ScanDetailOut:
     # 现象是"列表里显示已处理、点进去还说未处理"。
     base = _out(ScanView(scan=v.scan, stats=v.stats, cell=v.cell,
                          reviewed=v.reviewed)).model_dump()
-    return ScanDetailOut(
-        **base,
-        reject_reasons=[RejectReasonOut(code=r.code.value, message=r.message)
-                        for r in v.scan.reject_reasons],
-        error=v.scan.error,
-        readings=[ReadingOut(
+
+    readings = []
+    for o in v.readings:
+        a = v.action_types.get(o.obs_id or 0)
+        readings.append(ReadingOut(
             obs_id=o.obs_id or 0, x=o.x, call_no=o.call_no,
             cls=o.cls_raw, cutter=o.cutter_raw, title=o.title_raw,
             complete=o.is_complete, cls_conf=o.cls_conf, cutter_conf=o.cutter_conf,
             alternatives=list(o.alternatives),
             orphan=o.cls_raw is None,
-            action_type=v.action_types.get(o.obs_id or 0),
-        ) for o in v.readings],
+            action_type=(a.type.value if a else None),
+            # 最近一条改号优先于"最近一条处置"：改完再确认，号不能丢
+            corrected_call_no=v.corrections.get(o.obs_id or 0),
+        ))
+    return ScanDetailOut(
+        **base,
+        reject_reasons=[RejectReasonOut(code=r.code.value, message=r.message)
+                        for r in v.scan.reject_reasons],
+        error=v.scan.error,
+        readings=readings,
     )
 
 

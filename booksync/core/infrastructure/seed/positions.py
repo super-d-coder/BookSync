@@ -74,7 +74,10 @@ def seed(conn, cells_map):
     init_schema(conn)
     # 已有扫描数据时拒绝重导：cells 被 scans 外键引用，硬删会抛 IntegrityError。
     # 与其让用户看到一句英文报错，不如在这里说清楚该怎么办。
-    n_scan = conn.execute("SELECT COUNT(*) FROM scans").fetchone()[0]
+    # 只数"真的挂在某个格上的"扫描 —— 全是被拒的（cell_id 为空）时删 cells 不会破坏外键，
+    # 那种情况下库是"表建好了但格位没导"，正好该让这里把格位补上。
+    n_scan = conn.execute(
+        "SELECT COUNT(*) FROM scans WHERE cell_id IS NOT NULL").fetchone()[0]
     if n_scan:
         raise SystemExit(
             "库里已有 %d 条扫描记录，重导位置会破坏外键。\n"
@@ -177,6 +180,27 @@ def verify(conn):
         " WHERE k.stack_no = 34 AND s.code = 'B'"
         " ORDER BY c.col_no DESC, c.row_no DESC LIMIT 1").fetchone()
     print("    末格:", last["code"] if last else "-")
+
+
+def ensure_seeded(conn, xlsx=XLSX) -> int:
+    """库里一个格都没有时，从馆方登记表自动导入格位。返回导入条数（0 = 没做事）。
+
+    为什么要有它：`python main.py` 在新机器上建出来的是**空表**，
+    格位表不导的话，每一次上传都会被判 CELL_NOT_FOUND，界面上 130 个面全是 0 格 ——
+    看起来像"系统坏了"，其实只是没人跑过导入脚本。
+    有格位就什么都不做，所以重复启动是安全的。
+    """
+    if conn.execute("SELECT COUNT(*) FROM cells").fetchone()[0]:
+        return 0
+    if not Path(xlsx).exists():
+        return 0
+    cells_map, bad = read_cell_codes(xlsx)
+    if bad:
+        print("格位编号无法解析 %d 个（已跳过）：%s" % (len(bad), bad[:10]))
+    if not cells_map:
+        return 0
+    seed(conn, cells_map)
+    return len(cells_map)
 
 
 def main():

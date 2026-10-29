@@ -14,7 +14,8 @@
 from typing import Optional, Protocol, Sequence, Tuple
 
 from ..model.entity import Action, Cell, Observation, Round, Scan
-from ..model.valobj import BarcodeHit, RecognizedCell
+from ..model.valobj import (BarcodeHit, CellSnapshot, RecognizedCell, SideCatalog,
+                            SideReading)
 
 
 class IRecognizerPort(Protocol):
@@ -24,9 +25,14 @@ class IRecognizerPort(Protocol):
     业务层只认返回的 RecognizedCell，**不许知道它内部用了什么模型**。
     """
 
-    def recognize(self, image: bytes) -> RecognizedCell:
+    def recognize(self, image: bytes, main_class: str = "J") -> RecognizedCell:
         """image 是原图字节，不是路径 —— 路径会让实现方按文件名做缓存，
-        两次拍摄一旦同名就会串结果（历史事故：out/ 里躺着 7 组 raw_*）。"""
+        两次拍摄一旦同名就会串结果（历史事故：out/ 里躺着 7 组 raw_*）。
+
+        main_class：这一面的主类字母（"J"/"I"…）。分类号判别的强先验 ——
+        引擎靠它分「哪块是分类号、哪块是种次号」，传错整面读不出来。
+        调用方从馆方清单或架号段推导（实现方不知道面的类号范围）。
+        """
         ...
 
 
@@ -58,6 +64,27 @@ class IFileStoragePort(Protocol):
         ...
 
 
+class ICatalogPort(Protocol):
+    """馆方逐册清单（对账的分母）。
+
+    这是**唯一的外部依赖**：没有它，系统只能记录"读到了什么"，
+    回答不了"少了哪些书"。缺它的时候所有面显示"无馆方数据"，不是报错。
+    """
+
+    def side(self, side_code: str) -> Optional[SideCatalog]:
+        """按面取清单（'21A'）。没这个面的数据就返回 None。"""
+        ...
+
+    def all_sides(self) -> dict:
+        """{side_code: SideCatalog}。"""
+        ...
+
+    @property
+    def source(self) -> str:
+        """数据来源文件名，界面上要显示"分母是哪份表"，否则数字没人敢信。"""
+        ...
+
+
 class ILocationRepository(Protocol):
     """格位查询。只读，6417 条是全集。"""
 
@@ -72,6 +99,12 @@ class ILocationRepository(Protocol):
 
     def count_cells(self) -> int:
         """进度分母。6417。"""
+        ...
+
+    def list_sides(self) -> Tuple["SideInfo", ...]:
+        """全部 130 个面，按 架号+面 排序。含每面格数和楼层。
+
+        **面是清点的对账单位** —— 馆方数据只到面，格只是拍摄单元。"""
         ...
 
 
@@ -143,6 +176,36 @@ class IScanRepository(Protocol):
     def observations_of(self, scan_id: int) -> Tuple[Observation, ...]:
         ...
 
+    def done_cells_by_side(self, round_id: int) -> dict:
+        """本轮每个面**拍完**了几格。一次查完，别逐面查。"""
+        ...
+
+    def reviewed_cells_by_side(self, round_id: int) -> dict:
+        """本轮每个面**人点过整格确认**的有几格。
+
+        跟 done_cells_by_side 是两个数：拍完 ≠ 看过。
+        面列表要同时显示，否则"48 格都拍完了"会被当成"这一面做完了"。"""
+        ...
+
+    def readings_of_side(self, round_id: int, stack_no: int,
+                         side_code: str) -> Tuple[SideReading, ...]:
+        """一面上所有格「本轮最新 done」的读数：[(分类号, 种次号, 格位码)]。
+
+        一次查完，不要逐格查 —— 一面 60 格，逐格就是 60 次往返。"""
+        ...
+
+    def cells_of_side(self, round_id: int, stack_no: int,
+                      side_code: str) -> Tuple[CellSnapshot, ...]:
+        """一面上**全部格**在本轮的现状（含没拍的格）。
+
+        管理端的网格要显示"待拍摄"，所以**不能用 done 的 scan 反推格** ——
+        没拍的格在 scans 里根本不存在，join 一下就消失了。
+        必须从 cells 出发 LEFT JOIN。
+
+        实现方可以用 2~3 条查询再在内存里聚合，**不要逐格查**
+        （48 格 × 每格 3 条子查询 = 144 次往返，界面会转圈）。"""
+        ...
+
     def list_scans(self, round_id: Optional[int] = None,
                    status: Optional[str] = None,
                    limit: int = 50, offset: int = 0) -> Tuple[Tuple[Scan, ...], int]:
@@ -163,6 +226,15 @@ class IScanRepository(Protocol):
     def latest_done_of_cell(self, round_id: int, cell_id: int) -> Optional[Scan]:
         """这一格在本轮"当前"的那次拍摄（status='done'）。
         库里部分唯一索引保证最多一条。没有就是 None，说明这格还没拍好。"""
+        ...
+
+    def latest_scan_of_cell(self, round_id: int, cell_id: int) -> Optional[Scan]:
+        """这一格本轮最近一次拍摄，**不管什么状态**。
+
+        存在的理由：拍完立刻跳详情页时，识别还在后台排队（status=queued），
+        这时候拿 latest_done_of_cell 会得到 None → 页面显示"这格还没拍"，
+        而人明明刚拍完 —— 这是个会让人怀疑系统的假象。
+        """
         ...
 
     def claim_next(self, at: str) -> Optional[Scan]:

@@ -8,7 +8,35 @@ from typing import Optional, Tuple
 from ..adapter.port import ILocationRepository, IScanRepository
 from ..model.entity import Cell
 from ..model.enums import ActionType
-from ..model.view import RoundView, ScanDetailView, ScanStats, ScanView
+from ..model.view import (CellRowView, GridView, RoundView, ScanDetailView,
+                          ScanStats, ScanView)
+from ....types.exception import NotFoundError
+
+
+def cell_state(s) -> str:
+    """一格的状态。只有三段判据：拍没拍、拍得行不行、书处理完没。
+
+    「已处理」必须是**人点过整格确认**，而且**没有读不全还没人管的**（n_pending）。
+
+    ⚠ 标了「读不出」**不算遗留疑点** —— 人已经给出结论（攒到去架子清单，
+    第 3 趟去架子前一次看完）。第 2 趟的"看完"不能被它挡住，否则一格永远绿不了。
+
+    ⚠ 注意 `n_done` 里包含"默认就对"的书（读全了、没人动过）——
+    这是整套系统的前提：馆员不是逐本核对，只看疑点。
+    但格子的绿**不由书的进度推导**，必须人点一次"这一格看完了"。
+
+    反过来必须强制回退：确认过之后又冒出疑点（改回/补录），立刻退回「待处理」。
+    这条是单向的：疑点清空了**也不会自动变绿**，仍然要人再点一次。
+    """
+    if s.scan_status is None:
+        return "unshot"
+    if s.scan_status in ("queued", "running"):
+        return "processing"
+    if s.scan_status in ("rejected", "failed"):
+        return "error"
+    if s.cell_confirmed and s.n_pending == 0:
+        return "processed"
+    return "pending"
 
 
 class QueryService:
@@ -54,11 +82,17 @@ class QueryService:
         revoked = {a.revokes for a in acts if a.type is ActionType.REVOKE}
         valid = [a for a in acts
                  if a.type is not ActionType.REVOKE and a.action_id not in revoked]
-        by_obs = {a.obs_id: a.type.value for a in valid if a.obs_id is not None}
+        # dict 按 action_id 升序覆盖：后写的赢（仓储按 action_id 返回）
+        by_obs = {a.obs_id: a for a in valid if a.obs_id is not None}
+        corrections = {a.obs_id: a.corrected_call_no for a in valid
+                       if a.obs_id is not None
+                       and a.type in (ActionType.CORRECT, ActionType.WRONG_SHELF)
+                       and a.corrected_call_no}
         reviewed = any(a.obs_id is None for a in valid)
 
         return ScanDetailView(scan=scan, stats=stats, cell=cell, readings=readings,
-                              reviewed=reviewed, action_types=by_obs)
+                              reviewed=reviewed, action_types=by_obs,
+                              corrections=corrections)
 
     # ── 轮次 ────────────────────────────────────────────────
 
@@ -89,8 +123,54 @@ class QueryService:
             rnd_id = rnd.round_id
         scan = self.scans.latest_done_of_cell(rnd_id, cell.cell_id)
         if scan is None or scan.scan_id is None:
+            # 拍完立刻点进来看是**最常见**的路径，而那时识别还在队列里。
+            # 这里必须退到"最近一次任意状态"，否则刚拍完的格子会显示成"没拍过"。
+            scan = self.scans.latest_scan_of_cell(rnd_id, cell.cell_id)
+        if scan is None or scan.scan_id is None:
             return None
         return self.scan_detail(scan.scan_id)
+
+    # ── 网格（管理端主视图）─────────────────────────────────
+
+    def grid(self, round_id: int, side_code: str, state: str = "all",
+             q: str = "", sort: str = "asc") -> GridView:
+        """一个面的全部格 + 状态。管理端那一屏就是它。
+
+        `stats` 恒为**全量**：点一个筛选标签，其他标签的计数不能跟着变，
+        否则人就没法判断"还剩多少活"。
+        """
+        info = self._find_side(side_code)
+        snaps = self.scans.cells_of_side(round_id, info.stack_no, info.side)
+        rows = tuple(CellRowView(
+            code=s.code, col_no=s.col_no, row_no=s.row_no, state=cell_state(s),
+            scan_id=s.scan_id, captured_at=s.captured_at,
+            capture_count=s.capture_count, book_count=s.n_books,
+            done_count=s.n_done, pending_count=s.n_pending,
+            unreadable_count=s.n_unreadable) for s in snaps)
+
+        stats = {
+            "cells_total": len(rows),
+            "cells_unshot": sum(1 for r in rows if r.state == "unshot"),
+            "cells_processing": sum(1 for r in rows if r.state == "processing"),
+            "cells_pending": sum(1 for r in rows if r.state == "pending"),
+            "cells_processed": sum(1 for r in rows if r.state == "processed"),
+            "cells_error": sum(1 for r in rows if r.state == "error"),
+            "books_total": sum(r.book_count for r in rows),
+            "books_processed": sum(r.done_count for r in rows),
+        }
+
+        hit = rows
+        if state and state != "all":
+            hit = tuple(r for r in hit if r.state == state)
+        kw = (q or "").strip().upper()
+        if kw:
+            # 只按格位码搜。按索书号 / 书名搜要再读一遍一面的读数，
+            # 而那个能力在 /sides/{code} 的对账里，别在这个接口里重做一遍。
+            hit = tuple(r for r in hit if kw in r.code.upper())
+        if sort == "desc":
+            hit = tuple(reversed(hit))
+        return GridView(round_id=round_id, side_code=info.side_code,
+                        stats=stats, cells=hit)
 
     # ── 进度 ────────────────────────────────────────────────
 
@@ -124,3 +204,10 @@ class QueryService:
             if cell is not None:
                 out[cid] = cell
         return out
+
+    def _find_side(self, code: str):
+        want = (code or "").strip().upper()
+        for info in self.locations.list_sides():
+            if info.side_code == want:
+                return info
+        raise NotFoundError(f"没有 {code} 这个面（应形如 34B）")
