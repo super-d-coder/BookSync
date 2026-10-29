@@ -1,44 +1,46 @@
 # booksync/ · 新系统代码
 
-> 2026-10-25 起。**从零重建的清点系统**，与项目根的旧代码（`server/`、`reader2/`）完全隔离。
-> 设计文档在 [`../docs/refactor/`](../docs/refactor/00-README.md)。
+> 2026-10-25 起。**从零重建的清点系统。**
+> 设计文档在 [`../docs/refactor/`](../docs/refactor/00-README.md)；
 > 架构已冻结（2026-10-27），见 [`../docs/refactor/04-架构设计.md`](../docs/refactor/04-架构设计.md)。
+> 交接入口是项目根的 [`../HANDOFF.md`](../HANDOFF.md)。
 
 ---
 
-## 目录
+## 目录（2026-10-29 实际结构，不是计划稿）
 
 ```
 booksync/
 ├── core/
-│   ├── api/                    入站契约：DTO + 统一响应
-│   │   └── schemas.py
-│   ├── trigger/                实现并暴露
-│   │   ├── http/               Controller
-│   │   └── job/                worker（队列消费）
-│   ├── types/                  技术性常量 / 枚举 / 异常
-│   │   ├── enums.py            ResponseCode
-│   │   └── exception.py
-│   ├── domain/
-│   │   └── stocktake/          清点业务域（唯一）
-│   │       ├── adapter/        出站契约，只有接口
-│   │       │   ├── port.py        识别引擎、文件存储
-│   │       │   └── repository.py  扫描记录、位置数据
-│   │       ├── model/          数据形状
-│   │       │   ├── entity.py      Scan / Observation / Cell
-│   │       │   └── valobj.py      CallNumber / RecognizedBook / ScanStatus
-│   │       └── service/        业务规则
-│   ├── infrastructure/         实现出站契约
-│   │   ├── recognizer/         paddle.py / fake.py
-│   │   ├── storage/            sqlite_repo.py / local_files.py
-│   │   ├── db/                 connection.py / migrate.py / schema.sql
-│   │   └── seed/               positions.py
-│   └── app/                    装配
-│       ├── main.py             FastAPI + 依赖注入
-│       ├── worker_app.py       worker 启动
-│       └── config.py           路径、阈值
-├── data/                       运行数据（不入 git）
-└── tests/                      含 test_architecture.py（分层检查）
+│   ├── api/schemas.py              对外契约：前端能看到的全部字段
+│   ├── types/
+│   │   ├── constants.py            时间格式、分页上限
+│   │   └── exception.py            跨层共用的异常（重复图 / 找不到 / 格式错）
+│   ├── domain/stocktake/           ★ 全部业务判断都在这里
+│   │   ├── adapter/port.py         5 个接口声明，零实现
+│   │   ├── model/
+│   │   │   ├── entity.py           Cell / Round / Scan / Observation / Action
+│   │   │   ├── enums.py            ScanStatus / RejectCode / ActionType
+│   │   │   ├── valobj.py           RecognizedCell / BarcodeHit / SubmitPolicy
+│   │   │   └── view.py             列表与详情要用的视图结构
+│   │   └── service/
+│   │       ├── scan_service.py     提交：存图 + 解条码 + 校验
+│   │       ├── reading_service.py  识别：调端口 + 落 observations
+│   │       ├── query_service.py    查询：列表 / 详情 / 进度 / 按格位
+│   │       └── action_service.py   复核：整格确认 / 单本处置 / 撤销
+│   ├── infrastructure/
+│   │   ├── db/                     connection.py（跨线程加锁）+ schema.sql
+│   │   ├── recognizer/paddle.py    ★ 唯一 import reader2 的地方
+│   │   ├── recognizer/barcode.py   只解条码，不加载模型（亚秒级）
+│   │   ├── storage/repo.py         SQLite 实现，所有 SQL 只在这个文件
+│   │   └── seed/positions.py       导入 6417 格
+│   ├── trigger/
+│   │   ├── http/                   scan / query / action 三个 controller
+│   │   └── job/scan_worker.py      后台识别线程
+│   └── app/                        main（装配）/ container / settings
+├── web/                            管理端 index.html + 拍摄端 m.html + app.js + style.css
+├── tools/ingest.py                 命令行灌图（不启服务，用来验证）
+└── data/                           库 + 图（不入 git，可重建）
 ```
 
 ## 六层，看「它不知道什么」
@@ -56,28 +58,32 @@ booksync/
 
 1. **`domain` 不 import 任何第三方库** —— 保证它能在没有 GPU、没有数据库的机器上跑测试。
 2. **`infrastructure` 只实现 `domain` 声明的接口**，不反过来依赖。
-3. **`app/main.py` 是唯一 import `infrastructure` 的地方**（装配层）。
+3. **`app/` 是唯一 import `infrastructure` 的地方**（装配层 = `main.py` + `container.py`）。
 
-> 违反这三条由 `tests/test_architecture.py` 静态检查拦下。
+> ⚠ 这三条**还没有**落地成静态检查（`test_architecture.py` 不存在），目前靠自觉。
+> 必须补 —— 否则分层只是一句口号，而 Python 不会拦任何人。
 
 ## 怎么跑
 
 ```bash
-PY="C:/Users/li119/.workbuddy/binaries/python/envs/paddle-gpu/Scripts/python.exe"
-
-# 建表 + 导入 6417 个格位（幂等）
-"$PY" -m booksync.core.infrastructure.seed.positions
-
-# 之后（尚未实现）
-"$PY" -m booksync.core.app.main        # API
-"$PY" -m booksync.core.app.worker_app  # 识别队列
+python main.py          # 在项目根目录执行
 ```
 
-## 与旧代码的关系
+它会自己挑对的 Python、自己挑空闲端口，然后打印三个地址（管理端 / 拍摄端 / 接口文档）。
+队友第一次要装依赖，见项目根的 `requirements.txt` 与 `setup.bat`。
 
-| 旧目录 | 现在的作用 |
+格位表已经导入（6417 条），要重建才需要：
+
+```bash
+python -m booksync.core.infrastructure.seed.positions
+```
+
+## 与旧代码的关系（2026-10-29 整理后）
+
+| 目录 | 现在的作用 |
 |---|---|
-| `reader2/` | **不改一行**。`infrastructure/recognizer/paddle.py` 调它的底层函数 |
-| `server/` | 旧 demo，只作参考 |
-| `web/` | 旧页面，等前端重做后废弃 |
+| `reader2/` | **不改一行，且不能归档** —— 新系统的识别引擎就是调它 |
 | `data/reference/` | **唯一外部数据源**，只读 |
+| `_archive/old/` | 原来根目录的 `server/`、`web/`、`tools/`、`models/`、`ref_senior/` 和旧文档，全部归档。不入 git |
+
+> 2026-10-29 之前这里写着"`web/` 等前端重做后废弃"——已经重做完了，新前端在 `booksync/web/`。
