@@ -1,0 +1,196 @@
+# -*- coding: utf-8 -*-
+"""出站端口 —— 业务层需要外界给它什么。**只有声明，零实现。**
+
+一条判据：这个文件里出现任何一个具体技术名词（sqlite / paddle / cv2 / zxing），
+就说明边界切错了。
+
+五个端口各自存在的理由：
+    IRecognizerPort   —— 读整格的书。慢（秒级），只在后台跑
+    IBarcodeReaderPort—— 只解层板码。快（亚秒），提交链路靠它当场给答复
+    IFileStoragePort  —— 存图取图。按内容哈希命名，不按文件名
+    ILocationRepository—— 查格位。6417 格是全集，只读
+    IScanRepository   —— 拍摄记录与读数。**同时是队列**
+"""
+from typing import Optional, Protocol, Sequence, Tuple
+
+from ..model.entity import Action, Cell, Observation, Round, Scan
+from ..model.valobj import BarcodeHit, RecognizedCell
+
+
+class IRecognizerPort(Protocol):
+    """把一张图读成一格的书。
+
+    实现方可以慢（8~16 秒 / 张），可以吃 GPU，可以随时被换掉。
+    业务层只认返回的 RecognizedCell，**不许知道它内部用了什么模型**。
+    """
+
+    def recognize(self, image: bytes) -> RecognizedCell:
+        """image 是原图字节，不是路径 —— 路径会让实现方按文件名做缓存，
+        两次拍摄一旦同名就会串结果（历史事故：out/ 里躺着 7 组 raw_*）。"""
+        ...
+
+
+class IBarcodeReaderPort(Protocol):
+    """只解层板上的码，**不加载任何识别模型**。
+
+    实测：整图直接解码会漏（条码相对整图太小），必须按高度分带扫。
+    这些实现细节由实现方负责，业务层只知道"给我码、给我宽度"。
+    """
+
+    def read(self, image: bytes) -> Tuple[BarcodeHit, ...]:
+        """按 y 从上到下返回所有解出的码。格位码通常在最下层板上。"""
+        ...
+
+
+class IFileStoragePort(Protocol):
+    """图片存取。按内容哈希分桶，天然去重。"""
+
+    def save(self, content: bytes, suffix: str = ".jpg") -> str:
+        """存图，返回**相对路径**（相对于数据根目录）。
+        存相对路径而不是绝对路径：数据目录搬家时不用改库。"""
+        ...
+
+    def read(self, rel_path: str) -> bytes:
+        ...
+
+    def abspath(self, rel_path: str) -> str:
+        """给需要真实路径的场景用（比如引擎的老接口只吃路径）。"""
+        ...
+
+
+class ILocationRepository(Protocol):
+    """格位查询。只读，6417 条是全集。"""
+
+    def cell_by_code(self, code: str) -> Optional[Cell]:
+        """按条码原文查。查不到就是 None —— **不许"猜一个最像的"**，
+        条码只会解出表里已有的格位，查不到意味着码读错了或这格还没建档。"""
+        ...
+
+    def cell_by_id(self, cell_id: int) -> Optional[Cell]:
+        """按内部编号查。列表页要把 cell_id 翻成"4 楼 · 34 架 · B 面…"。"""
+        ...
+
+    def count_cells(self) -> int:
+        """进度分母。6417。"""
+        ...
+
+
+class IScanRepository(Protocol):
+    """拍摄记录 + 读数。这张表同时是识别队列。"""
+
+    # ── 轮次（暂时寄放在这里，等 round_service 长出来再搬）──
+
+    def current_round(self) -> Optional[Round]:
+        """当前 open 的那一轮。库里保证最多只有一条。"""
+        ...
+
+    def list_rounds(self) -> Tuple[Round, ...]:
+        """全部轮次，新的在前。管理端左边那列就是它。"""
+        ...
+
+    def open_round(self, name: str, at: str) -> int:
+        ...
+
+    def close_round(self, round_id: int, at: str) -> None:
+        """关轮。关了之后不能再往里写 scan。"""
+        ...
+
+    def done_cells(self, round_id: int) -> int:
+        """本轮已读完的**格数**（同格重拍只算一格）。进度分子。"""
+        ...
+
+    def books_read(self, round_id: int) -> int:
+        """本轮读到的**有索书号的条数**。顶栏'已识别书数量'的分子。"""
+        ...
+
+    # ── 拍摄 ──
+
+    def create(self, scan: Scan) -> int:
+        """插入一条拍摄记录，返回 scan_id。
+        重复上传（同轮同 sha256）由 UNIQUE 约束拒绝，实现方要把它翻成业务异常。"""
+        ...
+
+    def get(self, scan_id: int) -> Optional[Scan]:
+        ...
+
+    def find_by_sha(self, round_id: int, sha256: str) -> Optional[Scan]:
+        """同一轮里这张图是不是传过了。用于给出人话提示，而不是抛数据库错误。"""
+        ...
+
+    def mark_running(self, scan_id: int, at: str) -> None:
+        ...
+
+    def finish(self, scan_id: int, observations: Sequence[Observation],
+               elapsed_ms: int) -> None:
+        """★ 实现方必须在**同一个事务**里完成三件事：
+             ① 插入全部 observations
+             ② 同轮同格里旧的 done 改成 superseded
+             ③ 本条改成 done
+        少做第 ② 步，`idx_scans_one_done` 这个部分唯一索引会直接拒绝写入 ——
+        这是数据库在替我们守"一格只有一份当前结果"，不要绕过它。"""
+        ...
+
+    def fail(self, scan_id: int, error: str) -> None:
+        ...
+
+    def reject(self, scan_id: int, reasons) -> None:
+        ...
+
+    def requeue(self, scan_id: int, cell_id: int) -> None:
+        """手输格位码救回：rejected -> queued，并补上 cell_id。"""
+        ...
+
+    def observations_of(self, scan_id: int) -> Tuple[Observation, ...]:
+        ...
+
+    def list_scans(self, round_id: Optional[int] = None,
+                   status: Optional[str] = None,
+                   limit: int = 50, offset: int = 0) -> Tuple[Tuple[Scan, ...], int]:
+        """按 scan_id 倒序返回一页，同时给出符合条件的总数。
+        返回 (这一页, 总数)，前端才能算分页。"""
+        ...
+
+    def stats_of_many(self, scan_ids: Sequence[int]) -> dict:
+        """一次查出多个 scan 的读数统计：{scan_id: (总条数, 有索书号, 读全)}。
+
+        列表页要"每格几本"，逐条查会打 N 次库；这个接口一次查完。"""
+        ...
+
+    def status_counts(self, round_id: int) -> dict:
+        """本轮各状态各有多少条：{'done': 6, 'rejected': 4, ...}。进度条用。"""
+        ...
+
+    def latest_done_of_cell(self, round_id: int, cell_id: int) -> Optional[Scan]:
+        """这一格在本轮"当前"的那次拍摄（status='done'）。
+        库里部分唯一索引保证最多一条。没有就是 None，说明这格还没拍好。"""
+        ...
+
+    def claim_next(self, at: str) -> Optional[Scan]:
+        """★ 原子领取一个 queued 任务：改成 running 并返回它。
+
+        必须是原子的（`UPDATE ... RETURNING` 或事务内 SELECT+UPDATE），
+        否则两个 worker 会领到同一条。SQLite 3.35+ 支持 RETURNING。"""
+        ...
+
+    def reclaim_stale(self, before: str) -> int:
+        """把 running 且 locked_at 早于 before 的回收成 queued，返回条数。
+        worker 崩了之后靠它把任务捡回来，不然就永远卡在 running。"""
+        ...
+
+    def queue_depth(self) -> int:
+        """还有多少 queued。worker 闲着时要判断要不要睡。"""
+        ...
+
+    # ── 人工处置 ──
+
+    def add_action(self, action: Action) -> int:
+        """追加一条处置，返回 action_id。"""
+        ...
+
+    def actions_of_scan(self, scan_id: int) -> Tuple[Action, ...]:
+        ...
+
+    def reviewed_scan_ids(self, scan_ids: Sequence[int]) -> set:
+        """这一批 scan 里，哪些已经有**整格级**有效处置（= 人看完了）。
+        批量查，避免列表页逐行查库。"""
+        ...

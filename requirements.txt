@@ -1,0 +1,28 @@
+# BookSync 运行依赖（Web + 条码 + 读 Excel）
+#
+# 注意：这里装的是 **CPU 版 paddle**。要用 GPU（快 40 倍），装完这个再跑 setup-gpu.bat。
+#
+# 装法：
+#   python -m venv .venv
+#   .venv\Scripts\python.exe -m pip install -r requirements.txt
+
+# ── Web ──
+fastapi>=0.110
+uvicorn[standard]>=0.27
+python-multipart>=0.0.9
+
+# ── 图像与条码 ──
+opencv-python>=4.9
+zxing-cpp>=2.2
+
+# ── 读馆方 Excel（比 openpyxl 稳，不挑文件格式）──
+python-calamine>=0.2
+
+# ── OCR ──
+# paddleocr 会连带装 paddlepaddle(CPU)。numpy 由它决定版本，别在这里钉死 ——
+# 钉了会和 paddle 冲突（实测 paddleocr 3.7 会把 numpy 降到 2.3.5）。
+paddleocr>=3.7
+paddlepaddle>=3.0
+
+# ── 测试 ──
+pytest>=8.0

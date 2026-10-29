@@ -1,0 +1,134 @@
+# -*- coding: utf-8 -*-
+"""业务实体 —— 数据的形状，不含任何规则。
+
+字段与 `infrastructure/db/schema.sql` 一一对应，但**不是表的镜像**：
+表里存 JSON 的地方，这里用结构化类型；表里存的派生值，这里不重复携带。
+
+命名对照：
+    cells        -> Cell
+    rounds       -> Round
+    scans        -> Scan
+    observations -> Observation
+"""
+from dataclasses import dataclass
+from typing import Optional, Tuple
+
+from .enums import ActionType, RejectCode, ScanStatus
+
+
+@dataclass(frozen=True)
+class RejectReason:
+    """打回原因。code 给程序判断，message 给人看。"""
+
+    code: RejectCode
+    message: str
+
+
+@dataclass(frozen=True)
+class Cell:
+    """一个格位 —— 最小清点单元（≈25~30 本）。
+
+    code 形如 '34B-5-2'：34 架 · B 面 · 第 5 列 · 第 2 行。
+    内部一律用 cell_id 关联，code 只用于显示和按条码查找。
+    """
+
+    cell_id: int
+    code: str
+    stack_no: int
+    side_code: str          # 'A' / 'B'
+    col_no: int
+    row_no: int
+    floor: Optional[int] = None
+
+    def human_path(self) -> str:
+        """给人看的走位说明 —— 馆员拿着手机找人时用这句，不是用编码。"""
+        floor = f"{self.floor} 楼 · " if self.floor is not None else ""
+        return (f"{floor}{self.stack_no} 架 · {self.side_code} 面 · "
+                f"第 {self.col_no} 列 · 第 {self.row_no} 层")
+
+
+@dataclass(frozen=True)
+class Round:
+    """一轮清点。同时只允许一个 open（库里有部分唯一索引保证）。"""
+
+    round_id: int
+    name: str
+    status: str                     # 'open' / 'closed'
+    started_at: str
+    closed_at: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class Scan:
+    """一次拍摄。这张表同时是识别队列（status='queued' 的那些行）。"""
+
+    scan_id: Optional[int]
+    round_id: int
+    cell_id: Optional[int]
+    image_path: str                 # 相对 booksync/data 的路径
+    image_sha256: str               # 引擎缓存键 + 防重复上传
+    captured_at: str
+    status: ScanStatus = ScanStatus.QUEUED
+    cell_code: Optional[str] = None  # 条码解出的原文（可能解出了但表里没有）
+    operator: Optional[str] = None
+    attempts: int = 0
+    reject_reasons: Tuple[RejectReason, ...] = ()
+    error: Optional[str] = None
+    elapsed_ms: Optional[int] = None
+
+    @property
+    def is_rejected(self) -> bool:
+        return self.status is ScanStatus.REJECTED
+
+
+@dataclass(frozen=True)
+class Observation:
+    """一次拍摄里的一本书。只追加，永不修改。
+
+    没有 cell_id（从 scan 推）、没有 seq（是 x 的派生，且假设"一本不漏"）。
+    """
+
+    obs_id: Optional[int]
+    scan_id: int
+    x: float                        # 图片横坐标，唯一锚点
+    cls_raw: Optional[str] = None   # 分类号原文，不可改
+    cls_conf: Optional[float] = None
+    cutter_raw: Optional[str] = None
+    cutter_conf: Optional[float] = None
+    title_raw: Optional[str] = None
+    alternatives: Tuple[str, ...] = ()
+
+    @property
+    def is_complete(self) -> bool:
+        """分类号和种次号都在。注意：读全 ≠ 读对，后者只能靠对账发现。"""
+        return bool(self.cls_raw) and bool(self.cutter_raw)
+
+    @property
+    def call_no(self) -> Optional[str]:
+        if not self.cls_raw:
+            return None
+        return f"{self.cls_raw}/{self.cutter_raw}" if self.cutter_raw else self.cls_raw
+
+
+@dataclass(frozen=True)
+class Action:
+    """一条人工处置。**只追加，永不修改**；撤销 = 再追加一条 REVOKE 指向原记录。
+
+    `obs_id` 为空表示**整格级**动作（"这一格我看完了"）。
+    这一条是判"已处理 / 未处理"的唯一依据 —— 单本改了但没整格确认，
+    说明剩下没点的书还没人看。
+    """
+
+    action_id: Optional[int]
+    scan_id: int
+    type: ActionType
+    at: str
+    obs_id: Optional[int] = None
+    corrected_call_no: Optional[str] = None   # 仅 correct / wrong_shelf 有值
+    operator: Optional[str] = None
+    note: Optional[str] = None
+    revokes: Optional[int] = None             # 撤销哪一条
+
+    @property
+    def is_cell_level(self) -> bool:
+        return self.obs_id is None

@@ -10,6 +10,9 @@ reader2/out/
 __pycache__/
 *.pyc
 
+# 新库文件（可由 booksync/seed_positions.py 重建）
+booksync/data/
+
 # 敏感配置：含真实 API key，绝不提交（只提交 *.example.json）
 api_config.json
 

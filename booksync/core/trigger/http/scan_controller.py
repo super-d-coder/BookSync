@@ -1,0 +1,152 @@
+# -*- coding: utf-8 -*-
+"""扫描相关的 HTTP 端点。只做三件事：收请求、调服务、包响应。
+
+**这里没有业务规则**：能不能用、该不该拒，全在 scan_service 里。
+"""
+from typing import Optional
+
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import Response
+
+from ...api.schemas import (ReadingOut, RejectReasonOut, RescueIn, ScanDetailOut,
+                            ScanListOut, ScanOut, SubmitOut)
+from ...domain.stocktake.adapter.port import (IFileStoragePort,
+                                              ILocationRepository)
+from ...domain.stocktake.model.view import ScanDetailView, ScanView
+from ...domain.stocktake.service.query_service import QueryService
+from ...domain.stocktake.service.scan_service import ScanService
+from ...types.exception import (DuplicateImageError, InvalidInputError,
+                                NotFoundError)
+
+
+def _out(v: ScanView) -> ScanOut:
+    s = v.scan
+    return ScanOut(
+        scan_id=s.scan_id or 0,
+        cell_code=s.cell_code,
+        cell_path=v.cell.human_path() if v.cell else None,
+        status=s.status.value,
+        captured_at=s.captured_at,
+        operator=s.operator,
+        elapsed_ms=s.elapsed_ms,
+        n_readings=v.stats.total,
+        n_with_call_no=v.stats.with_call_no,
+        n_complete=v.stats.complete,
+        reviewed=v.reviewed,
+        image_url=f"/api/v1/scans/{s.scan_id}/image",
+    )
+
+
+def detail_out(v: ScanDetailView) -> ScanDetailOut:
+    # 复用列表的序列化，但必须把 reviewed 一起带上 —— 漏传过一次，
+    # 现象是"列表里显示已处理、点进去还说未处理"。
+    base = _out(ScanView(scan=v.scan, stats=v.stats, cell=v.cell,
+                         reviewed=v.reviewed)).model_dump()
+    return ScanDetailOut(
+        **base,
+        reject_reasons=[RejectReasonOut(code=r.code.value, message=r.message)
+                        for r in v.scan.reject_reasons],
+        error=v.scan.error,
+        readings=[ReadingOut(
+            obs_id=o.obs_id or 0, x=o.x, call_no=o.call_no,
+            cls=o.cls_raw, cutter=o.cutter_raw, title=o.title_raw,
+            complete=o.is_complete, cls_conf=o.cls_conf, cutter_conf=o.cutter_conf,
+            alternatives=list(o.alternatives),
+            orphan=o.cls_raw is None,
+            action_type=v.action_types.get(o.obs_id or 0),
+        ) for o in v.readings],
+    )
+
+
+def build_router(*, query: QueryService, scan_service: ScanService,
+                 files: IFileStoragePort, locations: ILocationRepository) -> APIRouter:
+    r = APIRouter(prefix="/api/v1", tags=["scans"])
+
+    # ── 列表 ────────────────────────────────────────────────
+
+    @r.get("/scans", response_model=ScanListOut, summary="扫描列表（一行 = 一次拍摄）")
+    def list_scans(
+        round_id: Optional[int] = Query(None, description="不传 = 所有轮次"),
+        status: Optional[str] = Query(None, description="queued / done / rejected …"),
+        page: int = Query(1, ge=1),
+        page_size: int = Query(50, ge=1, le=500),
+    ) -> ScanListOut:
+        views, total = query.list_scans(round_id=round_id, status=status,
+                                        page=page, page_size=page_size)
+        return ScanListOut(items=[_out(v) for v in views],
+                           total=total, page=page, page_size=page_size)
+
+    # ── 详情 ────────────────────────────────────────────────
+
+    @r.get("/scans/{scan_id}", response_model=ScanDetailOut,
+           summary="单次拍摄详情（逐本读数 + 未归位碎片）")
+    def scan_detail(scan_id: int) -> ScanDetailOut:
+        v = query.scan_detail(scan_id)
+        if v is None:
+            raise HTTPException(404, f"scan_id={scan_id} 不存在")
+        return detail_out(v)
+
+    # ── 原图 ────────────────────────────────────────────────
+
+    @r.get("/scans/{scan_id}/image", summary="原图", response_class=Response)
+    def scan_image(scan_id: int) -> Response:
+        scan = query.scans.get(scan_id)
+        if scan is None:
+            raise HTTPException(404, f"scan_id={scan_id} 不存在")
+        try:
+            data = files.read(scan.image_path)
+        except FileNotFoundError:
+            raise HTTPException(410, "原图已丢失（image_path 指向的文件不存在）")
+        suffix = scan.image_path.rsplit(".", 1)[-1].lower()
+        media = {"png": "image/png", "bmp": "image/bmp"}.get(suffix, "image/jpeg")
+        return Response(content=data, media_type=media,
+                        headers={"Cache-Control": "public, max-age=86400"})
+
+    # ── 提交 ────────────────────────────────────────────────
+
+    @r.post("/scans", response_model=SubmitOut,
+            summary="提交一张照片（存图 + 解条码 + 校验，不跑识别）")
+    async def submit_scan(
+        image: UploadFile = File(..., description="原始照片"),
+        operator: Optional[str] = Form(None, description="谁拍的"),
+    ) -> SubmitOut:
+        raw = await image.read()
+        if not raw:
+            raise HTTPException(400, "上传的文件是空的")
+        try:
+            scan = scan_service.submit(raw, operator=operator)
+        except DuplicateImageError as e:
+            raise HTTPException(e.http_status, f"{e.message}（scan_id={e.scan_id}）")
+        except Exception as e:                      # noqa: BLE001
+            raise HTTPException(500, f"提交失败：{type(e).__name__}: {e}")
+
+        cell = locations.cell_by_id(scan.cell_id) if scan.cell_id else None
+        return SubmitOut(
+            scan_id=scan.scan_id or 0,
+            status=scan.status.value,
+            cell_code=scan.cell_code,
+            cell_path=cell.human_path() if cell else None,
+            reasons=[RejectReasonOut(code=r.code.value, message=r.message)
+                     for r in scan.reject_reasons],
+            can_manual=scan.is_rejected,
+        )
+
+    # ── 手输救回 ────────────────────────────────────────────
+
+    @r.patch("/scans/{scan_id}/cell", response_model=SubmitOut,
+             summary="被拒的图手输格位码救回")
+    def rescue_cell(scan_id: int, body: RescueIn) -> SubmitOut:
+        try:
+            scan = scan_service.rescue_with_code(scan_id, body.cell_code)
+        except NotFoundError as e:
+            raise HTTPException(e.http_status, e.message)
+        except InvalidInputError as e:
+            raise HTTPException(e.http_status, e.message)
+        cell = locations.cell_by_id(scan.cell_id) if scan.cell_id else None
+        return SubmitOut(
+            scan_id=scan.scan_id or 0, status=scan.status.value,
+            cell_code=scan.cell_code,
+            cell_path=cell.human_path() if cell else None,
+            reasons=[], can_manual=False)
+
+    return r

@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>清点 · 管理端</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<div class="app">
+  <aside class="sidebar">
+    <h1>清点</h1>
+    <div class="rounds" id="rounds"></div>
+    <div class="foot" id="foot">—</div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <div class="stats">
+        <div class="stat">
+          <span class="k">已拍摄 / 总格子</span>
+          <span class="v" id="s-shot">—</span>
+        </div>
+        <div class="stat">
+          <span class="k">已识别书 / 馆方总数</span>
+          <span class="v" id="s-books">—</span>
+        </div>
+      </div>
+      <div class="grow"></div>
+      <a href="/m.html">切换拍摄端</a>
+    </div>
+
+    <div class="filters">
+      <button class="tab on" data-f="all">全部</button>
+      <button class="tab" data-f="pending">待识别</button>
+      <button class="tab" data-f="reviewed">已处理</button>
+      <button class="tab" data-f="unreviewed">未处理</button>
+      <div class="grow"></div>
+      <select id="sort">
+        <option value="new">最新拍摄</option>
+        <option value="code">按格子号</option>
+      </select>
+      <input type="search" id="q" placeholder="搜索格子号">
+    </div>
+
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr>
+            <th class="num">#</th>
+            <th>拍摄时间</th>
+            <th>格子号</th>
+            <th>书籍情况</th>
+            <th>状态</th>
+            <th class="hide-sm">位置</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="empty" id="empty" hidden>还没有拍摄记录 —— 去<a href="/m.html">拍摄端</a>拍一张</div>
+    </div>
+  </main>
+</div>
+
+<div class="drawer" id="drawer">
+  <div class="sheet">
+    <header>
+      <div>
+        <div class="t" id="d-title">—</div>
+        <div class="s" id="d-sub">—</div>
+      </div>
+      <div class="grow"></div>
+      <button id="d-review" hidden>整格确认</button>
+      <button id="d-close">关闭</button>
+    </header>
+    <div class="body" id="d-body"></div>
+  </div>
+</div>
+
+<script src="/app.js"></script>
+<script>
+const state = { rounds: [], roundId: null, filter: 'all', sort: 'new', q: '', items: [], cur: null };
+
+/* ── 启动 ── */
+async function boot() {
+  try {
+    const [rounds, health] = await Promise.all([api('/rounds'), api('/health')]);
+    state.rounds = rounds;
+    state.roundId = health.round_id || (rounds[0] && rounds[0].round_id) || null;
+    renderRounds();
+    if (state.roundId) await refresh();
+    else showEmpty('还没有轮次 —— 去拍摄端拍一张会自动建');
+  } catch (e) { toast('连不上后端：' + e.message); }
+}
+
+function renderRounds() {
+  const el = document.getElementById('rounds');
+  if (!state.rounds.length) { el.innerHTML = ''; return; }
+  el.innerHTML = state.rounds.map(r => `
+    <div class="round ${r.round_id === state.roundId ? 'active' : ''}" data-id="${r.round_id}">
+      <span class="tick">${r.round_id === state.roundId ? '✓' : ''}</span>
+      <span>${esc(r.name)}</span>
+      <span class="cnt">${r.done_cells}/${r.total_cells}</span>
+    </div>`).join('');
+  el.querySelectorAll('.round[data-id]').forEach(n => n.onclick = () => {
+    state.roundId = +n.dataset.id;
+    renderRounds(); refresh();
+  });
+}
+
+/* ── 列表 ── */
+async function refresh() {
+  const p = await api(`/progress?round_id=${state.roundId}`);
+  document.getElementById('s-shot').innerHTML = `${p.done}<small> / ${p.total_cells}</small>`;
+  document.getElementById('s-books').innerHTML =
+    `${p.books_read}<small> / ${p.books_total == null ? '待接入' : p.books_total}</small>`;
+  document.getElementById('foot').textContent =
+    `待识别 ${p.queued} · 打回 ${p.rejected} · 失败 ${p.failed}`;
+
+  const data = await api(`/scans?round_id=${state.roundId}&page_size=500`);
+  state.items = data.items;
+  renderRows();
+}
+
+function filtered() {
+  let arr = state.items.slice();
+  if (state.filter === 'pending')
+    arr = arr.filter(i => i.status === 'queued' || i.status === 'running');
+  else if (state.filter === 'reviewed')
+    arr = arr.filter(i => i.status === 'done' && i.reviewed);
+  else if (state.filter === 'unreviewed')
+    arr = arr.filter(i => i.status === 'done' && !i.reviewed);
+
+  if (state.q) {
+    const q = state.q.trim().toUpperCase();
+    arr = arr.filter(i => (i.cell_code || '').toUpperCase().includes(q));
+  }
+  if (state.sort === 'code')
+    arr.sort((a, b) => (a.cell_code || 'zzz').localeCompare(b.cell_code || 'zzz'));
+  return arr;
+}
+
+function renderRows() {
+  const arr = filtered();
+  const tbody = document.getElementById('rows');
+  document.getElementById('empty').hidden = arr.length > 0;
+  tbody.innerHTML = arr.map((i, n) => {
+    const st = statusOf(i);
+    return `<tr data-id="${i.scan_id}">
+      <td class="num">${n + 1}</td>
+      <td class="time">${fmtTime(i.captured_at)}</td>
+      <td class="code">${esc(i.cell_code || '—')}</td>
+      <td>${booksSummary(i)}</td>
+      <td><span class="badge ${st.cls}">${st.text}</span></td>
+      <td class="hide-sm" style="color:var(--text-3);font-size:13px">${esc(i.cell_path || '')}</td>
+    </tr>`;
+  }).join('');
+  tbody.querySelectorAll('tr[data-id]').forEach(n =>
+    n.onclick = () => openDetail(+n.dataset.id));
+}
+
+function showEmpty(msg) {
+  document.getElementById('empty').hidden = false;
+  document.getElementById('empty').textContent = msg;
+}
+
+/* ── 详情 ── */
+async function openDetail(id) {
+  let d;
+  try { d = await api(`/scans/${id}`); } catch (e) { return toast(e.message); }
+  state.cur = id;
+
+  document.getElementById('d-title').textContent = d.cell_code || `scan #${id}`;
+  const st = statusOf(d);
+  document.getElementById('d-sub').innerHTML =
+    `${esc(d.cell_path || '')} · <span class="badge ${st.cls}">${st.text}</span>` +
+    ` · ${fmtTime(d.captured_at)}`;
+
+  const canReview = d.status === 'done' && !d.reviewed;
+  document.getElementById('d-review').hidden = !canReview;
+
+  let html = '';
+  if (d.reject_reasons && d.reject_reasons.length) {
+    html += `<div class="badge bad" style="display:block;padding:10px 12px;border-radius:8px;margin-bottom:12px">
+      ${d.reject_reasons.map(r => esc(r.message)).join('<br>')}</div>`;
+  }
+  html += `<img class="photo" src="${d.image_url}" alt="原图">`;
+
+  if (d.status === 'done') {
+    html += `<div class="readings">
+      <h3>读到 ${d.n_readings} 段 · ${d.n_with_call_no} 本有索书号 · ${d.n_complete} 本读全</h3>`;
+    html += d.readings.map((r, i) => {
+      const cn = r.call_no ? esc(r.call_no) : (r.orphan ? '（未归位）' : '（无号）');
+      const ops = r.action_type
+        ? `<span class="badge ok">${{ confirm: '对', correct: '已改号', unreadable: '读不出', wrong_shelf: '错架', reshelved: '已归位' }[r.action_type] || r.action_type}</span>`
+        : `<button data-obs="${r.obs_id}" data-act="confirm">对</button>
+           <button data-obs="${r.obs_id}" data-act="correct">改号</button>
+           <button data-obs="${r.obs_id}" data-act="unreadable">读不出</button>`;
+      return `<div class="reading">
+        <span class="idx">${i + 1}</span>
+        <span class="x">x=${Math.round(r.x)}</span>
+        <span class="cn ${r.call_no ? '' : 'none'}">${cn}</span>
+        <span class="tl">${esc(r.title || '')}</span>
+        <span class="ops">${ops}</span>
+      </div>`;
+    }).join('');
+    html += '</div>';
+  } else {
+    html += `<p style="color:var(--text-3)">这次拍摄还没有读完，等后台跑完再看。</p>`;
+  }
+
+  document.getElementById('d-body').innerHTML = html;
+  document.getElementById('drawer').classList.add('on');
+}
+
+function closeDetail() {
+  document.getElementById('drawer').classList.remove('on');
+  state.cur = null;
+}
+
+/* ── 处置 ── */
+document.getElementById('d-close').onclick = closeDetail;
+document.getElementById('drawer').onclick = e => {
+  if (e.target.id === 'drawer') closeDetail();
+};
+
+document.getElementById('d-review').onclick = async () => {
+  if (!state.cur) return;
+  try {
+    await api(`/scans/${state.cur}/review`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ operator: '管理端' })
+    });
+    toast('已标记为「处理完」');
+    await openDetail(state.cur);
+    await refresh();
+  } catch (e) { toast(e.message); }
+};
+
+document.getElementById('d-body').addEventListener('click', async e => {
+  const btn = e.target.closest('button[data-act]');
+  if (!btn || !state.cur) return;
+  const obsId = +btn.dataset.obs;
+  const act = btn.dataset.act;
+  let corrected = null;
+  if (act === 'correct') {
+    corrected = prompt('正确的索书号（如 J652.1/D582）：', '');
+    if (!corrected) return;
+  }
+  try {
+    await api(`/scans/${state.cur}/observations/${obsId}/actions`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: act, corrected_call_no: corrected, operator: '管理端' })
+    });
+    await openDetail(state.cur);
+  } catch (err) { toast(err.message); }
+});
+
+/* ── 筛选交互 ── */
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.remove('on'));
+  t.classList.add('on');
+  state.filter = t.dataset.f;
+  renderRows();
+});
+document.getElementById('sort').onchange = e => { state.sort = e.target.value; renderRows(); };
+document.getElementById('q').oninput = e => { state.q = e.target.value; renderRows(); };
+
+boot();
+</script>
+</body>
+</html>

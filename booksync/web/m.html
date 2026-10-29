@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>拍摄 · BookSync</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<div class="shoot">
+  <div class="bar">
+    <span id="round-name">清点</span>
+    <span class="grow"></span>
+    <a href="/index.html">管理端</a>
+  </div>
+
+  <!-- 取景区：上方固定，只在这里框选 -->
+  <div class="viewfinder" id="vf">
+    <div class="hint" id="hint">点下面的「拍照」或「选图」开始<br>框到：书顶、左右书边、<b>下方要带住层板条码</b></div>
+    <img id="photo" alt="" hidden>
+    <div class="crop" id="crop" hidden>
+      <span class="h" data-h="nw"></span><span class="h" data-h="ne"></span>
+      <span class="h" data-h="sw"></span><span class="h" data-h="se"></span>
+      <span class="h" data-h="move"></span>
+    </div>
+  </div>
+
+  <!-- 下方操作区：可以滚动 -->
+  <div class="panel">
+    <div class="actions">
+      <button class="btn-shot" id="btn-shot">拍照</button>
+      <button class="btn-file" id="btn-file">选图</button>
+    </div>
+
+    <div class="coderow">
+      <label>编号</label>
+      <input id="code" placeholder="34B-5-2（条码没读到时手输）" autocapitalize="characters" autocomplete="off">
+      <button id="btn-code" disabled>救回</button>
+    </div>
+
+    <div class="records" id="records"></div>
+  </div>
+</div>
+
+<input type="file" id="file" accept="image/*" capture="environment" hidden>
+
+<script src="/app.js"></script>
+<script>
+const vf = document.getElementById('vf');
+const photo = document.getElementById('photo');
+const crop = document.getElementById('crop');
+const fileInput = document.getElementById('file');
+const codeInput = document.getElementById('code');
+const btnCode = document.getElementById('btn-code');
+
+let srcDataUrl = null;        // 原图
+let lastRejected = null;      // 最近一张被拒的 scan_id
+const rect = { x: 0.06, y: 0.30, w: 0.88, h: 0.66 };   // 相对图片的百分比
+
+/* ── 取景框 ── */
+function layoutCrop() {
+  crop.style.left = (rect.x * 100) + '%';
+  crop.style.top = (rect.y * 100) + '%';
+  crop.style.width = (rect.w * 100) + '%';
+  crop.style.height = (rect.h * 100) + '%';
+}
+layoutCrop();
+
+let drag = null;
+crop.addEventListener('pointerdown', e => {
+  const h = e.target.dataset.h || 'move';
+  drag = { h, sx: e.clientX, sy: e.clientY, r: { ...rect } };
+  crop.setPointerCapture(e.pointerId);
+  e.preventDefault();
+});
+crop.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const box = photo.getBoundingClientRect();
+  const dx = (e.clientX - drag.sx) / box.width;
+  const dy = (e.clientY - drag.sy) / box.height;
+  const r = { ...drag.r };
+  const MIN = 0.15;
+
+  if (drag.h === 'move') {
+    r.x = clamp(r.x + dx, 0, 1 - r.w);
+    r.y = clamp(r.y + dy, 0, 1 - r.h);
+  } else {
+    if (drag.h.includes('w')) { const nx = clamp(r.x + dx, 0, r.x + r.w - MIN); r.w += r.x - nx; r.x = nx; }
+    if (drag.h.includes('e')) { r.w = clamp(r.w + dx, MIN, 1 - r.x); }
+    if (drag.h.includes('n')) { const ny = clamp(r.y + dy, 0, r.y + r.h - MIN); r.h += r.y - ny; r.y = ny; }
+    if (drag.h.includes('s')) { r.h = clamp(r.h + dy, MIN, 1 - r.y); }
+  }
+  Object.assign(rect, r);
+  layoutCrop();
+});
+crop.addEventListener('pointerup', () => { drag = null; });
+crop.addEventListener('pointercancel', () => { drag = null; });
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+/* ── 选图 / 拍照 ── */
+document.getElementById('btn-shot').onclick = () => fileInput.click();
+document.getElementById('btn-file').onclick = () => {
+  fileInput.removeAttribute('capture');
+  fileInput.click();
+};
+
+fileInput.onchange = async () => {
+  const f = fileInput.files && fileInput.files[0];
+  fileInput.value = '';
+  if (!f) return;
+  srcDataUrl = await readAsDataURL(f);
+  photo.src = srcDataUrl;
+  photo.hidden = false;
+  document.getElementById('hint').hidden = true;
+  crop.hidden = false;
+  await upload();
+};
+
+function readAsDataURL(file) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.onerror = rej;
+    r.readAsDataURL(file);
+  });
+}
+
+/* ── 按框裁剪 + 上传 ── */
+async function upload() {
+  let blob;
+  try { blob = await cropToBlob(); } catch (e) { return toast('裁剪失败：' + e.message); }
+  addRecord({ code: '—', ok: null, msg: '上传中…' });
+
+  let r;
+  try {
+    const fd = new FormData();
+    fd.append('image', blob, 'shot.jpg');
+    fd.append('operator', localStorage.getItem('operator') || '');
+    r = await api('/scans', { method: 'POST', body: fd });
+  } catch (e) {
+    return addRecord({ code: '—', ok: false, msg: '上传失败：' + e.message });
+  }
+
+  const tpl = document.getElementById('record-tpl');
+  if (r.status === 'queued') {
+    lastRejected = null;
+    addRecord({ code: r.cell_code || '—', ok: true, msg: '已收下，后台识别中', scan: r.scan_id });
+    codeInput.value = '';
+  } else {
+    lastRejected = r.scan_id;
+    const msg = (r.reasons || []).map(x => x.message).join('；') || '被拒';
+    addRecord({ code: r.cell_code || '—', ok: false, msg, scan: r.scan_id });
+    if (r.can_manual) codeInput.focus();
+  }
+}
+
+function cropToBlob() {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => {
+      const sx = Math.round(img.naturalWidth * rect.x);
+      const sy = Math.round(img.naturalHeight * rect.y);
+      const sw = Math.round(img.naturalWidth * rect.w);
+      const sh = Math.round(img.naturalHeight * rect.h);
+      const cv = document.createElement('canvas');
+      cv.width = sw; cv.height = sh;
+      cv.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+      cv.toBlob(b => b ? res(b) : rej(new Error('toBlob 返回空')), 'image/jpeg', 0.92);
+    };
+    img.onerror = () => rej(new Error('图片读不出来'));
+    img.src = srcDataUrl;
+  });
+}
+
+/* ── 手输格位码救回 ── */
+codeInput.oninput = () => { btnCode.disabled = !lastRejected || !codeInput.value.trim(); };
+btnCode.onclick = async () => {
+  if (!lastRejected) return toast('没有待救回的记录');
+  const code = codeInput.value.trim().toUpperCase();
+  try {
+    const r = await api(`/scans/${lastRejected}/cell`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cell_code: code })
+    });
+    addRecord({ code: r.cell_code, ok: true, msg: '已手输救回，后台识别中', scan: r.scan_id });
+    lastRejected = null;
+    codeInput.value = '';
+    btnCode.disabled = true;
+  } catch (e) { toast(e.message); }
+};
+
+/* ── 本次记录 ── */
+function addRecord({ code, ok, msg, scan }) {
+  const box = document.getElementById('records');
+  const el = document.createElement('div');
+  el.className = 'rec ' + (ok === true ? 'ok' : ok === false ? 'bad' : '');
+  el.innerHTML = `<span class="code">${esc(code)}</span>
+    <span class="msg">${esc(msg)}</span>
+    ${scan ? `<a class="go" href="/index.html?scan=${scan}">详情</a>` : ''}`;
+  box.prepend(el);
+  while (box.children.length > 30) box.lastChild.remove();
+  box.scrollTop = 0;
+}
+
+/* ── 轮次名 ── */
+(async () => {
+  try {
+    const [h, rounds] = await Promise.all([api('/health'), api('/rounds')]);
+    const cur = rounds.find(r => r.round_id === h.round_id);
+    document.getElementById('round-name').textContent =
+      cur ? `${cur.name} · ${cur.done_cells}/${cur.total_cells}` : '清点';
+  } catch (e) { /* 后端没起就不显示，不挡操作 */ }
+})();
+</script>
+</body>
+</html>
