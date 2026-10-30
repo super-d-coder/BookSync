@@ -95,15 +95,22 @@ def connect(db_path=None) -> sqlite3.Connection:
 
 
 def init_schema(conn: sqlite3.Connection) -> None:
+    # ★ 顺序不能反：先把老表迁到当前形状，再跑 schema.sql。
+    # schema.sql 末尾有 `CREATE INDEX ... ON actions(cell_id)`，老库的 actions
+    # 还没有 cell_id —— 先跑 schema 会直接 `no such column: cell_id`，服务起不来。
+    # 迁移自己是幂等的：新库没有表，两个 migrate 都会立刻返回。
+    _migrate_actions(conn)
+    _migrate_observations_outline(conn)
     conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
     conn.commit()
-    _migrate_actions_type_empty(conn)
 
 
 _ACTIONS_DDL = """
 CREATE TABLE actions_new (
   action_id         INTEGER PRIMARY KEY,
-  scan_id           INTEGER NOT NULL REFERENCES scans(scan_id),
+  scan_id           INTEGER REFERENCES scans(scan_id),
+  cell_id           INTEGER REFERENCES cells(cell_id),
+  round_id          INTEGER REFERENCES rounds(round_id),
   obs_id            INTEGER REFERENCES observations(obs_id),
   type              TEXT NOT NULL CHECK (type IN
                     ('confirm','correct','wrong_shelf','unreadable','reshelved',
@@ -112,46 +119,70 @@ CREATE TABLE actions_new (
   operator          TEXT,
   at                TEXT NOT NULL,
   note              TEXT,
-  revokes           INTEGER REFERENCES actions(action_id)
+  revokes           INTEGER REFERENCES actions(action_id),
+  CHECK (scan_id IS NOT NULL
+         OR (cell_id IS NOT NULL AND round_id IS NOT NULL
+             AND obs_id IS NULL AND type IN ('empty','revoke')))
 );
 """
+"""必须和 `schema.sql` 的 actions 块逐字对应 —— 一份建新库、一份重建老库。
+两份不一致的后果是"新机器能跑、从老库升上来的跑不了"（这个坑今天踩过）。"""
 
 
-def _migrate_actions_type_empty(conn: sqlite3.Connection) -> None:
-    """把老库 `actions.type` 的 CHECK 从 6 个值扩到 7 个（加 `empty`）。
+def _has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:
+    return any(r[1] == column for r in conn.execute(f"PRAGMA table_info({table})"))
 
-    为什么需要这一步：`CREATE TABLE IF NOT EXISTS` 对**已存在**的表一句话都不说，
-    老库（10-25 那份 schema 建的）会一直带着旧 CHECK。不重建的话，第一次点
-    「这一格是空的」就被数据库拒掉，报的还是英文约束错误。
 
-    SQLite 改不了 CHECK，只能按官方 12 步里最常用的一种重建：建新表 → 拷数据 →
-    删旧表 → 改名 → 补索引。全程在一个事务里，失败回滚，数据不丢（前后校验行数）。
+def _migrate_actions(conn: sqlite3.Connection) -> None:
+    """把老库的 `actions` 表升级到现在的形状。
 
-    幂等：`sqlite_master` 里已经有 `'empty'` 就直接返回，每次启动跑一遍无害。
+    走过三版：
+      v1（10-30 上午）：CHECK 里加 `empty`（整格确实是空的）
+      v2（10-30 晚）  ：`scan_id` 改可空 + 加 `cell_id`
+      v3（10-30 晚二）：加 `round_id` —— 没拍的格子也能置空之后，
+                        那条结论必须知道属于哪一轮，否则下一轮会串味
+                        （上一轮标的空架，这一轮照样显示已处理）
+
+    SQLite 改不了 CHECK、也改不了 NOT NULL，只能整表重建：
+    建新表 → 拷数据 → 删旧表 → 改名 → 补索引。全程一个事务，失败回滚，
+    前后校验行数。幂等：三列齐全就返回。v2 的库（有 cell_id 没 round_id）
+    也必须重建，所以判据是 `round_id`，不是 `cell_id`。
     """
-    row = conn.execute(
-        "SELECT sql FROM sqlite_master WHERE type='table' AND name='actions'").fetchone()
-    if row is None:
-        return                                    # 新库：schema.sql 已经建好，不用迁
-    if "'empty'" in (row["sql"] or ""):
-        return
+    if not _has_column(conn, "actions", "scan_id"):
+        return                                    # 表还不存在（新库由 schema.sql 建）
+    if _has_column(conn, "actions", "round_id"):
+        return                                    # 已是 v3
 
     before = int(conn.execute("SELECT COUNT(*) FROM actions").fetchone()[0])
+    has_cell = _has_column(conn, "actions", "cell_id")
+    if has_cell:
+        # v2 允许"没拍就置空"但没存 round_id。这种行没法自动补轮次 ——
+        # 猜一个轮次比报错更糟（会把结论挂到错的轮上），所以直接说清楚。
+        # 实际上 v2 的接口没开通过（没有 /cells/{code}/empty），这里只是兜底。
+        bad = int(conn.execute(
+            "SELECT COUNT(*) FROM actions WHERE scan_id IS NULL").fetchone()[0])
+        if bad:
+            raise RuntimeError(
+                f"actions 里有 {bad} 条没有 scan_id 的旧结论，缺 round_id，无法自动迁移。"
+                "请先手工补上 round_id（或删掉这几条开发期数据）再启动。")
     # PRAGMA 必须在事务外改，否则是空操作
     conn.execute("PRAGMA foreign_keys=OFF")
     try:
         conn.executescript(
             "BEGIN;\n"
             + _ACTIONS_DDL
-            + "INSERT INTO actions_new(action_id, scan_id, obs_id, type,"
-              " corrected_call_no, operator, at, note, revokes)"
-              " SELECT action_id, scan_id, obs_id, type, corrected_call_no,"
-              " operator, at, note, revokes FROM actions;\n"
+            + "INSERT INTO actions_new(action_id, scan_id, cell_id, round_id, obs_id,"
+              " type, corrected_call_no, operator, at, note, revokes)"
+              " SELECT action_id, scan_id, "
+            + ("cell_id" if has_cell else "NULL")
+            + ", NULL, obs_id, type, corrected_call_no, operator, at, note, revokes"
+              " FROM actions;\n"
             "DROP TABLE actions;\n"
             "ALTER TABLE actions_new RENAME TO actions;\n"
-            # 索引随旧表一起没了，必须补回来（读处置的两个查询全靠它们）
+            # 索引随旧表一起没了，必须补回来（读处置的查询全靠它们）
             "CREATE INDEX IF NOT EXISTS idx_actions_obs  ON actions(obs_id, action_id);\n"
             "CREATE INDEX IF NOT EXISTS idx_actions_scan ON actions(scan_id, action_id);\n"
+            "CREATE INDEX IF NOT EXISTS idx_actions_cell ON actions(cell_id, action_id);\n"
             "COMMIT;\n")
     finally:
         conn.execute("PRAGMA foreign_keys=ON")
@@ -161,4 +192,19 @@ def _migrate_actions_type_empty(conn: sqlite3.Connection) -> None:
         raise RuntimeError(
             f"actions 表重建后行数对不上（{before} → {after}），请从备份恢复后再启动")
     logging.getLogger("booksync").info(
-        "actions.type 迁移完成：CHECK 已支持 'empty'（%d 条历史处置保留）", after)
+        "actions 迁移完成：scan_id 可空 + cell_id + round_id（%d 条历史处置保留）", after)
+
+
+def _migrate_observations_outline(conn: sqlite3.Connection) -> None:
+    """给老库的 `observations` 补 `outline` 列（每本书的四边形，JSON）。
+
+    加列用 ALTER TABLE 就够，不用重建：新列默认 NULL，
+    老数据（`real` 引擎读出来的）本来就没有四边形，前端按空处理。
+    """
+    if not _has_column(conn, "observations", "scan_id"):
+        return                                    # 表不存在
+    if _has_column(conn, "observations", "outline"):
+        return
+    conn.execute("ALTER TABLE observations ADD COLUMN outline TEXT")
+    conn.commit()
+    logging.getLogger("booksync").info("observations 迁移完成：已补 outline 列")

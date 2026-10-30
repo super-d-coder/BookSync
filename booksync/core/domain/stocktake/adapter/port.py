@@ -237,6 +237,20 @@ class IScanRepository(Protocol):
         """
         ...
 
+    def current_scan_of_cell(self, round_id: int, cell_id: int) -> Optional[Scan]:
+        """这一格**现在算数**的那次拍摄。
+
+        规则（只许有这一份实现，`cells_of_side` 的 pick 与它一致）：
+          1. 最新一条还在 queued/running → 就是它（刚拍完必须显示"识别中"）
+          2. 否则最新 done（重拍拍糊了不该把好结果顶掉）
+          3. 一条 done 都没有才退回最新一条（rejected/failed 显示成"异常"）
+
+        踩过的坑：`cell_now` 原来"done 优先"，于是刚拍完点复核页看到的是
+        上一次的读数；`cells_of_side` 却是"新版优先"。两处口径一不一致，
+        界面就会自相矛盾。
+        """
+        ...
+
     def claim_next(self, at: str) -> Optional[Scan]:
         """★ 原子领取一个 queued 任务：改成 running 并返回它。
 
@@ -259,7 +273,20 @@ class IScanRepository(Protocol):
         """追加一条处置，返回 action_id。"""
         ...
 
+    def get_action(self, action_id: int) -> Optional[Action]:
+        """按编号取一条处置。撤销"没拍就下的结论"时只知道 action_id。"""
+        ...
+
     def actions_of_scan(self, scan_id: int) -> Tuple[Action, ...]:
+        ...
+
+    def actions_of_cell(self, cell_id: int,
+                        round_id: Optional[int] = None) -> Tuple[Action, ...]:
+        """这一格的全部处置，含 `scan_id` 为空的整格结论。
+
+        传 round_id 时按轮过滤 —— 没拍的结论没有 scan 可推，只能靠 round_id；
+        不过滤的话上一轮标的空架会串到这一轮。
+        """
         ...
 
     def reviewed_scan_ids(self, scan_ids: Sequence[int]) -> set:

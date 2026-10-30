@@ -189,11 +189,12 @@ class SqliteScanRepository:
             # ② 落读数
             self.conn.executemany(
                 "INSERT INTO observations(scan_id, x, cls_raw, cls_conf,"
-                " cutter_raw, cutter_conf, title_raw, alternatives)"
-                " VALUES(?,?,?,?,?,?,?,?)",
+                " cutter_raw, cutter_conf, title_raw, alternatives, outline)"
+                " VALUES(?,?,?,?,?,?,?,?,?)",
                 [(scan_id, o.x, o.cls_raw, o.cls_conf, o.cutter_raw,
                   o.cutter_conf, o.title_raw,
-                  json.dumps(list(o.alternatives), ensure_ascii=False) or None)
+                  json.dumps(list(o.alternatives), ensure_ascii=False) or None,
+                  json.dumps([list(p) for p in o.outline]) if o.outline else None)
                  for o in observations])
             # ③ 本条完成
             self.conn.execute(
@@ -227,10 +228,22 @@ class SqliteScanRepository:
             cutter_raw=r["cutter_raw"], cutter_conf=r["cutter_conf"],
             title_raw=r["title_raw"],
             alternatives=tuple(json.loads(r["alternatives"] or "[]")),
+            # 老数据 / real 引擎没有四边形 → 空元组，前端按"画不了"处理
+            outline=tuple((float(p[0]), float(p[1]))
+                          for p in json.loads(r["outline"] or "[]")),
         ) for r in rows)
 
     def done_cells_by_side(self, round_id: int) -> dict:
-        """本轮每个面有几个格已经读完：{'21A': 12, ...}。一次查完 130 个面。"""
+        """本轮每个面有几个格**已经有结论**：{'21A': 12, ...}。一次查完 130 个面。
+
+        两种都算：
+          · 有 done 的拍摄（正常路径）
+          · 人眼看是空架、根本没拍（`actions.type='empty'`，scan_id 为空）
+
+        第二种必须算进来，否则一面里只要有一格是"没拍就置空"，
+        `cells_done` 永远凑不满 → 这一面永远显示"拍完才能对账"，
+        而那格恰恰是已经给出结论的。
+        """
         rows = self.conn.execute(
             "SELECT k.stack_no || sd.code AS side, COUNT(*) AS n"
             " FROM scans s"
@@ -239,12 +252,36 @@ class SqliteScanRepository:
             " JOIN stacks k ON k.stack_id = sd.stack_id"
             " WHERE s.round_id = ? AND s.status = 'done'"
             " GROUP BY side", (round_id,))
-        return {str(r["side"]): int(r["n"]) for r in rows}
+        by_side = {str(r["side"]): int(r["n"]) for r in rows}
+
+        # 没拍就下的空架结论。已经有 done 拍摄的格不算 —— 有了真实读数，
+        # 旧结论自动作废（记录留着可审计，但不参与统计）。
+        rows = self.conn.execute(
+            "SELECT k.stack_no || sd.code AS side, COUNT(DISTINCT a.cell_id) AS n"
+            " FROM actions a"
+            " JOIN cells c ON c.cell_id = a.cell_id"
+            " JOIN sides sd ON sd.side_id = c.side_id"
+            " JOIN stacks k ON k.stack_id = sd.stack_id"
+            " WHERE a.round_id = ? AND a.scan_id IS NULL AND a.obs_id IS NULL"
+            "   AND a.type = 'empty'"
+            "   AND NOT EXISTS (SELECT 1 FROM actions r"
+            "                   WHERE r.type = 'revoke' AND r.revokes = a.action_id)"
+            "   AND NOT EXISTS (SELECT 1 FROM scans s"
+            "                   WHERE s.cell_id = c.cell_id AND s.round_id = ?"
+            "                     AND s.status = 'done')"
+            " GROUP BY side", (round_id, round_id))
+        for r in rows:
+            by_side[str(r["side"])] = by_side.get(str(r["side"]), 0) + int(r["n"])
+        return by_side
 
     def reviewed_cells_by_side(self, round_id: int) -> dict:
-        """本轮每个面**人点过整格确认**的有几格：{'34B': 12, ...}。一次查完。
+        """本轮每个面**人给过整格结论**的有几格：{'34B': 12, ...}。一次查完。
 
-        口径与 reviewed_scan_ids 一致：只看 obs_id 为空的 confirm，且没被 revoke。
+        口径与 `cells_of_side` 一致：
+          · 结论挂在**当前那条 done 拍摄**上（confirm 看完 / empty 空架）。
+            `AND s.status='done'` 不能省 —— 重拍之后旧 done 会变 superseded，
+            不筛状态就会把"上一张图上的确认"继续算成本轮已复核（数字偏大）。
+          · 没拍就置空的格（scan_id 为空）也算，但**只在这一格没有 done 拍摄时**。
         """
         rows = self.conn.execute(
             "SELECT k.stack_no || sd.code AS side, COUNT(DISTINCT c.cell_id) AS n"
@@ -253,11 +290,30 @@ class SqliteScanRepository:
             " JOIN cells c ON c.cell_id = s.cell_id"
             " JOIN sides sd ON sd.side_id = c.side_id"
             " JOIN stacks k ON k.stack_id = sd.stack_id"
-            " WHERE s.round_id = ? AND a.obs_id IS NULL AND a.type = 'confirm'"
+            " WHERE s.round_id = ? AND s.status = 'done'"
+            "   AND a.obs_id IS NULL AND a.type IN ('confirm','empty')"
             "   AND NOT EXISTS (SELECT 1 FROM actions r"
             "                   WHERE r.type = 'revoke' AND r.revokes = a.action_id)"
             " GROUP BY side", (round_id,))
-        return {str(r["side"]): int(r["n"]) for r in rows}
+        by_side = {str(r["side"]): int(r["n"]) for r in rows}
+
+        rows = self.conn.execute(
+            "SELECT k.stack_no || sd.code AS side, COUNT(DISTINCT a.cell_id) AS n"
+            " FROM actions a"
+            " JOIN cells c ON c.cell_id = a.cell_id"
+            " JOIN sides sd ON sd.side_id = c.side_id"
+            " JOIN stacks k ON k.stack_id = sd.stack_id"
+            " WHERE a.round_id = ? AND a.scan_id IS NULL AND a.obs_id IS NULL"
+            "   AND a.type = 'empty'"
+            "   AND NOT EXISTS (SELECT 1 FROM actions r"
+            "                   WHERE r.type = 'revoke' AND r.revokes = a.action_id)"
+            "   AND NOT EXISTS (SELECT 1 FROM scans s"
+            "                   WHERE s.cell_id = c.cell_id AND s.round_id = ?"
+            "                     AND s.status = 'done')"
+            " GROUP BY side", (round_id, round_id))
+        for r in rows:
+            by_side[str(r["side"])] = by_side.get(str(r["side"]), 0) + int(r["n"])
+        return by_side
 
     def readings_of_side(self, round_id: int, stack_no: int, side_code: str):
         """一面所有格「本轮最新 done」的读数，一次查完。**已合并人工处置。**
@@ -388,6 +444,25 @@ class SqliteScanRepository:
             " ORDER BY s.scan_id DESC LIMIT 1", (round_id, cell_id)).fetchone()
         return self._to_scan(row) if row else None
 
+    def current_scan_of_cell(self, round_id: int, cell_id: int) -> Optional[Scan]:
+        """这一格**现在算数**的那次拍摄 —— 与 `cells_of_side.pick` 同一条规则。
+
+        1. 最新一条还在 queued/running → 就是它（人刚拍完，必须看见"在识别"）
+        2. 否则取最新 done（重拍拍糊了不该把好结果顶掉）
+        3. 一条 done 都没有才退回最新一条（rejected/failed 显示成"异常"）
+
+        为什么单独抽出来：`cell_now` 原来是"done 优先"，`cells_of_side` 是
+        "新版优先"，两处口径不一致 —— 表现就是"刚拍完点进复核页，看到的是上一次
+        的读数"。规则只许有一份实现，改这里就两边一起变。
+        """
+        latest = self.latest_scan_of_cell(round_id, cell_id)
+        if latest is None:
+            return None
+        if latest.status in (ScanStatus.QUEUED, ScanStatus.RUNNING):
+            return latest
+        done = self.latest_done_of_cell(round_id, cell_id)
+        return done or latest
+
     def cells_of_side(self, round_id: int, stack_no: int,
                       side_code: str) -> Tuple[CellSnapshot, ...]:
         """一面的全部格 + 本轮状态。3 条查询，在内存里聚合。
@@ -421,20 +496,43 @@ class SqliteScanRepository:
                 shots[cid].append((int(r["scan_id"]), str(r["status"]), r["captured_at"]))
 
         def pick(items):
-            """这一格"算数"的那次拍摄：有 done 取最新 done，否则取最新一次。
+            """这一格"算数"的那次拍摄。
 
-            不能简单地取 scan_id 最大：重拍一张拍糊了（rejected）不该把
-            上次读好的结果顶掉 —— 那会让一个已经读完的格突然变回"异常"。
+            三条规则，顺序不能换：
+            1. **最新一条还在 queued/running → 就用它** —— 人刚拍完必须能看见
+               "这一格在识别"，否则界面一直显示旧结果，看起来像没拍上。
+               （2026-10-30 修：以前是 done 优先，重拍后新记录永远不出现）
+            2. 否则取最新 done —— 重拍拍糊了（rejected）不该把好结果顶掉。
+            3. 一条 done 都没有才退回最新一条，让 rejected/failed 显示成"异常"。
             """
+            if not items:
+                return None
+            latest = max(items, key=lambda x: x[0])
+            if latest[1] in ("queued", "running"):
+                return latest
             done = [x for x in items if x[1] == "done"]
-            return max(done or items, key=lambda x: x[0]) if items else None
+            return max(done or items, key=lambda x: x[0])
 
         picked = {cid: pick(items) for cid, items in shots.items()}
+        has_done = {cid: any(st == "done" for _, st, _ in items)
+                    for cid, items in shots.items()}
         need = [p[0] for p in picked.values() if p]
         obs_of: dict = {}
         types_of: dict = {}
         confirmed: set = set()
         emptied: set = set()
+        # 没拍就下的"空架"结论：scan_id 为空，只能按 cell_id 认
+        empty_cells: set = set()
+        if order:
+            ph2 = ",".join("?" * len(order))
+            for r in self.conn.execute(
+                    f"SELECT a.cell_id FROM actions a"
+                    f" WHERE a.cell_id IN ({ph2}) AND a.type = 'empty'"
+                    f"   AND a.obs_id IS NULL"
+                    f"   AND NOT EXISTS (SELECT 1 FROM actions r"
+                    f"                   WHERE r.type = 'revoke'"
+                    f"                     AND r.revokes = a.action_id)", order):
+                empty_cells.add(int(r["cell_id"]))
         if need:
             ph = ",".join("?" * len(need))
             for r in self.conn.execute(
@@ -502,7 +600,10 @@ class SqliteScanRepository:
                 n_readings=n_readings, n_books=n_books, n_done=n_done,
                 n_pending=n_pending, n_unreadable=n_unreadable,
                 cell_confirmed=(sid in confirmed) if sid else False,
-                cell_empty=(sid in emptied) if sid else False))
+                # 空架结论有两种落法：挂在拍摄上（读出来 0 本）、或压根没拍。
+                # 后者只在这一格**没有 done 拍摄**时算数 —— 后来真读出了书，
+                # 旧结论自动作废（记录留着可审计，但不覆盖真实读数）。
+                cell_empty=(sid in emptied) or (cid in empty_cells and not has_done[cid])))
         return tuple(out)
 
     # ── 队列 ──
@@ -539,22 +640,61 @@ class SqliteScanRepository:
 
     def add_action(self, action: Action) -> int:
         cur = self.conn.execute(
-            "INSERT INTO actions(scan_id, obs_id, type, corrected_call_no,"
-            " operator, at, note, revokes) VALUES(?,?,?,?,?,?,?,?)",
-            (action.scan_id, action.obs_id, action.type.value,
-             action.corrected_call_no, action.operator, action.at,
-             action.note, action.revokes))
+            "INSERT INTO actions(scan_id, cell_id, round_id, obs_id, type,"
+            " corrected_call_no, operator, at, note, revokes)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (action.scan_id, action.cell_id, action.round_id, action.obs_id,
+             action.type.value, action.corrected_call_no, action.operator,
+             action.at, action.note, action.revokes))
         self.conn.commit()
         return int(cur.lastrowid)
+
+    def get_action(self, action_id: int) -> Optional[Action]:
+        row = self.conn.execute(
+            "SELECT * FROM actions WHERE action_id=?", (action_id,)).fetchone()
+        return self._to_action(row) if row else None
+
+    def actions_of_cell(self, cell_id: int,
+                        round_id: Optional[int] = None) -> Tuple[Action, ...]:
+        """这一格的全部处置，**包括没拍就下的那条整格结论**（scan_id 为空）。
+
+        为什么需要它：`actions_of_scan` 按 scan_id 查，扫不到的"空架"结论就丢了，
+        界面于是永远显示"没拍过"，人能点一次、点不了第二次（撤销不了）。
+
+        传 round_id 时按轮过滤：没拍的结论只能靠 round_id 认（它没有 scan），
+        不过滤的话上一轮标的空架会串到这一轮。
+        """
+        if round_id is None:
+            rows = self.conn.execute(
+                "SELECT * FROM actions WHERE cell_id=? OR scan_id IN"
+                " (SELECT scan_id FROM scans WHERE cell_id=?) ORDER BY action_id",
+                (cell_id, cell_id))
+        else:
+            rows = self.conn.execute(
+                "SELECT * FROM actions"
+                " WHERE (scan_id IS NULL AND cell_id=? AND round_id=?)"
+                "    OR scan_id IN (SELECT scan_id FROM scans"
+                "                   WHERE cell_id=? AND round_id=?)"
+                " ORDER BY action_id", (cell_id, round_id, cell_id, round_id))
+        return tuple(self._to_action(r) for r in rows)
 
     def actions_of_scan(self, scan_id: int) -> Tuple[Action, ...]:
         rows = self.conn.execute(
             "SELECT * FROM actions WHERE scan_id=? ORDER BY action_id", (scan_id,))
-        return tuple(Action(
-            action_id=int(r["action_id"]), scan_id=int(r["scan_id"]),
+        return tuple(self._to_action(r) for r in rows)
+
+    @staticmethod
+    def _to_action(r: sqlite3.Row) -> Action:
+        keys = r.keys()
+        return Action(
+            action_id=int(r["action_id"]),
+            scan_id=(int(r["scan_id"]) if r["scan_id"] is not None else None),
+            cell_id=(int(r["cell_id"]) if r["cell_id"] is not None else None),
+            round_id=(int(r["round_id"]) if "round_id" in keys
+                      and r["round_id"] is not None else None),
             obs_id=r["obs_id"], type=ActionType(r["type"]),
             corrected_call_no=r["corrected_call_no"], operator=r["operator"],
-            at=str(r["at"]), note=r["note"], revokes=r["revokes"]) for r in rows)
+            at=str(r["at"]), note=r["note"], revokes=r["revokes"])
 
     def reviewed_scan_ids(self, scan_ids) -> set:
         """有整格级有效处置（且没被 revoke）的 scan。

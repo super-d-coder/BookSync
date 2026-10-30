@@ -73,11 +73,12 @@ class RecognizedBook:
     """歧义候选（同一位置多路读数不一致时）。给前端做点选，不自动采信。"""
 
     outline: Tuple[Tuple[float, float], ...] = ()
-    """这本书在图上的**轮廓**（原图像素坐标，顺时针 4 个点就够）。
+    """这本书在图上的**轮廓**（原图像素，沿 mask 真实边缘的多边形）。
 
     存在的理由只有一个：**复核页要把这一本框出来给人看**。
     旧引擎只能给一个 x（一根竖线），所以界面上的框是硬编码经验值，整图上会偏；
     能给出每本书真实边界的引擎，才画得出"就是这一本"。
+    **点数不固定**（通常 4~20 个），界面不许假设它是 4 个。
 
     它是**可选的**：实现方给不出（或觉得没必要）就留空，业务层/前端必须能降级
     成"只有 x"。所以它不参与任何判断，只喂展示。"""
@@ -261,20 +262,22 @@ class SideReconcile:
     """
     cells_total: int = 0
     cells_done: int = 0
-    """拍完的格数（有 done 的拍摄）。"""
+    """已清点的格数：有 done 的拍摄，**或人眼确认为空架**（没拍也算）。
+    空架不需要拍摄证据 —— 逼人给空架子拍照纯属浪费，而且拍糊的 0 本
+    和真空架会混成一个结论。"""
     cells_reviewed: int = 0
-    """人点过「这一格看完了」的格数。**跟 cells_done 不是一回事** ——
+    """人给过整格结论（看完 / 空架）的格数。**跟 cells_done 不是一回事** ——
     拍完 48 格但一处都没复核，是 done=48 / reviewed=0。"""
     missing: Tuple[MissingBook, ...] = ()
     extra: Tuple[ExtraBook, ...] = ()
 
     @property
     def is_reconciled(self) -> bool:
-        """这一面**拍完了**才谈得上对账。
+        """这一面**清点完了**才谈得上对账。
 
         一格没拍的面，missing 会是"库里的全部"，看着像丢了 400 种。
-        这种数字一旦显示出来，人立刻就不信这套系统了 —— 所以未拍完时
-        diff 一律报 0，界面显示"未拍完"。
+        这种数字一旦显示出来，人立刻就不信这套系统了 —— 所以未清点完时
+        diff 一律报 0，界面显示"未清点完"。
         """
         return self.cells_total > 0 and self.cells_done >= self.cells_total
 
@@ -287,10 +290,10 @@ class SideReconcile:
     def status(self) -> str:
         """给界面用的四态（与 `pc.html` 的状态点一一对应）：
 
-            unshot      一格没拍
-            partial     拍了但没拍完
-            no_catalog  拍完了，但没有馆方清单，只能记录不能对账
-            reconciled  拍完了且有清单，账已经能出
+            unshot      一格没拍、也没确认空架
+            partial     清点了但没清完
+            no_catalog  清点完了，但没有馆方清单，只能记录不能对账
+            reconciled  清点完了且有清单，账已经能出
         """
         if self.cells_done == 0:
             return "unshot"

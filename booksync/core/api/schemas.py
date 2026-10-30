@@ -83,6 +83,12 @@ class ReadingOut(BaseModel):
                                     description="歧义候选，给前端做点选")
     orphan: bool = Field(False, description="true = 没归位的碎片，不是独立的一本书")
 
+    outline: List[List[float]] = Field(
+        default_factory=list,
+        description="这本书在**原图**上的轮廓（沿分割 mask 的像素多边形，点数不固定）。"
+                    "`spine` 引擎给；`real` 引擎 / 老数据是空数组 → **前端必须能降级**，"
+                    "退回旧的竖线 + 经验黄框，不许直接崩。")
+
     action_type: Optional[str] = Field(
         None, description="这一本最近一条有效处置的类型；null = 还没人看过")
     corrected_call_no: Optional[str] = Field(
@@ -98,7 +104,9 @@ class ReadingOut(BaseModel):
 
 class ActionOut(BaseModel):
     action_id: int
-    scan_id: int
+    scan_id: Optional[int] = Field(None, description="null = 没拍就下的整格结论（空架）")
+    cell_id: Optional[int] = Field(None, description="没拍就下结论时：属于哪一格")
+    round_id: Optional[int] = Field(None, description="没拍就下结论时：属于哪一轮")
     obs_id: Optional[int] = Field(None, description="null = 整格级动作（confirm 看完 / empty 空架）")
     type: str = Field(description="confirm / correct / wrong_shelf / unreadable / "
                                   "reshelved / empty / revoke")
@@ -125,10 +133,19 @@ class ReviewIn(BaseModel):
 
 
 class ScanDetailOut(ScanOut):
+    # 没拍过的格也要能点进来（人要看一眼才知道这架是不是空的），
+    # 所以这几个"拍摄才有"的字段在这里放宽成可空。`/scans` 列表不受影响。
+    scan_id: Optional[int] = Field(None, description="null = 这一格本轮一次都没拍过")
+    captured_at: Optional[str] = None
+    image_url: Optional[str] = Field(None, description="null = 没有原图（没拍过）")
+    status: str = Field(description="queued / running / done / failed / rejected / "
+                                    "superseded / **unshot**（本轮没拍过）")
+
     reject_reasons: List[RejectReasonOut] = Field(default_factory=list)
     error: Optional[str] = None
     cell_empty: bool = Field(False, description="人确认过「这一格确实是空的」"
-                                               "（`actions.type='empty'`，整格级）")
+                                               "（`actions.type='empty'`，整格级；"
+                                               "可以没有拍摄记录）")
     readings: List[ReadingOut] = Field(default_factory=list,
                                        description="按 x 从左到右")
 
@@ -185,8 +202,9 @@ class SideOut(BaseModel):
     side_code: str = Field(description="如 21A（21 架 A 面）")
     floor: Optional[int] = None
     cells_total: int = Field(description="这一面有几格")
-    cells_done: int = Field(description="已拍完几格（有 done 的拍摄）")
-    cells_reviewed: int = Field(0, description="人点过「这一格看完了」的格数。"
+    cells_done: int = Field(description="已清点几格：有 done 的拍摄，**或人眼确认为空架**"
+                                        "（没拍也算 —— 空架不需要拍摄证据）")
+    cells_reviewed: int = Field(0, description="人给过整格结论（看完 / 空架）的格数。"
                                               "**跟 cells_done 不是一回事**")
 
     status: str = Field(description="unshot 没拍完 / partial 拍了一部分 / "

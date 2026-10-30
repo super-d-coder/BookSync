@@ -132,19 +132,32 @@ CREATE TABLE IF NOT EXISTS observations (
   cutter_raw   TEXT,                       -- 种次号原文
   cutter_conf  REAL,
   title_raw    TEXT,                       -- 书名原文（引擎读的，多数不准）
-  alternatives TEXT                        -- JSON：歧义候选，给前端点选
+  alternatives TEXT,                       -- JSON：歧义候选，给前端点选
+  -- 这本书在原图上的四边形，JSON [[x,y]×4]（原图像素，顺时针）。
+  -- spine 引擎给；real 引擎没有 → NULL，前端必须能降级。
+  outline      TEXT
 );
 
 -- 不加 UNIQUE(scan_id, x)：x 是浮点坐标，两条极近的记录会让整次扫描回滚。
 CREATE INDEX IF NOT EXISTS idx_obs_scan ON observations(scan_id, x);
 
 -- 人工处置：只追加。撤销 = 追加一条 revoke，不删历史。
--- obs_id 为空 = 整格级结论，有两种：confirm（这一格看完了）/ empty（这一格确实是空的）。
--- 'empty' 是 2026-10-30 加的（负责人：有的格子确实是空的），改 CHECK 要走
--- connection.py 里的表重建迁移 —— SQLite 改不了 CHECK。
+--
+-- 两种整格级结论（obs_id 为空）：
+--   confirm  这一格看完了（本格有书）
+--   empty    这一格确实是空的 —— **不需要拍摄证据**，人眼确认即可
+--
+-- 2026-10-30 修订：`scan_id` 改为可空、新增 `cell_id` / `round_id`。
+-- 原来「空架」必须挂在一条拍摄记录上，可**从没拍过的格子根本没有 scan**，
+-- 那条结论就无处可落 —— 只好逼人去拍一张空照片，纯属浪费。
+-- 现在：有拍摄的结论仍用 scan_id（cell / round 都从 scan 推，**不重复存**）；
+-- 只有"没拍过就确认它空"的结论才写 cell_id + round_id，scan_id 为空。
+-- 派生能推出来的绝不另存 —— 这条原则没破。
 CREATE TABLE IF NOT EXISTS actions (
   action_id         INTEGER PRIMARY KEY,
-  scan_id           INTEGER NOT NULL REFERENCES scans(scan_id),
+  scan_id           INTEGER REFERENCES scans(scan_id),   -- NULL：没拍就下的整格结论
+  cell_id           INTEGER REFERENCES cells(cell_id),   -- 仅"没拍就下结论"时填
+  round_id          INTEGER REFERENCES rounds(round_id), -- 同上：这条结论属于哪一轮
   obs_id            INTEGER REFERENCES observations(obs_id),  -- NULL = 整格级动作
   type              TEXT NOT NULL CHECK (type IN
                     ('confirm','correct','wrong_shelf','unreadable','reshelved',
@@ -153,8 +166,14 @@ CREATE TABLE IF NOT EXISTS actions (
   operator          TEXT,                  -- 谁判的
   at                TEXT NOT NULL,
   note              TEXT,
-  revokes           INTEGER REFERENCES actions(action_id)
+  revokes           INTEGER REFERENCES actions(action_id),
+  -- 没有 scan 的行只能是「整格 + 空架结论（或撤销它）」，别的都不许；
+  -- 而且必须带 cell_id + round_id，否则说不清是哪一格、哪一轮。
+  CHECK (scan_id IS NOT NULL
+         OR (cell_id IS NOT NULL AND round_id IS NOT NULL
+             AND obs_id IS NULL AND type IN ('empty','revoke')))
 );
 
 CREATE INDEX IF NOT EXISTS idx_actions_obs  ON actions(obs_id, action_id);
 CREATE INDEX IF NOT EXISTS idx_actions_scan ON actions(scan_id, action_id);
+CREATE INDEX IF NOT EXISTS idx_actions_cell ON actions(cell_id, action_id);

@@ -24,29 +24,63 @@ if str(ROOT) not in sys.path:
 from booksync.core.domain.stocktake.model.entity import (Action, Cell, Observation,
                                                         Scan)
 from booksync.core.domain.stocktake.model.enums import ActionType, ScanStatus
+from booksync.core.domain.stocktake.model.valobj import CellSnapshot
 from booksync.core.domain.stocktake.service.action_service import ActionService
-from booksync.core.domain.stocktake.service.query_service import QueryService
+from booksync.core.domain.stocktake.service.query_service import QueryService, cell_state
 from booksync.core.types.exception import InvalidInputError, NotFoundError
 
 
 class FakeScanRepo:
     """只实现这几个用例用到的端口方法。真实现是 SQLite，这里只要形状对。"""
 
-    def __init__(self, scan, observations, cell=None):
-        self._scan = scan
+    def __init__(self, scan=None, observations=(), cell=None):
+        self._scans = [scan] if scan is not None else []
         self._obs = list(observations)
         self._actions = []
         self._cell = cell
 
     # IScanRepository
     def get(self, scan_id):
-        return self._scan if self._scan.scan_id == scan_id else None
+        for s in self._scans:
+            if s.scan_id == scan_id:
+                return s
+        return None
 
     def observations_of(self, scan_id):
         return tuple(o for o in self._obs if o.scan_id == scan_id)
 
     def actions_of_scan(self, scan_id):
         return tuple(a for a in self._actions if a.scan_id == scan_id)
+
+    def actions_of_cell(self, cell_id, round_id=None):
+        sids = {s.scan_id for s in self._scans if s.cell_id == cell_id}
+        return tuple(a for a in self._actions
+                     if (a.scan_id in sids)
+                     or (a.scan_id is None and a.cell_id == cell_id
+                         and (round_id is None or a.round_id == round_id)))
+
+    def get_action(self, action_id):
+        for a in self._actions:
+            if a.action_id == action_id:
+                return a
+        return None
+
+    def latest_done_of_cell(self, round_id, cell_id):
+        done = [s for s in self._scans
+                if s.round_id == round_id and s.cell_id == cell_id
+                and s.status is ScanStatus.DONE]
+        return max(done, key=lambda s: s.scan_id) if done else None
+
+    def current_scan_of_cell(self, round_id, cell_id):
+        mine = [s for s in self._scans
+                if s.round_id == round_id and s.cell_id == cell_id]
+        if not mine:
+            return None
+        latest = max(mine, key=lambda s: s.scan_id)
+        if latest.status in (ScanStatus.QUEUED, ScanStatus.RUNNING):
+            return latest
+        done = [s for s in mine if s.status is ScanStatus.DONE]
+        return max(done, key=lambda s: s.scan_id) if done else latest
 
     def add_action(self, action):
         new_id = len(self._actions) + 1
@@ -181,6 +215,76 @@ def test_empty_cannot_be_recorded_as_a_book_action():
         pass
     else:
         raise AssertionError("置空不该能挂在某一本书上")
+
+
+# ── 规则 4：空架可以没有拍摄记录（2026-10-30 主人：空格子不该逼人拍） ──
+
+def test_empty_allowed_without_any_scan():
+    """没拍过的格也能置空 —— 空架是眼睛能直接看见的事实。"""
+    act = ActionService(FakeScanRepo()).mark_empty_cell(3082, 1)
+    assert act.type is ActionType.EMPTY
+    assert act.scan_id is None and act.cell_id == 3082 and act.round_id == 1
+    assert act.obs_id is None              # 整格级
+
+
+def test_empty_without_scan_blocked_while_recognizing():
+    repo = FakeScanRepo(_scan(status=ScanStatus.RUNNING))
+    try:
+        ActionService(repo).mark_empty_cell(3082, 1)
+    except InvalidInputError as e:
+        assert "识别" in e.message, e.message
+    else:
+        raise AssertionError("还在识别的格不该能置空")
+
+
+def test_empty_without_scan_blocked_after_done():
+    """已经有识别结果的格必须走读数那条路（能核对 0 本），不能绕过。"""
+    repo = FakeScanRepo(_scan(), [])
+    try:
+        ActionService(repo).mark_empty_cell(3082, 1)
+    except InvalidInputError as e:
+        assert "识别结果" in e.message, e.message
+    else:
+        raise AssertionError("有 done 拍摄时不该走'没拍置空'")
+
+
+def test_empty_without_scan_not_duplicated():
+    repo = FakeScanRepo()
+    svc = ActionService(repo)
+    svc.mark_empty_cell(3082, 1)
+    try:
+        svc.mark_empty_cell(3082, 1)
+    except InvalidInputError as e:
+        assert "已经标过" in e.message, e.message
+    else:
+        raise AssertionError("重复置空不该往只追加的表里再塞一条")
+
+
+def test_revoke_action_without_scan():
+    """空架结论没有 scan_id，撤销只能靠 action_id。"""
+    repo = FakeScanRepo()
+    svc = ActionService(repo)
+    act = svc.mark_empty_cell(3082, 1)
+    rev = svc.revoke_action(act.action_id)
+    assert rev.type is ActionType.REVOKE and rev.revokes == act.action_id
+    assert rev.scan_id is None and rev.cell_id == 3082 and rev.round_id == 1
+    # 撤销之后这条空架不再有效
+    acts = repo.actions_of_cell(3082, 1)
+    revoked = {a.revokes for a in acts if a.type is ActionType.REVOKE}
+    assert not any(a.type is ActionType.EMPTY and a.action_id not in revoked
+                   for a in acts)
+
+
+def test_cell_state_counts_scanless_empty_as_processed():
+    """没拍 + 已确认空架 = 已处理；否则网格永远显示'待拍摄'。"""
+    snap = CellSnapshot(cell_id=3082, code="34B-5-2", col_no=5, row_no=2,
+                        cell_empty=True)
+    assert cell_state(snap) == "processed"
+
+
+def test_cell_state_without_scan_is_unshot():
+    snap = CellSnapshot(cell_id=3082, code="34B-5-2", col_no=5, row_no=2)
+    assert cell_state(snap) == "unshot"
 
 
 # ── 端口边界：obs 必须属于这一条 scan ─────────────────────────

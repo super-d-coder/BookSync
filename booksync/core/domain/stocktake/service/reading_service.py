@@ -103,6 +103,8 @@ class ReadingService:
                 cls_raw=b.cls, cls_conf=b.cls_conf,
                 cutter_raw=b.cutter, cutter_conf=b.cutter_conf,
                 title_raw=b.title, alternatives=b.alternatives,
+                # 四边形只有 spine 给得出；real 引擎这里是空元组，照原样落库
+                outline=b.outline,
             ) for b in cell.books
         ]
         for t in cell.orphans:

@@ -43,9 +43,13 @@ class ScanView:
 
 @dataclass(frozen=True)
 class ScanDetailView:
-    """单格详情：那次拍摄 + 读数（按 x 从左到右）。"""
+    """单格详情：那次拍摄 + 读数（按 x 从左到右）。
 
-    scan: Scan
+    `scan` 可为 None：**这一格本轮一次都没拍过**。这时页面要显示"没拍过"，
+    并且允许人直接判"这格是空的"（`cell_empty=True`）—— 空架不需要拍摄证据。
+    """
+
+    scan: Optional[Scan]
     stats: ScanStats
     cell: Optional[Cell]
     readings: Tuple[Observation, ...]

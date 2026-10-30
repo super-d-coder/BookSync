@@ -97,6 +97,13 @@ class Observation:
     cutter_conf: Optional[float] = None
     title_raw: Optional[str] = None
     alternatives: Tuple[str, ...] = ()
+    outline: Tuple[Tuple[float, float], ...] = ()
+    """这本书在**原图**上的轮廓（像素坐标，沿分割 mask 的真实边缘）。
+
+    `spine` 引擎由 mask 轮廓简化而来（通常 4~20 个点，**不保证 4 个**）；
+    `real` 引擎结构上给不出 → 空元组。**前端必须能降级**，不许假设它一定在。
+    界面用它把"当前这一本"照着轮廓描出来，替代以前那套 0.74/0.855 的经验值。
+    """
 
     @property
     def is_complete(self) -> bool:
@@ -120,10 +127,12 @@ class Action:
     """
 
     action_id: Optional[int]
-    scan_id: int
+    scan_id: Optional[int]          # 没拍就下的整格结论（空架）为空
     type: ActionType
     at: str
     obs_id: Optional[int] = None
+    cell_id: Optional[int] = None   # 仅 scan_id 为空时填：这条结论属于哪一格
+    round_id: Optional[int] = None  # 同上：这一轮的空架结论不能串到下一轮
     corrected_call_no: Optional[str] = None   # 仅 correct / wrong_shelf 有值
     operator: Optional[str] = None
     note: Optional[str] = None

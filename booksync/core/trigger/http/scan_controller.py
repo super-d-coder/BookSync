@@ -38,6 +38,22 @@ def _out(v: ScanView) -> ScanOut:
 
 
 def detail_out(v: ScanDetailView) -> ScanDetailOut:
+    # 没拍过的格：没有 scan，但页面照样要能打开（人要看一眼才知道是不是空的）。
+    # 这里给一个完整的空形状，`status='unshot'` + 可选的 `cell_empty`。
+    if v.scan is None:
+        cell = v.cell
+        return ScanDetailOut(
+            scan_id=None,
+            cell_code=cell.code if cell else None,
+            cell_path=cell.human_path() if cell else None,
+            status="unshot",
+            captured_at=None,
+            image_url=None,
+            n_readings=0, n_with_call_no=0, n_complete=0,
+            reviewed=False,
+            cell_empty=v.cell_empty,
+            readings=[])
+
     # 复用列表的序列化，但必须把 reviewed 一起带上 —— 漏传过一次，
     # 现象是"列表里显示已处理、点进去还说未处理"。
     base = _out(ScanView(scan=v.scan, stats=v.stats, cell=v.cell,
@@ -55,6 +71,8 @@ def detail_out(v: ScanDetailView) -> ScanDetailOut:
             action_type=(a.type.value if a else None),
             # 最近一条改号优先于"最近一条处置"：改完再确认，号不能丢
             corrected_call_no=v.corrections.get(o.obs_id or 0),
+            # 原图像素坐标，4 个点；没有就空数组（real 引擎 / 老数据）
+            outline=[[round(x, 1), round(y, 1)] for x, y in o.outline],
         ))
     return ScanDetailOut(
         **base,

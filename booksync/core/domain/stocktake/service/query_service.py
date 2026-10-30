@@ -29,13 +29,19 @@ def cell_state(s) -> str:
     反过来必须强制回退：确认过之后又冒出疑点（改回/补录），立刻退回「待处理」。
     这条是单向的：疑点清空了**也不会自动变绿**，仍然要人再点一次。
     """
-    if s.scan_status is None:
-        return "unshot"
+    # 正在识别的格先报"识别中"：人刚拍完，最想看到的是这个。
     if s.scan_status in ("queued", "running"):
         return "processing"
+    # 空架结论优先于"拍得行不行"：人眼看过架子、确认没书，这一格就有结论了。
+    # 后来的失败拍摄（rejected/failed）不推翻它 —— 照片只是一次尝试，
+    # 结论是关于这一格的事实。注意 cell_empty 在仓储层已经排除了"有 done 拍摄"的格。
+    if s.cell_empty and s.n_pending == 0:
+        return "processed"
+    if s.scan_status is None:
+        return "unshot"
     if s.scan_status in ("rejected", "failed"):
         return "error"
-    if (s.cell_confirmed or s.cell_empty) and s.n_pending == 0:
+    if s.cell_confirmed and s.n_pending == 0:
         return "processed"
     return "pending"
 
@@ -68,7 +74,14 @@ class QueryService:
 
     # ── 详情 ────────────────────────────────────────────────
 
-    def scan_detail(self, scan_id: int) -> Optional[ScanDetailView]:
+    def scan_detail(self, scan_id: int,
+                    extra_empty: bool = False) -> Optional[ScanDetailView]:
+        """一次拍摄的详情。
+
+        `extra_empty`：这一格还有一条"没拍就置空"的整格结论（scan_id 为空
+        的那条 action）。只有 `cell_now` 会传 True —— `/scans/{id}` 是"看这一次
+        拍摄"，不该把另一条记录的结论算进来。
+        """
         scan = self.scans.get(scan_id)
         if scan is None:
             return None
@@ -96,7 +109,8 @@ class QueryService:
 
         return ScanDetailView(scan=scan, stats=stats, cell=cell, readings=readings,
                               reviewed=reviewed, action_types=by_obs,
-                              corrections=corrections, cell_empty=emptied)
+                              corrections=corrections,
+                              cell_empty=(emptied or extra_empty))
 
     # ── 轮次 ────────────────────────────────────────────────
 
@@ -111,10 +125,16 @@ class QueryService:
     # ── 按格位查 ────────────────────────────────────────────
 
     def cell_now(self, code: str, round_id: Optional[int] = None) -> Optional[ScanDetailView]:
-        """这一格现在读到什么（本轮最新的那次 done）。
+        """这一格现在是什么样。
 
-        没有就返回 None —— 调用方要区分"这格没拍"和"这格拍坏了"，
-        后者是 rejected 的 scan，要另外查。
+        三种情况：
+          · 有当前拍摄 → 那一次的详情（**新拍的 queued/running 优先**，
+            见 `repo.current_scan_of_cell`）
+          · 一次都没拍 → 返回一个 scan 为 None 的视图（不是 None！）——
+            人要点进去才能判断"这架确实没书"，返回 None 会让页面只剩一句 404
+          · 格位码不存在 → None（调用方给 404）
+
+        没拍过但已经置空的格，`cell_empty=True`，页面据此显示"已标为空架"。
         """
         cell = self.locations.cell_by_code(code.strip().upper())
         if cell is None:
@@ -125,14 +145,26 @@ class QueryService:
             if rnd is None:
                 return None
             rnd_id = rnd.round_id
-        scan = self.scans.latest_done_of_cell(rnd_id, cell.cell_id)
+
+        # 没拍就下的空架结论：只在这一格没有 done 拍摄时算数（有了真实读数就作废）
+        has_done = self.scans.latest_done_of_cell(rnd_id, cell.cell_id) is not None
+        empty_no_scan = (not has_done) and self._has_empty_without_scan(rnd_id, cell.cell_id)
+
+        scan = self.scans.current_scan_of_cell(rnd_id, cell.cell_id)
         if scan is None or scan.scan_id is None:
-            # 拍完立刻点进来看是**最常见**的路径，而那时识别还在队列里。
-            # 这里必须退到"最近一次任意状态"，否则刚拍完的格子会显示成"没拍过"。
-            scan = self.scans.latest_scan_of_cell(rnd_id, cell.cell_id)
-        if scan is None or scan.scan_id is None:
-            return None
-        return self.scan_detail(scan.scan_id)
+            # 一拍都没拍。仍然要给页面一个完整形状 —— 否则"空格子"永远进不去。
+            return ScanDetailView(
+                scan=None, stats=ScanStats(total=0, with_call_no=0, complete=0),
+                cell=cell, readings=(), reviewed=False,
+                cell_empty=empty_no_scan)
+        return self.scan_detail(scan.scan_id, extra_empty=empty_no_scan)
+
+    def _has_empty_without_scan(self, round_id: int, cell_id: int) -> bool:
+        """这一格这一轮有没有"没拍就置空"的有效结论（未被撤销）。"""
+        acts = self.scans.actions_of_cell(cell_id, round_id)
+        revoked = {a.revokes for a in acts if a.type is ActionType.REVOKE}
+        return any(a.type is ActionType.EMPTY and a.obs_id is None and a.scan_id is None
+                   and a.action_id not in revoked for a in acts)
 
     # ── 网格（管理端主视图）─────────────────────────────────
 

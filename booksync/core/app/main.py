@@ -54,7 +54,8 @@ def create_app(container: Container = None, start_worker: bool = None) -> FastAP
         query=c.query_service, scans=c.scans,
         locations=c.locations, engine=settings.ENGINE,
         reconcile=c.reconcile_service))
-    app.include_router(action_controller.build_router(actions=c.action_service))
+    app.include_router(action_controller.build_router(
+        actions=c.action_service, scans=c.scans, locations=c.locations))
 
     # 馆方清单 15MB，首次读要 1.1 秒。放启动期，别让第一个请求背这个延迟。
     try:

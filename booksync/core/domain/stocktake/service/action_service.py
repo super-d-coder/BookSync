@@ -75,7 +75,7 @@ class ActionService:
 
     def mark_empty(self, scan_id: int, operator: Optional[str] = None,
                    note: Optional[str] = None) -> Action:
-        """'这一格确实是空的' —— 架子上一本书都没有。
+        """'这一格确实是空的' —— 拍过、但一本都没读到。
 
         为什么单列一种处置、而不是拿「看完了」代替：
           · 空架是**关于这一格的事实**（可以拿去跟馆方登记对），不是"我没发现问题"；
@@ -96,6 +96,41 @@ class ActionService:
                 f"这一格读到了 {n} 本书，不能标成空的。"
                 "如果这些书不该在这一格，请重拍；如果是读错的，请逐本改号或标「待去架子」。")
         return self._add(Action(action_id=None, scan_id=scan_id, obs_id=None,
+                                type=ActionType.EMPTY, at=now_iso(),
+                                operator=operator, note=note))
+
+    def mark_empty_cell(self, cell_id: int, round_id: int,
+                        operator: Optional[str] = None,
+                        note: Optional[str] = None) -> Action:
+        """'这一格压根不用拍，它就是空的' —— **没有拍摄记录**的空架。
+
+        为什么需要它：空架是眼睛能直接看见的事实。原来的实现要求先拍一张
+        （`scan_id NOT NULL` + 必须 done），等于逼人给空架子拍一张照。
+        更糟的是"拍糊了"也读成 0 本，和真空架混成一个结论。
+
+        门槛（三条，按顺序）：
+          1. 正在识别 → 等它读完，别抢在结果前面下结论；
+          2. 已经有 done 拍摄 → 走 `mark_empty`（那条能核对读数，更可信）；
+          3. 已经标过空架 → 不重复追加（只追加的表里重复条目只会让审计变脏）。
+        有 rejected / failed 的拍摄**不拦** —— 照片没拍成不代表架子不空，
+        以人眼看到的为准。
+        """
+        latest = self.scans.current_scan_of_cell(round_id, cell_id)
+        if latest is not None and latest.status in (ScanStatus.QUEUED, ScanStatus.RUNNING):
+            raise InvalidInputError("这一格还在识别，等它读完再判断是不是空的")
+        if self.scans.latest_done_of_cell(round_id, cell_id) is not None:
+            raise InvalidInputError(
+                "这一格已经有识别结果了，请在复核页按读数处置"
+                "（0 本用「这一格是空的」，读到了书就逐本处理）")
+
+        acts = self.scans.actions_of_cell(cell_id, round_id)
+        revoked = {a.revokes for a in acts if a.type is ActionType.REVOKE}
+        if any(a.type is ActionType.EMPTY and a.obs_id is None and a.scan_id is None
+               and a.action_id not in revoked for a in acts):
+            raise InvalidInputError("这一格已经标过空架了，不用重复标")
+
+        return self._add(Action(action_id=None, scan_id=None, cell_id=cell_id,
+                                round_id=round_id, obs_id=None,
                                 type=ActionType.EMPTY, at=now_iso(),
                                 operator=operator, note=note))
 
@@ -168,10 +203,35 @@ class ActionService:
             type=ActionType.REVOKE, at=now_iso(), operator=operator,
             note=note, revokes=target_action_id))
 
+    def revoke_action(self, action_id: int,
+                      operator: Optional[str] = None,
+                      note: Optional[str] = None) -> Action:
+        """按 action_id 撤销，**不要求先知道 scan_id**。
+
+        为什么需要：没拍就下的空架结论 `scan_id` 是空的，走不了
+        `/scans/{id}/actions/{action_id}/revoke`。而"点错了要能撤"是这套
+        只追加机制的唯一退路，不能因为结论没有拍摄记录就撤不了。
+        """
+        target = self.scans.get_action(action_id)
+        if target is None:
+            raise NotFoundError(f"action_id={action_id} 不存在")
+        if target.type is ActionType.REVOKE:
+            raise InvalidInputError("不能撤销一条撤销")
+        return self._add(Action(
+            action_id=None, scan_id=target.scan_id, cell_id=target.cell_id,
+            round_id=target.round_id, obs_id=target.obs_id,
+            type=ActionType.REVOKE, at=now_iso(), operator=operator,
+            note=note, revokes=action_id))
+
     # ── 查询 ──
 
     def actions_of(self, scan_id: int) -> Sequence[Action]:
         return self.scans.actions_of_scan(scan_id)
+
+    def actions_of_cell(self, cell_id: int,
+                        round_id: Optional[int] = None) -> Sequence[Action]:
+        """这一格的全部处置（含没拍的整格结论）。撤销时要用它找"有效的那条"。"""
+        return self.scans.actions_of_cell(cell_id, round_id)
 
     def is_reviewed(self, scan_id: int) -> bool:
         return scan_id in self.scans.reviewed_scan_ids([scan_id])

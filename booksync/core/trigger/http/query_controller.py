@@ -111,12 +111,11 @@ def build_router(*, query: QueryService, scans: IScanRepository,
     # ── 按格位查 ──
 
     @r.get("/cells/{code}", response_model=ScanDetailOut,
-           summary="这一格现在读到什么（本轮最新的 done）")
+           summary="这一格现在读到什么（新拍的优先；没拍过也返回 200）")
     def cell_now(code: str, round_id: Optional[int] = Query(None)) -> ScanDetailOut:
         v = query.cell_now(code, round_id=round_id)
         if v is None:
-            raise HTTPException(404, f"{code} 这一格本轮还没有读完的拍摄"
-                                     "（可能没拍，也可能拍了但被拒）")
+            raise HTTPException(404, f"系统里没有 {code} 这一格，或者现在没有进行中的轮次")
         return detail_out(v)
 
     # ── 面级对账（管理端主视图）──
