@@ -362,6 +362,7 @@ async function upload() {
     lastRejected = null;
     fillRecord(card, { code: r.cell_code || '—', ok: true, msg: '已收下，后台识别中',
                        scan: r.scan_id, cell: r.cell_code });
+    watchScan(card, r.scan_id, r.cell_code);   // 读完自动变成"读到 N 本"
     codeInput.value = '';
   } else {
     lastRejected = r.scan_id;
@@ -400,8 +401,9 @@ btnCode.onclick = async () => {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ cell_code: code })
     });
-    addRecord({ code: r.cell_code, ok: true, msg: '已手输救回，后台识别中',
-                scan: r.scan_id, cell: r.cell_code });
+    const card = addRecord({ code: r.cell_code, ok: true, msg: '已手输救回，后台识别中',
+                             scan: r.scan_id, cell: r.cell_code });
+    watchScan(card, r.scan_id, r.cell_code);
     lastRejected = null;
     codeInput.value = '';
     btnCode.disabled = true;
@@ -411,11 +413,54 @@ btnCode.onclick = async () => {
 /* ── 本次记录 ── */
 function fillRecord(el, { code, ok, msg, scan, cell }) {
   el.className = 'rec ' + (ok === true ? 'ok' : ok === false ? 'bad' : '');
-  // 「记录」直接跳这一格的复核页；只知道 scan_id 时退回管理端
-  const href = cell ? `/v2/review.html?cell=${encodeURIComponent(cell)}` : '/v2/pc.html';
+  // 「记录」直接跳这一格的复核页；带上 scan_id 才是**刚刚这一张**，
+  // 不带的话复核页只能取"这一格最新 done"，刚拍完还在识别时就会显示上一次的读数。
+  const href = cell
+    ? `/v2/review.html?cell=${encodeURIComponent(cell)}` + (scan ? `&scan=${scan}` : '')
+    : '/v2/pc.html';
   el.innerHTML = `<span class="code">${esc(code)}</span>
     <span class="msg">${esc(msg)}</span>
     ${scan ? `<a class="go" href="${href}">记录</a>` : ''}`;
+}
+
+/* 拍完就走，但卡片本身要会变 —— 一直停在"已收下，后台识别中"会让人以为卡住了。
+   轮询约 60 秒（6~17 秒就能读完），读完/失败/被取代都停下。 */
+async function watchScan(el, scanId, cell) {
+  if (!scanId) return;
+  let tries = 0;
+  const tick = async () => {
+    tries += 1;
+    let d = null;
+    try { d = await api(`/scans/${scanId}`); } catch (e) { d = null; }
+    if (d) {
+      const code = d.cell_code || cell || '—';
+      if (d.status === 'done') {
+        const n = d.n_with_call_no || 0;
+        const bad = Math.max(0, n - (d.n_complete || 0));
+        fillRecord(el, {
+          code, ok: n ? true : null, scan: scanId, cell: d.cell_code || cell,
+          msg: n
+            ? `读到 ${n} 本${bad ? ` · ${bad} 本读不全` : ' · 全部读全'}`
+            : '一本都没读到（空架或拍糊 → 点「记录」判断）',
+        });
+        return;
+      }
+      if (d.status === 'failed') {
+        fillRecord(el, { code, ok: false, scan: scanId, cell: d.cell_code || cell,
+                         msg: '识别失败：' + (d.error || '未知原因') });
+        return;
+      }
+      if (d.status === 'rejected' || d.status === 'superseded') {
+        fillRecord(el, { code, ok: false, scan: scanId, cell: d.cell_code || cell,
+                         msg: d.status === 'rejected' ? '已被打回' : '已被重拍取代' });
+        return;
+      }
+    }
+    if (tries < 40) setTimeout(tick, 1500);
+    else fillRecord(el, { code: cell || '—', ok: null, scan: scanId, cell,
+                          msg: '还没读完，稍后点「记录」看结果' });
+  };
+  setTimeout(tick, 1200);
 }
 
 function addRecord(data) {

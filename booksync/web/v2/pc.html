@@ -57,11 +57,11 @@
 
   <div class="summary">
     <div>
-      <div class="k">已拍格 / 总格</div>
+      <div class="k">已清点格 / 总格</div>
       <div class="v" id="sCell">—</div>
     </div>
     <div>
-      <div class="k">已复核格（人点过看完）</div>
+      <div class="k">已给结论的格（看完 / 空架）</div>
       <div class="v" id="sRev">—</div>
     </div>
     <div>
@@ -93,7 +93,7 @@
         <tr>
           <th style="width:92px">面</th>
           <th style="width:70px">楼层</th>
-          <th>格（拍完 / 总数）</th>
+          <th>格（已清点 / 总数）</th>
           <th style="width:96px">已复核</th>
           <th style="width:96px">馆方种</th>
           <th style="width:96px">读到种</th>
@@ -132,7 +132,7 @@ const QS = new URLSearchParams(location.search);
 
 async function boot() {
   const rd = await API.getRounds();
-  if (rd.error) return fail(rd.error.message);
+  if (rd.httpError) return fail(rd.error.message);
   state.rounds = rd.rounds || [];
   if (!state.rounds.length) {
     $('rows').innerHTML = '<tr><td colspan="9"><div class="empty">还没有巡检轮次 —— 去拍摄端拍一张会自动建</div></td></tr>';
@@ -154,7 +154,7 @@ async function load() {
   $('crumbRound').textContent = cur ? cur.name : '—';
 
   const d = await API.getSides(state.round);
-  if (d.error) return fail(d.error.message);
+  if (d.httpError) return fail(d.error.message);
   state.data = d;
   render();
 }

@@ -39,6 +39,39 @@
   .arrow .head { width:0; height:0; margin:0 auto; border-left:7px solid transparent;
                  border-right:7px solid transparent; border-top:9px solid #ff8a3d; }
 
+  /* 新引擎给的是每本书的 **mask 轮廓**（原图像素）。整格所有书描细绿线（YOLO 效果），
+     当前这本描粗橙线 + 外面压暗；viewBox 用原图尺寸，坐标不用自己换算。 */
+  .ovl { position:absolute; display:none; pointer-events:none; z-index:3; overflow:visible; }
+  .ovl #poly { fill:rgba(255,138,61,.14); stroke:#ff8a3d; stroke-width:2.2;
+               vector-effect:non-scaling-stroke; stroke-linejoin:round; }
+  .ovl #allpolys polygon { fill:none; stroke:#22c55e; stroke-opacity:.5;
+                           stroke-width:1.2; vector-effect:non-scaling-stroke;
+                           stroke-linejoin:round; }
+
+  /* 没拍过的格：没有图，整块舞台放说明 */
+  .noimg { max-width:520px; padding:0 28px; color:var(--muted); font-size:13.5px;
+           line-height:1.9; text-align:center; }
+  .noimg b { color:var(--text); }
+
+  .oldhint { position:absolute; left:8px; bottom:8px; z-index:5; max-width:calc(100% - 16px);
+             padding:4px 9px; border-radius:5px; pointer-events:none;
+             background:rgba(15,23,42,.74); color:#ffd166; font-size:11.5px; }
+  .oldhint code { color:#fff; font-family:ui-monospace,Consolas,monospace; }
+
+  /* 索书号放大面板：只显示当前这一本的**书标带**，紧挨着书放。
+     和旧放大镜的区别：旧的是 2.2 倍、一屏看三本；这个是 3~7 倍、只给这一本的索书号。 */
+  .detail { position:absolute; z-index:7; display:none; pointer-events:none;
+            border:2px solid #ffd166; border-radius:6px; background:#0b0f14;
+            box-shadow:0 10px 30px rgba(0,0,0,.35); flex-direction:column; overflow:hidden; }
+  .detail-body { position:relative; flex:1 1 auto; overflow:hidden; background:#0b0f14; }
+  .detail-img { position:absolute; left:50%; top:50%;
+                transform:translate(-50%,-50%) rotate(-90deg);
+                background-repeat:no-repeat; background-color:#0b0f14; }
+  .detail-cap { flex:0 0 22px; line-height:22px; padding:0 8px;
+                font-size:11.5px; color:#ffd166; background:rgba(10,14,20,.92);
+                border-top:1px solid rgba(255,209,102,.25); }
+  .detail-cap b { font-weight:600; }
+
   /* 方形放大镜（compare.html 实测参数：按显示尺寸算倍率，不是原始像素） */
   .lens { position:absolute; width:240px; height:240px; border:2px solid #ffd166;
           background-repeat:no-repeat; background-color:#000;
@@ -115,15 +148,26 @@
   <span class="kbd">U</span> 撤销
   <span class="kbd">n</span> 下一本要看的
   <label style="margin-left:8px;color:var(--hint);font-size:12px">
-    <input type="checkbox" id="lensOn" checked> 放大镜
+    <input type="checkbox" id="lensOn" checked> 放大索书号
   </label>
   <a href="/v2/side.html" id="back">返回面页</a>
 </header>
 
 <div class="stage" id="stage">
   <img id="img" alt="">
+  <div class="noimg" id="noimg" hidden></div>
+  <div class="oldhint" id="oldhint" hidden>老数据没有分割轮廓，暂时用旧黄框 — 跑 <code>python tools/backfill_outline.py</code> 可补齐</div>
+  <svg class="ovl" id="ovl" preserveAspectRatio="none" aria-hidden="true">
+    <path id="dim" d="" fill="rgba(15,23,42,.42)" fill-rule="evenodd"></path>
+    <g id="allpolys"></g>
+    <polygon id="poly" points=""></polygon>
+  </svg>
   <div class="boxmark" id="box"></div>
   <div class="arrow" id="arrow"><div class="stem"></div><div class="head"></div></div>
+  <div class="detail" id="detail" hidden>
+    <div class="detail-body"><div class="detail-img" id="detailImg"></div></div>
+    <div class="detail-cap">索书号放大 <b id="detailZoom"></b></div>
+  </div>
   <div class="lens" id="lens"><div class="lensmark" id="lensmark"></div></div>
 </div>
 
@@ -151,10 +195,11 @@ const APIV = window.API;
 const QS = new URLSearchParams(location.search);
 const cellId = QS.get('cell') || '';
 const roundId = QS.get('round') || null;
+let scanId = Number(QS.get('scan')) || null;
 const ZOOM = 2.2, LENS = 240;
 
 let data = null, rows = [], cur = 0, IMG_W = 4470, IMG_H = 2430, url = '';
-let lensOn = true;
+let lensOn = true, pollTimer = null;
 
 const $ = id => document.getElementById(id);
 const NL = String.fromCharCode(10);
@@ -176,21 +221,36 @@ function rowState(b) {
    否则按 n 会一直跳回同一批书，底下的"待看"也永远清不到 0。 */
 const isTodo = b => !!b.needsReview;
 
-/* ── 载入 ── */
+/* ── 载入 ──
+   ?scan= 是"刚拍的那一张"，没有就是"这一格现在的结果"。
+   识别中会自己每 2.5 秒重拉一次 —— 拍完点进来不能只看到一句"等待识别…"
+   然后就永远停在那里（那样人会以为系统卡死，或者以为看到的是旧数据）。 */
 async function load(keepId) {
-  data = await APIV.getCell(cellId, roundId);
-  if (data.error) {
+  clearTimeout(pollTimer);
+  const d = scanId ? await APIV.getScan(scanId) : await APIV.getCell(cellId, roundId);
+  if (d.httpError) {
     $('rows').innerHTML = '<div style="padding:30px;color:#8b909c">' +
-                          esc(data.error.message) + '</div>';
+                          esc(d.error.message) + '</div>';
     return;
   }
+  // 这张读完了 → 切回"这一格当前结果"，把格级结论（空架）和最新读数一起拿到
+  if (scanId && d.cell && d.cell.status === 'done' && d.cell.cell_id) {
+    scanId = null;
+    return load(keepId);
+  }
+  data = d;
   rows = data.books || [];            // 全部有号的书 —— 不是只有有问题的
 
   $('title').textContent = data.cell.cell_id || cellId;
   document.title = (data.cell.cell_id || cellId) + ' · 格内复核';
   const full = rows.filter(b => b.complete).length;
+  const withOutline = rows.filter(hasOutline).length;
   $('sub').textContent = `${data.cell.path || ''} · ${rows.length} 本有号 · ${full} 本读全` +
-    (data.stats.books_orphan ? ` · 另有 ${data.stats.books_orphan} 段未归位文字` : '');
+    (data.stats.books_orphan ? ` · 另有 ${data.stats.books_orphan} 段未归位文字` : '') +
+    (data.cell.state === 'processing' ? ' · 识别中…' : '') +
+    (data.cell.state === 'unshot' ? ' · 本轮没拍过' : '');
+  // 老数据（real 引擎读的）没有分割轮廓，只能退回旧黄框。用舞台角上的小条说清楚。
+  $('oldhint').hidden = !(rows.length && !withOutline);
   // 回面页必须带上 side：side.html 靠 ?side= 决定看哪一面，
   // 只带 round 的话回去是一句"地址里没有面号"。
   const side = (cellId.match(/^\d+[AB]/) || [null])[0];
@@ -198,27 +258,61 @@ async function load(keepId) {
     (side ? '?side=' + encodeURIComponent(side) : '') +
     (roundId ? (side ? '&' : '?') + 'round=' + encodeURIComponent(roundId) : '');
 
-  const img = $('img');
-  url = data.cell.image_url;
-  img.onload = () => { IMG_W = img.naturalWidth; IMG_H = img.naturalHeight; draw(keepId); };
-  // 原图丢了（410）也要把表画出来：以前只挂 onload，图打不开就整页空白，
-  // 人以为系统没干活，其实读数好好地躺在库里，照样能复核和改号。
-  img.onerror = () => { draw(keepId); toast('原图打不开（可能已丢失），表格照常可用'); };
-  if (img.dataset.src !== url) { img.dataset.src = url; img.src = url; }
-  else { draw(keepId); }
+  const img = $('img'), noimg = $('noimg');
+  url = data.cell.image_url || '';
+  if (!url) {
+    // 没拍过的格：没有图可显示。别看成一页空白，把"这一格没拍"说清楚。
+    img.hidden = true;
+    img.removeAttribute('src');
+    img.dataset.src = '';
+    IMG_W = 0; IMG_H = 0;
+    noimg.hidden = false;
+    noimg.innerHTML = `<b>${esc(data.cell.cell_id || cellId)}</b><br>` +
+      (data.cell.empty
+        ? '已确认为空架（一本书都没有）。'
+        : '本轮没有拍摄记录。');
+    draw(keepId);
+  } else {
+    noimg.hidden = true;
+    img.hidden = false;
+    img.onload = () => { IMG_W = img.naturalWidth; IMG_H = img.naturalHeight; draw(keepId); };
+    // 原图丢了（410）也要把表画出来：以前只挂 onload，图打不开就整页空白，
+    // 人以为系统没干活，其实读数好好地躺在库里，照样能复核和改号。
+    img.onerror = () => { IMG_W = 0; IMG_H = 0; draw(keepId); toast('原图打不开（可能已丢失），表格照常可用'); };
+    if (img.dataset.src !== url) { img.dataset.src = url; img.src = url; }
+    else { draw(keepId); }
+  }
+
+  // 识别中 → 自己刷新。保留当前行（书会从 0 条变成 30 条，按 book_id 找不回来也没关系）
+  if (data.cell.state === 'processing') {
+    pollTimer = setTimeout(() => {
+      const curId = rows[cur] && rows[cur].book_id;
+      load(curId);
+    }, 2500);
+  }
 }
 
 /* ── 列表：全部书，每行状态，当前行展开操作条 ── */
 function renderList() {
   if (!rows.length) {
-    // 0 本有两种：还没识别完（queued/running），或者识别了但一段号都没拼出来。
-    // 后者是"拍糊了"的典型样子，必须说清楚，否则人以为系统没干活。
+    // 0 本有四种：还没拍（unshot）、还在识别（processing）、
+    //            已确认为空架（processed+empty）、识别了但一段号都没拼出来。
+    // 四者处置完全不同，必须分开说 —— 混成一个"看完了"以后就再也分不开了。
     const frag = (data && data.stats && data.stats.books_orphan) || 0;
     let msg = '这一格还没有识别结果';
-    if (data && data.cell.state === 'error' && data.cell.error) {
+    if (data && data.cell.state === 'unshot') {
+      msg = data.cell.empty
+        ? '这一格已确认为<b>空架</b>（一本书都没有）。要改回来就点右下「撤销『空架』」。'
+        : '这一格本轮<b>没有拍摄记录</b>。<br>'
+          + '① 架子上确实没有书 → 点右下「这一格是空的」；<br>'
+          + '② 架子上有书 → 先去拍摄端拍这一格。';
+    } else if (data && data.cell.state === 'processing') {
+      msg = '这一格正在后台识别这张照片…… 页面会自动刷新，不用手动点。'
+          + '<br>（一张 6~17 秒；拍完就能点进来，不必等它读完。）';
+    } else if (data && data.cell.state === 'error' && data.cell.error) {
       // 引擎报错 ≠ 拍糊了：一个要重启/重试，一个要重拍。
       // 后端把原因放在 error 里一起返回了，别让人对着一句"图可能是空的"瞎猜。
-      msg = '这一格识别失败了（引擎报错）：' + data.cell.error +
+      msg = '这一格识别失败了（引擎报错）：' + esc(data.cell.error) +
             ' —— 先看服务端日志，再决定重试还是重拍。';
     } else if (data && data.cell.state === 'processed') {
       // 已给结论的 0 本格：只可能是空架（新流程下 0 本不能点「看完」）。
@@ -226,7 +320,7 @@ function renderList() {
       msg = data.cell.empty
         ? '这一格已确认为空架（一本书都没有）。要改回来就点右下「撤销『空架』」。'
         : '这一格已标记看完，但没有可显示的索书号（历史记录）。要改回来点右下「撤销『看完』」。';
-    } else if (data && data.cell.state !== 'processing') {
+    } else {
       // 0 本有且只有两种可能，必须让人自己分清 —— 混成一个"看完了"以后，
       // "确实是空架"和"我什么都没读到"就再也分不开了（2026-10-30 主人拍板加置空）。
       msg = (frag
@@ -236,7 +330,7 @@ function renderList() {
         + '② 架子确实是空的 → 点右下「这一格是空的」。';
     }
     $('rows').innerHTML = '<div style="padding:30px;color:#8b909c;line-height:1.7">' +
-                          esc(msg) + '</div>';
+                          msg + '</div>';
     updateStat();
     return;
   }
@@ -354,14 +448,114 @@ async function loadCands() {
   } catch (e) { box.innerHTML = '<span class="none">候选查询失败</span>'; }
 }
 
-/* ── 定位：黄框 + 箭头 + 方形放大镜（compare.html 实测参数）── */
+/* ── 定位：优先用引擎给的四边形；没有才退回旧的"竖线 + 经验黄框" ──
+   0.74 / 0.855 是**单格裁剪图**上的经验值（书标带上下沿），整图或别的构图会偏。
+   它现在只是降级路径：spine 引擎给了 outline 就完全不看这两个数。 */
+const FALLBACK_LABEL_TOP = 0.74;
+const FALLBACK_LABEL_MID = 0.855;
+
 function imgRect() {
   const img = $('img'), stage = $('stage');
   const ib = img.getBoundingClientRect(), sb = stage.getBoundingClientRect();
   return { left: ib.left - sb.left, top: ib.top - sb.top, w: ib.width, h: ib.height };
 }
 
-function showLens(px, py, g) {
+function hasOutline(b) {
+  return !!(b && b.outline && b.outline.length >= 3);
+}
+
+/* 把**整格所有书**的轮廓描出来（细绿线，YOLO 那种效果），当前这本描粗橙线，
+   外面压暗一层 —— 一眼看出点的是哪一本。坐标是原图像素，viewBox 跟着原图尺寸走。 */
+function drawPolygons(g) {
+  const b = rows[cur];
+  const ovl = $('ovl');
+  if (!b || !hasOutline(b) || !g.w) {
+    ovl.style.display = 'none';
+    return null;
+  }
+  ovl.style.display = 'block';
+  ovl.style.left = g.left + 'px';
+  ovl.style.top = g.top + 'px';
+  ovl.style.width = g.w + 'px';
+  ovl.style.height = g.h + 'px';
+  ovl.setAttribute('viewBox', `0 0 ${IMG_W} ${IMG_H}`);
+
+  const pts = b.outline;
+  $('poly').setAttribute('points', pts.map(p => `${p[0]},${p[1]}`).join(' '));
+
+  // 外面压暗：整图矩形 + 这本书挖空（fill-rule: evenodd）
+  const hole = `M${pts[0][0]},${pts[0][1]}` +
+    pts.slice(1).map(p => `L${p[0]},${p[1]}`).join('') + 'Z';
+  $('dim').setAttribute('d', `M0,0H${IMG_W}V${IMG_H}H0Z${hole}`);
+
+  // 这一格其他书的轮廓（细绿线）
+  $('allpolys').innerHTML = rows
+    .filter(x => x !== b && hasOutline(x))
+    .map(x => `<polygon points="${x.outline.map(p => `${p[0]},${p[1]}`).join(' ')}"></polygon>`)
+    .join('');
+
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  return { x0: Math.min(...xs), x1: Math.max(...xs),
+           y0: Math.min(...ys), y1: Math.max(...ys) };
+}
+
+/* ── 索书号放大面板 ──
+   只显示当前这一本的**书标带**（下部 ~26%），3~7 倍，紧挨着书放。
+   旧放大镜是 2.2 倍、一屏看三本 —— 根本看不清号，这是换掉它的原因。 */
+const PANEL_CAP = 22;
+function hideDetail() { $('detail').hidden = true; }
+
+function showDetail(g, box) {
+  const stage = $('stage'), panel = $('detail');
+  if (!lensOn || !url) { hideDetail(); return; }
+  const k = g.w / IMG_W;
+  const bw = Math.max(6, (box.x1 - box.x0) * k);
+  const bh = Math.max(6, (box.y1 - box.y0) * k);
+
+  // 横放：书标上的索书号本来就是竖着印的，转 90 度才读得顺。
+  const pw = Math.max(260, Math.min(360, stage.clientWidth * 0.32));
+  const ph = Math.max(170, Math.min(220, stage.clientHeight * 0.42));
+  panel.style.width = pw + 'px';
+  panel.style.height = ph + 'px';
+  const bodyH = ph - PANEL_CAP;
+
+  // 书标带（下部 26%）——只放大这一段，倍率才上得去
+  const bandTop = 0.78, bandBot = 1.00;
+  const bandH = Math.max(8, (bandBot - bandTop) * bh);
+  // 旋转后：书标带的高度变成横向，书宽变成纵向，两个方向都要放得下
+  const z = Math.max(2.2, Math.min(8,
+    Math.min(pw * 0.92 / bandH, bodyH * 0.88 / bw)));
+
+  const cx = (box.x0 + box.x1) / 2 * k;
+  const cy = (box.y0 + (bandTop + bandBot) / 2 * (box.y1 - box.y0)) * k;
+
+  // 放书右边；右边不够就放左边
+  let left = g.left + box.x1 * k + 14;
+  if (left + pw + 6 > stage.clientWidth) left = g.left + box.x0 * k - pw - 14;
+  left = Math.max(6, Math.min(stage.clientWidth - pw - 6, left));
+  let top = g.top + cy - ph / 2;
+  top = Math.max(6, Math.min(stage.clientHeight - ph - 6, top));
+
+  // 元素旋转前是 W x H（H 是原来的横向），转完变成 pw x bodyH
+  const W = bodyH, H = pw;
+  const img = $('detailImg');
+  img.style.width = W + 'px';
+  img.style.height = H + 'px';
+  img.style.backgroundImage = `url(${url})`;
+  img.style.backgroundSize = `${g.w * z}px ${g.h * z}px`;
+  // 让 (cx, cy) 这个点落在旋转后的面板中心
+  img.style.backgroundPosition =
+    `${(W / 2 - cx * z).toFixed(1)}px ${(H / 2 - cy * z).toFixed(1)}px`;
+
+  panel.style.left = left + 'px';
+  panel.style.top = top + 'px';
+  panel.hidden = false;
+  panel.style.display = 'flex';
+  $('detailZoom').textContent = z.toFixed(1) + '×';
+}
+
+/* 降级用：旧引擎只给 x、没有轮廓 —— 原来的黄框 + 方形放大镜 */
+function showLensFallback(px, py, g) {
   const lens = $('lens'), stage = $('stage');
   if (!lensOn) { lens.style.display = 'none'; return; }
   const cx = g.left + px, cy = g.top + py;
@@ -372,53 +566,65 @@ function showLens(px, py, g) {
   lens.style.top = T + 'px';
   lens.style.backgroundImage = `url(${url})`;
   lens.style.backgroundSize = `${g.w * ZOOM}px ${g.h * ZOOM}px`;
+  // 透镜被舞台边缘夹住时 rx != LENS/2，竖线要用 rx
   const rx = cx - L, ry = cy - T;
   lens.style.backgroundPosition = `-${px * ZOOM - rx}px -${py * ZOOM - ry}px`;
+  $('lensmark').style.left = rx + 'px';
   sizeLensMark();
 }
 
-/* 透镜里两条竖线 = 当前这本书的左右边界（一本书原始约 150px） */
+/* 降级用：透镜里两条竖线 = 当前这本书的左右边界（一本书原始约 150px） */
 function sizeLensMark() {
-  if (!rows.length) return;
+  if (!rows.length || !IMG_W) return;
   const g = imgRect();
   const bookW = Math.max(30, 150 * (g.w / IMG_W) * ZOOM);
   $('lensmark').style.width = Math.min(LENS - 4, bookW) + 'px';
 }
 
+function positionMarkers() {
+  if (!rows.length) { hideDetail(); return; }
+  const g = imgRect();
+  const box = $('box'), ar = $('arrow'), lens = $('lens');
+  // 图还没加载出来 / 原图丢了（410）/ 这一格没拍：不画标记。
+  if (!g.w || !g.h) {
+    box.style.display = 'none';
+    ar.style.display = 'none';
+    lens.style.display = 'none';
+    hideDetail();
+    $('ovl').style.display = 'none';
+    return;
+  }
+  const b = rows[cur];
+  const k = g.w / IMG_W;
+  const bb = drawPolygons(g);
+  if (bb) {
+    // 有轮廓：整格描线 + 当前这本高亮 + 索书号放大面板
+    box.style.display = 'none';
+    ar.style.display = 'none';
+    lens.style.display = 'none';
+    showDetail(g, bb);
+  } else {
+    // 降级：旧引擎只有 x
+    const cx = g.left + b.x * k;
+    const bookTop = g.top + g.h * FALLBACK_LABEL_TOP;
+    const bandH = Math.max(20, 300 * k);
+    box.style.display = 'block';
+    box.style.left = (cx - Math.max(11, 75 * k)) + 'px';
+    box.style.top = bookTop + 'px';
+    box.style.width = Math.max(22, 150 * k) + 'px';
+    box.style.height = bandH + 'px';
+    ar.style.display = 'block';
+    ar.style.left = cx + 'px';
+    ar.style.top = (bookTop - 56) + 'px';
+    hideDetail();
+    showLensFallback(b.x * k, g.h * FALLBACK_LABEL_MID, g);
+  }
+}
+
 function focus(i, scroll) {
   if (!rows.length) return;
   cur = Math.max(0, Math.min(rows.length - 1, i));
-  const b = rows[cur];
-
-  const g = imgRect();
-  // 图还没加载出来 / 原图丢了（410）：不画标记。否则框和透镜会挤在左上角，
-  // 看上去像"这一本在最左边"，比不画更误导。表格照常渲染。
-  if (!g.w || !g.h) {
-    $('box').style.display = 'none';
-    $('arrow').style.display = 'none';
-    $('lens').style.display = 'none';
-    renderList();
-    loadCands();
-    return;
-  }
-  const k = g.w / IMG_W;
-  const cx = g.left + b.x * k;
-  const bookTop = g.top + g.h * 0.74;      // 书标带顶部
-  const bandH = Math.max(20, 300 * k);
-
-  const box = $('box');
-  box.style.display = 'block';
-  box.style.left = (cx - Math.max(11, 75 * k)) + 'px';
-  box.style.top = bookTop + 'px';
-  box.style.width = Math.max(22, 150 * k) + 'px';
-  box.style.height = bandH + 'px';
-
-  const ar = $('arrow');
-  ar.style.display = 'block';
-  ar.style.left = cx + 'px';
-  ar.style.top = (bookTop - 56) + 'px';
-
-  showLens(b.x * k, g.h * 0.855, g);
+  positionMarkers();
   renderList();
   loadCands();
   if (scroll) {
@@ -426,6 +632,9 @@ function focus(i, scroll) {
     if (el) el.scrollIntoView({ block: 'nearest' });
   }
 }
+
+// 窗口大小一变，图片的显示矩形就变了 —— 多边形和透镜必须跟着重算
+window.addEventListener('resize', () => { if (rows.length) positionMarkers(); });
 
 function draw(keepId) {
   const i = rows.findIndex(b => b.book_id === keepId);
@@ -437,13 +646,18 @@ function draw(keepId) {
 function bindLens() {
   const stage = $('stage'), img = $('img');
   stage.addEventListener('mousemove', e => {
+    // 有轮廓的书：放大面板固定在书旁边，不跟鼠标（跟鼠标就又变成"一屏三本"了）
+    const b = rows[cur];
+    if (b && hasOutline(b)) return;
     if (!img.complete || !img.naturalWidth || !lensOn) return;
     const g = imgRect(), sb = stage.getBoundingClientRect();
     const px = e.clientX - sb.left - g.left, py = e.clientY - sb.top - g.top;
     if (px < 0 || px > g.w || py < 0 || py > g.h) { $('lens').style.display = 'none'; return; }
-    showLens(px, py, g);
+    showLensFallback(px, py, g);
   });
   stage.addEventListener('mouseleave', () => {
+    const b = rows[cur];
+    if (b && hasOutline(b)) return;
     $('lens').style.display = 'none';
     if (rows.length) focus(cur, false);
   });
@@ -458,7 +672,7 @@ function updateStat() {
 
   const st = (data && data.cell && data.cell.state) || '';
   const scanning = st === 'processing';
-  // 拍完了但一本都没读到 = 空架或拍糊。**这两种都不是「看完了」**，
+  // 拍完了但一本都没读到 / 压根没拍 = 空架或拍糊。**这两种都不是「看完了」**，
   // 所以右下角那个按钮要换成「置空」，让人自己认领其中一种。
   const zeroBooks = !rows.length && !scanning;
   const done = st === 'processed';
@@ -466,10 +680,12 @@ function updateStat() {
 
   $('stat').textContent =
     `${rows.length} 本 · 待看 ${todo} · 已确认 ${seen} · 已改号 ${fixed} · 待去架子 ${shelf}` +
-    (zeroBooks && !done ? ' · 一本都没读到' : '');
+    (scanning ? ' · 识别中（自动刷新）' : '') +
+    (st === 'unshot' ? ' · 本轮没拍过' : '') +
+    (zeroBooks && !done && st !== 'unshot' ? ' · 一本都没读到' : '');
 
   if (scanning) {
-    $('btn-done').textContent = '等待识别…';
+    $('btn-done').textContent = '识别中…（自动刷新）';
   } else if (zeroBooks) {
     $('btn-done').textContent = done ? '已标为空架 ✓' : '这一格是空的';
   } else {
@@ -541,8 +757,8 @@ document.addEventListener('keydown', e => {
 
 $('lensOn').onchange = e => {
   lensOn = e.target.checked;
-  if (!lensOn) $('lens').style.display = 'none';
-  else if (rows.length) focus(cur, false);
+  if (!lensOn) { $('lens').style.display = 'none'; hideDetail(); }
+  else positionMarkers();
 };
 
 let toastTimer;

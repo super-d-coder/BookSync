@@ -54,7 +54,11 @@ window.API = (() => {
   // 页面里到处是 `if (r.error)`，抛出去就变成没人接的 unhandledrejection。
   // ══════════════════════════════════════════════════════════
   function toError(msg, code = 'HTTP_ERROR') {
-    return { error: { code, message: msg } };
+    // `httpError` 是**信封标记**，不是业务字段。
+    // 必须和 payload 里的 `error` 分开：格详情本身带 `error`（引擎报错原文），
+    // 旧代码用 `if (d.error) return d` 判断失败，结果"引擎失败的格"被当成
+    // HTTP 错误，整页只剩一个没有文字的提示（2026-10-30 实测踩到）。
+    return { error: { code, message: msg }, httpError: true };
   }
 
   function msgOf(d, status) {
@@ -116,7 +120,7 @@ window.API = (() => {
     const qs = new URLSearchParams({ side, state, q, sort });
     if (round_id) qs.set('round_id', round_id);
     const d = await req('/grid?' + qs.toString());
-    if (d.error) return d;
+    if (d.httpError) return d;
 
     return {
       round_id: String(d.round_id),
@@ -154,7 +158,7 @@ window.API = (() => {
     if (MODE === 'mock') return { sides: [], totals: {}, catalog_source: '' };
     const qs = roundId ? '?round_id=' + encodeURIComponent(roundId) : '';
     const d = await req('/sides' + qs);
-    if (d.error) return d;
+    if (d.httpError) return d;
     return {
       round_id: d.round_id,
       catalog_source: d.catalog_source,
@@ -182,7 +186,7 @@ window.API = (() => {
     if (MODE === 'mock') return { missing: [], extra: [] };
     const qs = roundId ? '?round_id=' + encodeURIComponent(roundId) : '';
     const d = await req('/sides/' + encodeURIComponent(sideCode) + qs);
-    if (d.error) return d;
+    if (d.httpError) return d;
     return d;
   }
 
@@ -194,8 +198,25 @@ window.API = (() => {
     if (MODE === 'mock') return mockCell(cellId, roundId);
     const qs = roundId ? `?round_id=${encodeURIComponent(roundId)}` : '';
     const d = await req(`/cells/${encodeURIComponent(cellId)}${qs}`);
-    if (d.error) return d;
+    if (d.httpError) return d;
     return mapCell(d);
+  }
+
+  // 单次拍摄的详情（复核页 ?scan= 用）。
+  // 和 getCell 的返回形状一样 —— 页面代码不用分叉，只是换了数据源。
+  async function getScan(scanId) {
+    if (MODE === 'mock') return toError('mock 模式不支持按 scan_id 打开', 'NOT_SUPPORTED');
+    const d = await req(`/scans/${encodeURIComponent(scanId)}`);
+    if (d.httpError) return d;
+    return mapCell(d);
+  }
+
+  // 这一格的全部处置（含"没拍就置空"的整格结论）。撤销只能靠 action_id。
+  async function getCellActions(cellId, roundId = null) {
+    if (MODE === 'mock') return [];
+    const qs = roundId ? `?round_id=${encodeURIComponent(roundId)}` : '';
+    const d = await req(`/cells/${encodeURIComponent(cellId)}/actions${qs}`);
+    return Array.isArray(d) ? d : (d.httpError ? d : []);
   }
 
   // 后端 action_type → 界面的书级三态。unreadable 不算处理完：
@@ -240,6 +261,9 @@ window.API = (() => {
         source: r.orphan ? 'orphan' : 'ocr',
         x: r.x,
         w: null,
+        // 这本书在原图上的四边形（4 点，原图像素）。spine 引擎给；
+        // real 引擎 / 老数据是 [] → 页面必须降级成旧的竖线 + 经验黄框。
+        outline: Array.isArray(r.outline) ? r.outline : [],
         actionType: r.action_type || null,        // 界面全用 camelCase，别混
         correctedCallNo: r.corrected_call_no || null,
       };
@@ -250,12 +274,21 @@ window.API = (() => {
 
     // 格状态：详情接口没有网格的 stats，就地推一遍，**口径必须与后端
     // `domain/stocktake/service/query_service.cell_state` 一致**：
-    // 绿 = 人点过整格确认 + 没有要人看的书。
+    // 绿 = 人点过整格结论（看完 / 空架）+ 没有要人看的书。
     // 曾经把「系统默认正确」的书也算成 pending，结果按钮永远变不了「已看完」。
     let state;
-    if (d.status !== 'done') {
-      state = (d.status === 'rejected' || d.status === 'failed') ? 'error'
-            : (d.status === 'superseded') ? 'pending' : 'processing';
+    // 顺序必须与后端 `query_service.cell_state` 一模一样：
+    // 识别中 → 空架结论 → 没拍过 → 异常 → 已处理 / 待处理。
+    if (d.status === 'queued' || d.status === 'running') {
+      state = 'processing';
+    } else if (d.cell_empty && nPending === 0) {
+      // 人眼确认过空架：这条结论压过"照片被拒/引擎失败"——
+      // 照片没拍成不代表架子不空，记录还在库里可审计。
+      state = 'processed';
+    } else if (d.status === 'unshot') {
+      state = 'unshot';
+    } else if (d.status !== 'done') {
+      state = (d.status === 'rejected' || d.status === 'failed') ? 'error' : 'pending';
     } else if (d.reviewed && nPending === 0) {
       state = 'processed';
     } else {
@@ -268,8 +301,8 @@ window.API = (() => {
         path: d.cell_path || '',
         state,
         note: '',
-        shot_at: d.captured_at,
-        image_url: d.image_url,
+        shot_at: d.captured_at || null,
+        image_url: d.image_url || null,
         capture_count: 1,           // 详情接口不带次数，只有网格有
         range: null,
         scan_id: d.scan_id,
@@ -314,7 +347,7 @@ window.API = (() => {
       { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type: 'correct', corrected_call_no: callNo,
                                operator: '复核' }) });
-    if (r.error) return r;
+    if (r.httpError) return r;
     return { book: { book_id: bookId, call_no: callNo, status: 'done' } };
   }
 
@@ -341,7 +374,7 @@ window.API = (() => {
 
     if (status === 'pending') {
       const revoked = await revokeObsAction(loc.scanId, loc.obsId);
-      if (revoked && revoked.error) return revoked;
+      if (revoked && revoked.httpError) return revoked;
       return { book: { book_id: bookId, status: 'pending' }, cell_state: 'pending' };
     }
 
@@ -349,7 +382,7 @@ window.API = (() => {
       `/scans/${loc.scanId}/observations/${loc.obsId}/actions`,
       { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type: 'confirm', operator: '复核', note: note || null }) });
-    if (r.error) return r;
+    if (r.httpError) return r;
     return { book: { book_id: bookId, status: 'done' }, cell_state: 'pending' };
   }
 
@@ -368,7 +401,7 @@ window.API = (() => {
       { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type: 'unreadable', operator: '复核',
                                note: note || null }) });
-    if (r.error) return r;
+    if (r.httpError) return r;
     return { book: { book_id: bookId, status: 'shelf' } };
   }
 
@@ -389,7 +422,7 @@ window.API = (() => {
       const r = await req(`/scans/${scanId}/actions/${a.action_id}/revoke`,
                           { method: 'POST', headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ operator: '复核' }) });
-      if (r && r.error) return r;
+      if (r && r.httpError) return r;
     }
     return { ok: true };
   }
@@ -403,12 +436,12 @@ window.API = (() => {
   // ══════════════════════════════════════════════════════════
   async function setCellStatus(cellId, status, roundId = null) {
     if (MODE === 'mock') return mockSetCellStatus(cellId, status, roundId);
-    const qs = roundId ? `?round_id=${encodeURIComponent(roundId)}` : '';
-    const d = await req(`/cells/${encodeURIComponent(cellId)}${qs}`);
-    if (d.error) return d;
-    if (!d.scan_id) return toError('这一格还没有识别结果，不能标记处理', 'NO_SCAN');
 
     if (status === 'processed') {
+      const qs = roundId ? `?round_id=${encodeURIComponent(roundId)}` : '';
+      const d = await req(`/cells/${encodeURIComponent(cellId)}${qs}`);
+      if (d.httpError) return d;
+      if (!d.scan_id) return toError('这一格还没有识别结果，不能标记处理', 'NO_SCAN');
       // 门槛 = 没有遗留的**疑点**。两种都算：
       //   · 读不全且没人处置的（needsReview）—— 系统不敢认，必须人看
       //   · 人标了「读不出」的 —— 还没有结论
@@ -430,41 +463,51 @@ window.API = (() => {
       const r = await req(`/scans/${d.scan_id}/review`,
                           { method: 'POST', headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ operator: '复核' }) });
-      if (r.error) return r;
+      if (r.httpError) return r;
       return { cell: { cell_id: cellId, state: 'processed' } };
     }
 
     // 退回待处理：撤销**所有**整格级结论（confirm 看完 / empty 空架）。
-    // 只撤一条不够 —— 先置空又点看完时会有两条，留一条格子在界面上还是"已处理"。
-    const acts = await req(`/scans/${d.scan_id}/actions`);
-    if (!Array.isArray(acts)) return acts;
-    const revoked = new Set(acts.filter(a => a.type === 'revoke').map(a => a.revokes));
-    const live = acts.filter(a => (a.type === 'confirm' || a.type === 'empty')
+    // 不能只撤一条 —— 先置空又点看完时会有两条，留一条格子在界面上还是"已处理"。
+    //
+    // 也不用先取 /cells（那条路在"没拍过"的格上拿不到 scan_id）：
+    // 格级处置一律走 /cells/{code}/actions，撤销走 /actions/{id}/revoke。
+    const acts = await getCellActions(cellId, roundId);
+    if (acts && acts.httpError) return acts;
+    const revoked = new Set((acts || []).filter(a => a.type === 'revoke').map(a => a.revokes));
+    const live = (acts || []).filter(a => (a.type === 'confirm' || a.type === 'empty')
                                   && a.obs_id == null && !revoked.has(a.action_id));
     for (const a of live) {
-      const r = await req(`/scans/${d.scan_id}/actions/${a.action_id}/revoke`,
+      const r = await req(`/actions/${a.action_id}/revoke`,
                           { method: 'POST', headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ operator: '复核' }) });
-      if (r && r.error) return r;
+      if (r && r.httpError) return r;
     }
     return { cell: { cell_id: cellId, state: 'pending' } };
   }
 
   // ══════════════════════════════════════════════════════════
   // 6b. 置空：这一格确实是空的
-  //     POST /scans/{id}/empty（整格级，只追加）
-  //     门槛在后端：识别完 + 一本都没读到。前端只负责把话说清楚。
+  //     有**认完的**拍摄 → POST /scans/{id}/empty（能核对"真的 0 本"）
+  //     没拍过 / 拍摄被拒或失败 → POST /cells/{code}/empty（人眼确认，不需要拍摄证据）
+  //     门槛都在后端；前端只负责走对哪条路、把话说清楚。
   // ══════════════════════════════════════════════════════════
   async function markEmpty(cellId, roundId = null) {
     if (MODE === 'mock') return mockSetCellStatus(cellId, 'processed', roundId);
     const qs = roundId ? `?round_id=${encodeURIComponent(roundId)}` : '';
     const d = await req(`/cells/${encodeURIComponent(cellId)}${qs}`);
-    if (d.error) return d;
-    if (!d.scan_id) return toError('这一格还没有识别结果，不能置空', 'NO_SCAN');
-    const r = await req(`/scans/${d.scan_id}/empty`,
-                        { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ operator: '复核' }) });
-    if (r.error) return r;
+    if (d.httpError) return d;
+    // 判断依据是**这条拍摄有没有认完**，不是"有没有 scan_id"：
+    // 被拒/失败的照片也有 scan_id，但走 scan 那条会被后端以"没识别完"拒掉 ——
+    // 而那种格子恰恰是最需要"人眼确认空架"的（拍不出码不等于架子不空）。
+    const r = (d.scan_id && d.status === 'done')
+      ? await req(`/scans/${d.scan_id}/empty`,
+                  { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ operator: '复核' }) })
+      : await req(`/cells/${encodeURIComponent(cellId)}/empty${qs}`,
+                  { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ operator: '复核' }) });
+    if (r.httpError) return r;
     return { cell: { cell_id: cellId, state: 'processed', empty: true } };
   }
 
@@ -658,7 +701,7 @@ window.API = (() => {
   }
 
   return {
-    getRounds, getGrid, getCell, getSides, getSideDetail,
+    getRounds, getGrid, getCell, getScan, getCellActions, getSides, getSideDetail,
     updateBook, setBookStatus, setCellStatus, markUnreadable, markEmpty, createCapture,
     updateCellNote, addBook, resetMock,
     currentSide, setSide,

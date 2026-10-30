@@ -91,11 +91,11 @@
 
   <div class="summary">
     <div>
-      <div class="k">拍完 / 总格</div>
+      <div class="k">已清点 / 总格</div>
       <div class="v" id="sCell">—</div>
     </div>
     <div>
-      <div class="k">已看完（整格确认）</div>
+      <div class="k">已给结论（看完 / 空架）</div>
       <div class="v" id="sRev">—</div>
     </div>
     <div>
@@ -163,6 +163,9 @@ const LABEL = { processed: '已处理', pending: '待处理', unshot: '待拍摄
 function stateLabel(c) {
   // 空格要先判：它也是 processed，但结论完全不同（一本书都没有）
   if (c.cell_empty) return '空格';
+  // 0 本又没置空：不是"点一下确认"就完事 —— 要么这架真空，要么拍糊了。
+  // 写「待确认」会让人以为是走个确认流程，点进去发现「看完了」根本按不下去。
+  if (c.state === 'pending' && !c.book_count) return '待判断';
   if (c.state === 'pending' && !c.pending_count) return '待确认';
   return LABEL[c.state] || c.state;
 }
@@ -185,11 +188,13 @@ function fmtTime(iso) {
   return m ? m[1] + ' ' + m[2] : (iso || '—');
 }
 
-let state = { filter: 'all', q: '', cells: [], stats: null };
+let state = { filter: 'all', q: '', cells: [], stats: null, sig: '' };
+let loading = false, pollTimer = null;
 
 async function boot() {
   // 没有面号就回面列表，别停在一句错误上（老链接、手敲地址都会走到这里）
   if (!sideCode) { location.replace('pc.html' + (roundId ? '?round=' + encodeURIComponent(roundId) : '')); return; }
+  clearTimeout(pollTimer);                     // 从 bfcache 回来时别叠两个轮询
   API.setSide(sideCode);                       // 让 getGrid 认这一面
   $('crumbSide').textContent = sideCode;
   $('back').href = 'pc.html' + (roundId ? '?round=' + encodeURIComponent(roundId) : '');
@@ -198,11 +203,39 @@ async function boot() {
 }
 
 async function loadGrid() {
-  const d = await API.getGrid({ round_id: roundId, state: 'all' });
-  if (d.error) { $('err').innerHTML = '<div class="errbox">' + esc(d.error.message) + '</div>'; return; }
-  state.cells = d.cells;
-  state.stats = d.stats;
-  render();
+  loading = true;
+  try {
+    const d = await API.getGrid({ round_id: roundId, state: 'all' });
+    if (d.httpError) { $('err').innerHTML = '<div class="errbox">' + esc(d.error.message) + '</div>'; return; }
+    // 识别只要 6~17 秒。没有轮询的话，人打开列表时它早读完了，
+    // "待识别"永远是 0 —— 看起来就像"这张照片根本没进来"。
+    // 空闲时慢轮（8 秒），有识别中时快轮（3 秒），见 schedulePoll。
+    const sig = JSON.stringify([d.stats,
+      d.cells.map(c => [c.cell_id, c.state, c.book_count, c.pending_count,
+                        c.unreadable_count, c.cell_empty, c.shot_at])]);
+    if (sig !== state.sig) {
+      state.sig = sig;
+      state.cells = d.cells;
+      state.stats = d.stats;
+      render();
+    }
+  } finally {
+    loading = false;
+    schedulePoll();
+  }
+}
+
+function schedulePoll() {
+  clearTimeout(pollTimer);
+  if (loading) return;
+  // 不能"只在已经有一格识别中时才轮询"：人往往是先打开面页、再去手机上拍，
+  // 那一刻列表里一格 processing 都没有，轮询就永远不启动 —— 表现就是
+  // "我明明拍了，这个列表里什么都没有"。空闲时也要慢速轮询（8 秒）。
+  const busy = state.cells.some(c => c.state === 'processing');
+  pollTimer = setTimeout(async () => {
+    if (document.hidden) { schedulePoll(); return; }   // 切到后台就不打请求
+    await loadGrid();
+  }, busy ? 3000 : 8000);
 }
 
 function filtered() {
@@ -215,10 +248,11 @@ function filtered() {
 
 function render() {
   const s = state.stats || {};
-  // 「拍完」= 有 done 的拍摄 = 已处理 + 待处理。
-  // 不能写成 总数 - 待拍摄：那样会把「待识别」「异常」也算成拍完。
+  // 「已清点」= 有 done 的拍摄（processed + pending）**或人眼确认为空架**（落在 processed 里）。
+  // 不能写成 总数 - 待拍摄：那样会把「待识别」「异常」也算进去。
   const shot = (s.cells_processed || 0) + (s.cells_pending || 0);
   $('sCell').innerHTML = shot + '<small> / ' + s.cells_total + '</small>';
+  $('sCell').title = '含拍完待复核的格，也含人眼确认为空架的格';
   $('sRev').innerHTML = (s.cells_processed || 0) + '<small> / ' + s.cells_total + '</small>';
   // 空格是 processed 的子集，单独用 tooltip 说明 —— 不加第 5 个统计块，
   // 这一排已经 4 块了，再加会挤成两行。
@@ -242,13 +276,16 @@ function render() {
   $('rows').innerHTML = rows.map(c =>
     '<tr data-cell="' + esc(c.cell_id) + '">' +
       '<td class="mono"><b>' + esc(c.cell_id) + '</b></td>' +
-      '<td><span class="status ' + c.state + '"><i class="dot"></i>' + stateLabel(c) + '</span></td>' +
+      '<td><span class="status ' + c.state + '"' +
+        (c.state === 'pending' && !c.book_count && !c.cell_empty
+          ? ' title="这一格一本都没读到：要么是空架（点进去置空），要么拍糊了（重拍）"' : '') +
+        '><i class="dot"></i>' + stateLabel(c) + '</span></td>' +
       '<td>' + bookCell(c) + '</td>' +
       '<td><span class="num ' + (c.pending_count ? 'warn' : 'zero') + '">' + (c.pending_count || '—') + '</span></td>' +
       '<td><span class="num ' + (c.unreadable_count ? 'warn' : 'zero') + '">' + (c.unreadable_count || '—') + '</span></td>' +
       '<td style="color:var(--ink-3);font-size:12.5px">' + fmtTime(c.shot_at) + '</td>' +
       '<td><button class="link" data-go="' + esc(c.cell_id) + '">'
-        + (c.state === 'unshot' ? '去拍' : c.state === 'processing' ? '等识别' : '复核') + '</button></td>' +
+        + (c.state === 'unshot' ? '打开' : c.state === 'processing' ? '查看' : '复核') + '</button></td>' +
     '</tr>').join('');
 
   $('rows').querySelectorAll('tr[data-cell]').forEach(tr => {
@@ -258,13 +295,10 @@ function render() {
 
 function openCell(code) {
   const c = state.cells.find(x => x.cell_id === code);
-  // 没拍 / 还在识别的格子没有可复核的内容，点进去只会看到一句"没有识别结果"。
-  // 在列表上直接说清楚，别让人白点一次。
-  if (!c || !c.scan_id) {
-    toast(c && c.state === 'processing' ? '这一格还在后台识别，等一会儿再复核'
-                                       : '这一格还没拍，去拍摄端拍一张');
-    return;
-  }
+  if (!c) { toast('这一格不在本面的格列表里'); return; }
+  // **没拍过的格也必须能点进去** —— 人要看一眼才知道这一架是不是空的。
+  // 以前的实现是 toast「这一格还没拍，去拍摄端拍一张」，等于逼人给空架子拍照。
+  // 复核页对 unshot 有专门的形态：说明 + 「这一格是空的」+ 撤销。
   location.href = 'review.html?cell=' + encodeURIComponent(code) +
                   '&round=' + encodeURIComponent(roundId || '');
 }
@@ -274,18 +308,18 @@ async function loadLedger() {
   const d = await API.getSideDetail(sideCode, roundId);
   const box = $('ledger');
 
-  if (d.error) {
+  if (d.httpError) {
     box.innerHTML = '<h2>这一面的账</h2><div class="note gray">' + esc(d.error.message) + '</div>';
     return;
   }
   $('ledgerSrc').textContent = '馆方数据：' + (d.has_catalog ? '有' : '无');
 
-  // 没拍完就没有账 —— 这时候报"缺 N 种"是把没拍的部分全算成丢失，纯误报
+  // 没清点完就没有账 —— 这时候报"缺 N 种"是把没拍的、没确认的部分全算成丢失，纯误报
   if (!d.cells_total || d.cells_done < d.cells_total) {
     box.innerHTML =
-      '<h2>这一面的账 <span class="src">拍完才能对账</span></h2>' +
-      '<div class="note warn">' + d.cells_done + ' / ' + d.cells_total + ' 格拍完。' +
-      '没拍完就报"缺多少种"等于把没拍的全算成丢书，那一律是假的 —— 所以这里先不给数。</div>';
+      '<h2>这一面的账 <span class="src">清点完才能对账</span></h2>' +
+      '<div class="note warn">' + d.cells_done + ' / ' + d.cells_total + ' 格已清点（拍完或确认为空架）。' +
+      '没清点完就报"缺多少种"等于把没看的全算成丢书，那一律是假的 —— 所以这里先不给数。</div>';
     return;
   }
 

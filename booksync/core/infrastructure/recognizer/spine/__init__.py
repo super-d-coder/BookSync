@@ -223,9 +223,9 @@ class SpineRecognizer:
             title=self._pick_title(title_toks) or p.title,
             fragments=frags,
             alternatives=(),
-            # 整本书的四边形（分割出来的，已含纵向扩展）——复核页拿它画框，
-            # 比"一根竖线 + 硬编码黄框"精确，斜放的书也贴合。
-            outline=tuple((float(px), float(py)) for px, py in sp.quad),
+            # 这本书的 **mask 轮廓**（原图像素，沿书脊真实边缘的多边形）——
+            # 复核页拿它画"就是这一本"，比外接矩形贴合，斜放的书也对。
+            outline=tuple((float(px), float(py)) for px, py in sp.outline),
         )
 
     @staticmethod

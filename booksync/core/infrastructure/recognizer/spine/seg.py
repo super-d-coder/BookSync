@@ -32,7 +32,17 @@ class Spine:
 
     conf: float
     quad: np.ndarray
-    """4x2，按「左上/右上/右下/左下」排好序的四边形（minAreaRect 的四个角）。"""
+    """4x2，按「左上/右上/右下/左下」排好序的四边形（minAreaRect 的四个角）。
+
+    **只给立正（rectify）用** —— 透视变换需要严格的 4 个角。"""
+
+    outline: np.ndarray
+    """Nx2，这本书的 **mask 轮廓**（原图像素，简化后的多边形，通常 4~20 个点）。
+
+    给界面画"就是这一本"用的。和 `quad` 的区别：quad 是外接旋转矩形，
+    遇到书脊有弧度/被挡会多包一点；outline 沿着 mask 的真实边。
+    界面拿它画多边形，不是画矩形。
+    """
 
     x: float
     """质心 x。业务的唯一锚点（排序、定位都靠它）。"""
@@ -188,10 +198,19 @@ class SpineSegmenter:
             (cx, cy), (rw, rh), ang = rect
             quad = cv2.boxPoints(((cx, cy), (rw, rh), ang)).astype(np.float32)
 
+            # 轮廓（给界面画"这一本"）：沿 mask 的真实边，不是外接矩形。
+            # 简化到 4~20 个点就够 —— 书脊本来就是竖条，点太多只是噪声。
+            peri = cv2.arcLength(cnt, True)
+            ap = cv2.approxPolyDP(cnt, max(1.5, 0.004 * peri), True)
+            if len(ap) > 24:
+                ap = cv2.approxPolyDP(cnt, max(3.0, 0.012 * peri), True)
+            outline = ap.reshape(-1, 2).astype(np.float32)
+
             ys, xs = np.where(comp > 0)
             spines.append(Spine(
                 conf=float(scores[keep[i]]),
                 quad=quad,
+                outline=outline,
                 x=float(xs.mean()),
                 bbox=(float(xs.min()), float(ys.min()), float(xs.max()), float(ys.max())),
                 long_px=float(max(rw, rh)),
