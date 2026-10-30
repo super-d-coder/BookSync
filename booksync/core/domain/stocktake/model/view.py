@@ -66,6 +66,13 @@ class ScanDetailView:
     否则复核白做，还会多报一条"多出 + 一条"缺失。
     """
 
+    cell_empty: bool = False
+    """人确认过"这一格确实是空的"（`actions.type='empty'`，整格级）。
+
+    与 `reviewed` 分开：`reviewed` 只说明"有格级结论"，
+    空架和"有书且看完了"是两种结论，界面要分开显示。
+    """
+
 
 @dataclass(frozen=True)
 class CellRowView:
@@ -86,6 +93,9 @@ class CellRowView:
     done_count: int = 0
     pending_count: int = 0
     unreadable_count: int = 0
+    cell_empty: bool = False
+    """人确认过"这格确实是空的"。`state` 仍是 processed（有结论），
+    这一位只是让界面把"空格"和"看完"分开写。"""
 
 
 @dataclass(frozen=True)

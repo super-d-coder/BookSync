@@ -160,6 +160,22 @@ class ReconcileService:
 
     # ── 形近候选：改号时给用户点，不用打字 ──
 
+    def has_catalog(self, side_code: Optional[str]) -> bool:
+        """这一面有没有馆方清单。
+
+        界面必须能分开这两件事，否则会当着人的面撒谎：**没清单**和
+        **清单里没有相差一个字符的号**都返回空候选，但一句是事实，一句是错的
+        （实测 25A 有 499 种清单，改号时对 `K825.6` 返回空，旧界面写的是
+        "这一面还没有馆方清单"）。
+        """
+        if not side_code:
+            return False
+        try:
+            info = self._find(side_code)
+        except NotFoundError:
+            return False
+        return self.catalog.side(info.side_code) is not None
+
     def suggest(self, call_no: str, side_code: Optional[str] = None,
                 limit: int = 12) -> Tuple[Dict[str, Optional[str]], ...]:
         """给出「库里真实存在」的形近索书号，带书名（人靠书名挑，不只靠号）。

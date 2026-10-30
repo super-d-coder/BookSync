@@ -107,6 +107,19 @@ def as_cutter(tok: str, main_class: str) -> str | None:
         return None
     if CUTTER_RE.match(tok):
         return tok
+    # 种次号首字母被读成数字：Z479 -> 2479、Z726 -> 2726（实测 25A-1-3 三本全中）。
+    # 中图法种次号首字符**必定是字母**，所以这里可以修；但只在候选唯一时才修
+    # （1 可能是 I 也可能是 L、0 可能是 O 也可能是 D → 那是猜，不修）。
+    first = tok[0]
+    if first.isdigit():
+        letters = DIGIT_AS_LETTER.get(first, "")
+        # 至少 3 个字符才修：`27` 这种多半是卷次 `(27)` 掉了括号，不是种次号。
+        # （这条是补出来的：不加长度限制，卷次 `(27)` 会被修成 `Z7` 当成种次号，
+        #   25A-3-2 上 15 卷书全部变成 I247.58/Z7、Z9 这种假号。）
+        if len(letters) == 1 and len(tok) >= 3:
+            patched = letters + tok[1:]
+            if CUTTER_RE.match(patched):
+                return patched
     patched = tok.replace(",", "")
     if CUTTER_RE.match(patched):
         return patched
@@ -153,6 +166,7 @@ def parse(tokens: list[Tok], main_class: str) -> Parsed:
         raw = normalize(t.text)
         if VOLUME_RE.match(raw) and t.score >= volume_score:
             volume, volume_score = raw, t.score
+            continue          # ★ 卷次这一行不许再往下当分类号/种次号解析
         for part in split_tokens([t.text]):
             c = as_class(part, main_class)
             if c is not None:

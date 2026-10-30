@@ -61,6 +61,7 @@ def detail_out(v: ScanDetailView) -> ScanDetailOut:
         reject_reasons=[RejectReasonOut(code=r.code.value, message=r.message)
                         for r in v.scan.reject_reasons],
         error=v.scan.error,
+        cell_empty=v.cell_empty,
         readings=readings,
     )
 

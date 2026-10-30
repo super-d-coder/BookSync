@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
-"""人工处置：确认、改号、判错架、读不出、撤销。
+"""人工处置：确认、改号、判错架、读不出、置空、撤销。
 
-三条规则：
+五条规则：
   1. **只追加**。撤销不是删记录，是再追加一条 REVOKE 指向它。
-  2. 整格级动作（`obs_id` 为空）才是"这一格看完了"的凭据，列表页靠它分已处理/未处理。
+  2. 整格级动作（`obs_id` 为空）是"这一格有结论了"的凭据，列表页靠它分已处理/未处理。
+     整格级有两种结论：`confirm`（看完了，本格有书）和 `empty`（确实是空架）。
   3. 改号必须给新号，否则这条处置没有信息量。
-  4. **整格确认有门槛**：必须已识别完，且没有"读不全又没人给结论"的书。
+  4. **整格确认有门槛**：必须已识别完，有书，且没有"读不全又没人给结论"的书。
      这条住在 domain，不靠界面拦（见 `confirm_cell`）。
+  5. **置空也有门槛**：必须已识别完，且一本都没读到（见 `mark_empty`）。
 """
 from dataclasses import replace
 import re
@@ -56,6 +58,12 @@ class ActionService:
         if scan.status is not ScanStatus.DONE:
             raise InvalidInputError(
                 f"这一格还没识别完（当前状态 {scan.status.value}），不能整格确认")
+        if self.book_count(scan_id) == 0:
+            # 空架和拍糊都长成"0 本"，靠"看完了"含混过去就分不出来了。
+            # 2026-10-30 起：空架走 mark_empty（一条明确的事实），拍糊只能重拍。
+            raise InvalidInputError(
+                "这一格一本都没读到。「这一格是空的」请用置空（记下'确实是空架'）；"
+                "如果是拍糊了或拍斜了，请重拍这一格。")
         pending = self.pending_books(scan_id)
         if pending:
             raise InvalidInputError(
@@ -64,6 +72,40 @@ class ActionService:
         return self._add(Action(action_id=None, scan_id=scan_id, obs_id=None,
                                 type=ActionType.CONFIRM, at=now_iso(),
                                 operator=operator, note=note))
+
+    def mark_empty(self, scan_id: int, operator: Optional[str] = None,
+                   note: Optional[str] = None) -> Action:
+        """'这一格确实是空的' —— 架子上一本书都没有。
+
+        为什么单列一种处置、而不是拿「看完了」代替：
+          · 空架是**关于这一格的事实**（可以拿去跟馆方登记对），不是"我没发现问题"；
+          · 6417 格里 793 格登记为 `------`（当前没书），扫到这些格只能靠这条收尾；
+          · 反过来，拍糊的格子也读成 0 本 —— 混进「看完了」以后，
+            "确实是空" 和 "我什么都没读到" 就再也分不开了。
+
+        门槛：识别完，且**一本都没读到**。读到了书还说空 = 把书藏起来，
+        那种情况只有两条路 —— 重拍，或者逐本处置（改号 / 待去架子）。
+        """
+        scan = self._require_scan(scan_id)
+        if scan.status is not ScanStatus.DONE:
+            raise InvalidInputError(
+                f"这一格还没识别完（当前状态 {scan.status.value}），不能标成空的")
+        n = self.book_count(scan_id)
+        if n:
+            raise InvalidInputError(
+                f"这一格读到了 {n} 本书，不能标成空的。"
+                "如果这些书不该在这一格，请重拍；如果是读错的，请逐本改号或标「待去架子」。")
+        return self._add(Action(action_id=None, scan_id=scan_id, obs_id=None,
+                                type=ActionType.EMPTY, at=now_iso(),
+                                operator=operator, note=note))
+
+    def book_count(self, scan_id: int) -> int:
+        """这一格读到几本书 —— 有分类号的条数。碎片不算（碎片不是书）。
+
+        口径与 `repo.cells_of_side` 的 `n_books` 一致，两边别各写一套：
+        界面显示"书 0"和"能不能置空"必须是同一个数。
+        """
+        return sum(1 for o in self.scans.observations_of(scan_id) if o.cls_raw)
 
     def pending_books(self, scan_id: int) -> int:
         """还有几本「读不全、且没人给过结论」的书。
@@ -91,6 +133,8 @@ class ActionService:
         self._require_scan(scan_id)
         if type is ActionType.REVOKE:
             raise InvalidInputError("撤销请用 revoke()，不要走 record()")
+        if type is ActionType.EMPTY:
+            raise InvalidInputError("置空是整格动作，请用 mark_empty()")
         val = (corrected_call_no or "").strip().upper()
         if type in CALL_NO_TYPES:
             if not val:

@@ -112,6 +112,7 @@
   <span class="kbd">↑↓</span> 翻行
   <span class="kbd">空格</span> 对
   <span class="kbd">R</span> 待去架子
+  <span class="kbd">U</span> 撤销
   <span class="kbd">n</span> 下一本要看的
   <label style="margin-left:8px;color:var(--hint);font-size:12px">
     <input type="checkbox" id="lensOn" checked> 放大镜
@@ -138,6 +139,7 @@
   <span class="grow"></span>
   <button id="btn-next">下一个要看的</button>
   <button id="btn-shelf">导出去架子清单</button>
+  <button id="btn-undo-cell" hidden>撤销「看完」</button>
   <button class="primary" id="btn-done">这一格看完了</button>
 </footer>
 
@@ -199,6 +201,9 @@ async function load(keepId) {
   const img = $('img');
   url = data.cell.image_url;
   img.onload = () => { IMG_W = img.naturalWidth; IMG_H = img.naturalHeight; draw(keepId); };
+  // 原图丢了（410）也要把表画出来：以前只挂 onload，图打不开就整页空白，
+  // 人以为系统没干活，其实读数好好地躺在库里，照样能复核和改号。
+  img.onerror = () => { draw(keepId); toast('原图打不开（可能已丢失），表格照常可用'); };
   if (img.dataset.src !== url) { img.dataset.src = url; img.src = url; }
   else { draw(keepId); }
 }
@@ -210,10 +215,25 @@ function renderList() {
     // 后者是"拍糊了"的典型样子，必须说清楚，否则人以为系统没干活。
     const frag = (data && data.stats && data.stats.books_orphan) || 0;
     let msg = '这一格还没有识别结果';
-    if (data && data.cell.state !== 'processing') {
-      msg = frag
-        ? `这一格读到 ${frag} 段文字，但没有一段能拼出索书号 —— 多半是拍糊了，建议重拍`
-        : '这一格没读到任何文字 —— 图可能是空的，建议重拍';
+    if (data && data.cell.state === 'error' && data.cell.error) {
+      // 引擎报错 ≠ 拍糊了：一个要重启/重试，一个要重拍。
+      // 后端把原因放在 error 里一起返回了，别让人对着一句"图可能是空的"瞎猜。
+      msg = '这一格识别失败了（引擎报错）：' + data.cell.error +
+            ' —— 先看服务端日志，再决定重试还是重拍。';
+    } else if (data && data.cell.state === 'processed') {
+      // 已给结论的 0 本格：只可能是空架（新流程下 0 本不能点「看完」）。
+      // 老库里若有过"0 本看完"的历史记录，也不能在这里报"还没识别结果"。
+      msg = data.cell.empty
+        ? '这一格已确认为空架（一本书都没有）。要改回来就点右下「撤销『空架』」。'
+        : '这一格已标记看完，但没有可显示的索书号（历史记录）。要改回来点右下「撤销『看完』」。';
+    } else if (data && data.cell.state !== 'processing') {
+      // 0 本有且只有两种可能，必须让人自己分清 —— 混成一个"看完了"以后，
+      // "确实是空架"和"我什么都没读到"就再也分不开了（2026-10-30 主人拍板加置空）。
+      msg = (frag
+        ? `这一格读到 ${frag} 段文字，但没有一段能拼出索书号。`
+        : '这一格没读到任何文字。')
+        + '两种可能，别选错：① 拍糊了 / 拍斜了 → 回去重拍这一格；'
+        + '② 架子确实是空的 → 点右下「这一格是空的」。';
     }
     $('rows').innerHTML = '<div style="padding:30px;color:#8b909c;line-height:1.7">' +
                           esc(msg) + '</div>';
@@ -232,12 +252,16 @@ function renderList() {
       <span><span class="tag ${st.c}">${st.t}</span></span>
     </div>`;
     if (i === cur) {
+      // 有处置才给「撤销」：没处置时按了也没事发生，摆在那儿只会分散注意。
+      // 撤销=追加一条 revoke（只追加，不删历史），走 setBookStatus(...,'pending')
+      const hasAct = !!(b.actionType || b.correctedCallNo);
       html += `<div class="ops">
         <input id="editbox" value="${esc(cn || '')}" placeholder="正确索书号，如 I247.57/Z318">
         <button class="pri" data-a="save">保存改号</button>
         <button data-a="ok">确认这本没问题</button>
         <button data-a="shelf">待去架子</button>
-        <span class="hint">空格=对 · R=待去架子</span>
+        <button data-a="undo"${hasAct ? '' : ' hidden'}>撤销这本的处置</button>
+        <span class="hint">空格=对 · R=待去架子${hasAct ? ' · U=撤销' : ''}</span>
         <div class="cands" id="cands"></div>
       </div>`;
     }
@@ -257,6 +281,7 @@ async function act(a) {
   const b = rows[cur];
   if (!b) return;
   const keep = b.book_id;
+  const from = cur;
 
   if (a === 'save') {
     const v = ($('editbox').value || '').trim().toUpperCase();
@@ -270,9 +295,28 @@ async function act(a) {
     // 不需要先撤销旧处置：unreadable 追加在最后，action_type 自然以它为准
     const r = await APIV.markUnreadable(keep);
     if (r.error) return toast(r.error.message);
+  } else if (a === 'undo') {
+    // 只撤这一本的全部有效处置，不动别的书、不动整格确认
+    if (!(b.actionType || b.correctedCallNo)) {
+      // 处理完会自动跳到下一行，这时候最容易出现"刚确认完就想撤回"：
+      // 光标已经在下一本身上了，直接说"没有任何处置"会让人以为功能坏了。
+      return toast('这一行还没有处置 —— 要撤上一本，先按 ↑ 回到那一行再按 U');
+    }
+    const r = await APIV.setBookStatus(keep, 'pending');
+    if (r.error) return toast(r.error.message);
+    toast('已撤销这一本的处置');
   }
 
-  await load(keep);          // 光标回到刚处理的这本，继续下一本
+  await load(keep);          // 以库为准重拉（号、状态、统计都跟库走）
+  step(from);                // 再自动落到下一行
+}
+
+/* 处理完自动到下一行 —— 和 compare.html（钦定基准）一致。
+   一格 32 本，光标停在原地就要多按 32 次 ↓；处理完这本还盯着它也没意义。
+   最后一行就停住，不绕回开头（绕回会让人以为还有活）。 */
+function step(from) {
+  if (!rows.length) return;
+  focus(Math.min(rows.length - 1, from + 1), true);
 }
 
 /* ── 改号候选：残号按分类号比，带书名 ── */
@@ -291,13 +335,18 @@ async function loadCands() {
     const d = await (await fetch(`/api/v1/catalog/suggest?` + q)).json();
     // 按 j/k 连按时请求会并发返回，晚到的旧结果不能盖掉新行的候选
     if (!rows[cur] || rows[cur].book_id !== token) return;
+    if (!d || d.detail) { box.innerHTML = '<span class="none">候选查询失败</span>'; return; }
     const list = d.items || [];
     box.innerHTML = list.length
       ? '<span class="none">库里相近的（靠书名认）：</span>' +
         list.map(c =>
           `<button data-c="${esc(c.call_no)}" title="${esc(c.title || '')}">${esc(c.call_no)}` +
           (c.title ? `<small>${esc(c.title.slice(0, 12))}</small>` : '') + '</button>').join('')
-      : '<span class="none">这一面还没有馆方清单，只能手输</span>';
+      // 空候选有两种原因，别混成一句话：没清单 = 没得比；有清单 = 比过了真没有。
+      // 旧文案一律写"还没有馆方清单"，在 25A（499 种清单）上就是当着人的面撒谎。
+      : (d.has_catalog
+          ? '<span class="none">馆方清单里没有只差一个字符的号 —— 按书标手输</span>'
+          : '<span class="none">这一面没有馆方清单，只能手输</span>');
     box.querySelectorAll('button[data-c]').forEach(n => n.onclick = () => {
       $('editbox').value = n.dataset.c;
       $('editbox').focus();
@@ -342,6 +391,16 @@ function focus(i, scroll) {
   const b = rows[cur];
 
   const g = imgRect();
+  // 图还没加载出来 / 原图丢了（410）：不画标记。否则框和透镜会挤在左上角，
+  // 看上去像"这一本在最左边"，比不画更误导。表格照常渲染。
+  if (!g.w || !g.h) {
+    $('box').style.display = 'none';
+    $('arrow').style.display = 'none';
+    $('lens').style.display = 'none';
+    renderList();
+    loadCands();
+    return;
+  }
   const k = g.w / IMG_W;
   const cx = g.left + b.x * k;
   const bookTop = g.top + g.h * 0.74;      // 书标带顶部
@@ -396,12 +455,31 @@ function updateStat() {
   const seen = rows.filter(b => b.actionType === 'confirm' && !b.correctedCallNo).length;
   const fixed = rows.filter(b => !!b.correctedCallNo).length;
   const shelf = rows.filter(b => b.actionType === 'unreadable').length;
+
+  const st = (data && data.cell && data.cell.state) || '';
+  const scanning = st === 'processing';
+  // 拍完了但一本都没读到 = 空架或拍糊。**这两种都不是「看完了」**，
+  // 所以右下角那个按钮要换成「置空」，让人自己认领其中一种。
+  const zeroBooks = !rows.length && !scanning;
+  const done = st === 'processed';
+  const isEmpty = !!(data && data.cell && data.cell.empty);
+
   $('stat').textContent =
-    `${rows.length} 本 · 待看 ${todo} · 已确认 ${seen} · 已改号 ${fixed} · 待去架子 ${shelf}`;
-  // data.cell.state 与后端 cell_state 同口径（见 api.js mapCell）
-  const done = data && data.cell.state === 'processed';
-  $('btn-done').textContent = done ? '这一格已看完 ✓' : '这一格看完了';
-  $('btn-done').disabled = !!done;
+    `${rows.length} 本 · 待看 ${todo} · 已确认 ${seen} · 已改号 ${fixed} · 待去架子 ${shelf}` +
+    (zeroBooks && !done ? ' · 一本都没读到' : '');
+
+  if (scanning) {
+    $('btn-done').textContent = '等待识别…';
+  } else if (zeroBooks) {
+    $('btn-done').textContent = done ? '已标为空架 ✓' : '这一格是空的';
+  } else {
+    $('btn-done').textContent = done ? '这一格已看完 ✓' : '这一格看完了';
+  }
+  $('btn-done').disabled = done || scanning;
+  // 「看完 / 置空」是单向门：点完按钮就禁用，没有退路的话打错一次就再也改不了。
+  // 撤销走 setCellStatus(...,'pending') = 给那条整格结论追加一条 revoke。
+  $('btn-undo-cell').hidden = !done;
+  $('btn-undo-cell').textContent = isEmpty ? '撤销「空架」' : '撤销「看完」';
 }
 
 /* 下一个要看的：从当前行向后找第一本「有问题或待去架子」的，绕一圈 */
@@ -431,9 +509,22 @@ $('btn-shelf').onclick = () => {
 };
 
 $('btn-done').onclick = async () => {
-  const r = await APIV.setCellStatus(cellId, 'processed', roundId);
+  if (data && data.cell.state === 'processing') return toast('还在后台识别，等一会儿');
+  // 有书 → 「看完了」；一本书都没有 → 「置空」。
+  // 置空是一条**关于这一格的事实**（确实是空架），后端还会校验"真的 0 本"；
+  // 拿「看完了」含混过去，就分不出空架和拍糊了。
+  const r = rows.length
+    ? await APIV.setCellStatus(cellId, 'processed', roundId)
+    : await APIV.markEmpty(cellId, roundId);
   if (r.error) return toast(r.error.message);
-  toast('这一格已标记为看完');
+  toast(rows.length ? '这一格已标记为看完' : '已标记为空架');
+  await load();
+};
+
+$('btn-undo-cell').onclick = async () => {
+  const r = await APIV.setCellStatus(cellId, 'pending', roundId);
+  if (r.error) return toast(r.error.message);
+  toast('已撤销「看完」，这一格回到待处理');
   await load();
 };
 
@@ -444,6 +535,7 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); focus(cur - 1, true); }
   else if (e.key === ' ') { e.preventDefault(); act('ok'); }
   else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); act('shelf'); }
+  else if (e.key === 'u' || e.key === 'U') { e.preventDefault(); act('undo'); }
   else if (e.key === 'n') { e.preventDefault(); $('btn-next').click(); }
 });
 

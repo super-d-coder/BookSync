@@ -29,15 +29,17 @@ CATALOG_XLSX = Path(os.environ.get(
 
 没有这份文件时系统照样跑，只是所有面显示"无馆方数据" —— 只能记录，不能判对错。"""
 
-ENGINE = os.environ.get("BOOKSYNC_ENGINE", "real")
+ENGINE = os.environ.get("BOOKSYNC_ENGINE", "spine")
 """识别引擎。两个实现都实现了同一个 `IRecognizerPort`，业务层不需要知道换过：
 
-    real  = `recognizer/engine/`（原 reader2）：整带直读，不切书。
-            现役默认，J 基线 31 条 / 28 正确。
     spine = `recognizer/spine/`：YOLO 分割每一本 -> 按 mask 立正 -> 逐本 OCR。
+            **2026-10-30 起是默认**（主人拍板："以后所有都基于新引擎"）。
             基础依赖 onnxruntime + paddleocr + opencv（不含 torch）。
+            额外好处：每本书有 `outline`，复核页能把那一本框出来。
+    real  = `recognizer/engine/`（原 reader2）：整带直读，不切书。
+            成熟度高（2 路投票 + 第三路裁窗仲裁 + 三处纠错），保留用于对比和回退。
 
-切回来只要改这个环境变量，不用动任何业务代码。
+回退只要 `BOOKSYNC_ENGINE=real`，不用动任何业务代码。
 """
 
 SPINE_MODEL = Path(os.environ.get(

@@ -16,14 +16,15 @@ from ....types.exception import NotFoundError
 def cell_state(s) -> str:
     """一格的状态。只有三段判据：拍没拍、拍得行不行、书处理完没。
 
-    「已处理」必须是**人点过整格确认**，而且**没有读不全还没人管的**（n_pending）。
+    「已处理」必须是**人有格级结论**（`confirm` 看完 / `empty` 空架），
+    而且**没有读不全还没人管的**（n_pending）。
 
     ⚠ 标了「读不出」**不算遗留疑点** —— 人已经给出结论（攒到去架子清单，
     第 3 趟去架子前一次看完）。第 2 趟的"看完"不能被它挡住，否则一格永远绿不了。
 
     ⚠ 注意 `n_done` 里包含"默认就对"的书（读全了、没人动过）——
     这是整套系统的前提：馆员不是逐本核对，只看疑点。
-    但格子的绿**不由书的进度推导**，必须人点一次"这一格看完了"。
+    但格子的绿**不由书的进度推导**，必须人给一次格级结论。
 
     反过来必须强制回退：确认过之后又冒出疑点（改回/补录），立刻退回「待处理」。
     这条是单向的：疑点清空了**也不会自动变绿**，仍然要人再点一次。
@@ -34,7 +35,7 @@ def cell_state(s) -> str:
         return "processing"
     if s.scan_status in ("rejected", "failed"):
         return "error"
-    if s.cell_confirmed and s.n_pending == 0:
+    if (s.cell_confirmed or s.cell_empty) and s.n_pending == 0:
         return "processed"
     return "pending"
 
@@ -89,10 +90,13 @@ class QueryService:
                        and a.type in (ActionType.CORRECT, ActionType.WRONG_SHELF)
                        and a.corrected_call_no}
         reviewed = any(a.obs_id is None for a in valid)
+        # 「置空」要在详情里说清楚，不能让人靠"0 本 + 已处理"去猜：
+        # 0 本也可能是拍糊了还没人管（那时是 pending，不是 processed）。
+        emptied = any(a.obs_id is None and a.type is ActionType.EMPTY for a in valid)
 
         return ScanDetailView(scan=scan, stats=stats, cell=cell, readings=readings,
                               reviewed=reviewed, action_types=by_obs,
-                              corrections=corrections)
+                              corrections=corrections, cell_empty=emptied)
 
     # ── 轮次 ────────────────────────────────────────────────
 
@@ -146,7 +150,7 @@ class QueryService:
             scan_id=s.scan_id, captured_at=s.captured_at,
             capture_count=s.capture_count, book_count=s.n_books,
             done_count=s.n_done, pending_count=s.n_pending,
-            unreadable_count=s.n_unreadable) for s in snaps)
+            unreadable_count=s.n_unreadable, cell_empty=s.cell_empty) for s in snaps)
 
         stats = {
             "cells_total": len(rows),
@@ -155,6 +159,9 @@ class QueryService:
             "cells_pending": sum(1 for r in rows if r.state == "pending"),
             "cells_processed": sum(1 for r in rows if r.state == "processed"),
             "cells_error": sum(1 for r in rows if r.state == "error"),
+            # 空格是 processed 的子集：确认过"这格确实没书"。
+            # 单独给一个数，是为了能一眼看出"这一面有几个格子是空的"（对账时要解释得清）。
+            "cells_empty": sum(1 for r in rows if r.cell_empty),
             "books_total": sum(r.book_count for r in rows),
             "books_processed": sum(r.done_count for r in rows),
         }

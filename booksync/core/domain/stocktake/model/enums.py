@@ -35,9 +35,10 @@ class ActionType(str, Enum):
     只追加，不修改；撤销 = 再追加一条 REVOKE 指向原记录。
     """
 
-    CONFIRM = "confirm"          # 这一本对
+    CONFIRM = "confirm"          # 这一本对 / 这一格看完了（obs_id 为空时）
     CORRECT = "correct"          # 书在本格，但索书号读错了
     WRONG_SHELF = "wrong_shelf"  # 这本书不该在这一格
     UNREADABLE = "unreadable"    # 人手也读不出（书标被挡、破损）
     RESHELVED = "reshelved"      # 已归位
+    EMPTY = "empty"              # 这一格确实是空的（只能整格级，0 本书）
     REVOKE = "revoke"            # 撤销前面某一条

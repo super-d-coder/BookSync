@@ -59,6 +59,15 @@ class SpineRecognizer:
                  imgsz: int = 1024, conf: float = 0.25):
         self.data_dir = Path(data_dir)
         self.model_path = Path(model_path)
+        # 启动时就确认模型在，别等到第一张图上到后台线程才炸 ——
+        # 那时候报错藏在 worker 日志里，界面只看到"识别失败"，没人知道是没模型。
+        if not self.model_path.exists():
+            raise FileNotFoundError(
+                f"分割模型不存在：{self.model_path}\n"
+                "导出一次即可（见 spine/seg.py 文件头）：\n"
+                "  YOLO('best_senior.pt').export(format='onnx', imgsz=1024, "
+                "opset=12, simplify=False)\n"
+                "或用 BOOKSYNC_SPINE_ONNX 指向已有的 onnx。")
         self._seg: Optional[SpineSegmenter] = None
         self._imgsz = imgsz
         self._conf = conf
@@ -214,6 +223,9 @@ class SpineRecognizer:
             title=self._pick_title(title_toks) or p.title,
             fragments=frags,
             alternatives=(),
+            # 整本书的四边形（分割出来的，已含纵向扩展）——复核页拿它画框，
+            # 比"一根竖线 + 硬编码黄框"精确，斜放的书也贴合。
+            outline=tuple((float(px), float(py)) for px, py in sp.quad),
         )
 
     @staticmethod

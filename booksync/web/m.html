@@ -37,6 +37,15 @@
     <button id="btn-confirm" hidden>✓ 确认上传</button>
     <div class="teach-link"><a id="btn-teach">▸ 裁剪示范：怎么框才合规</a></div>
 
+    <!-- 将上传的预览：框一动就跟着变，所见即所传 -->
+    <div class="preview" id="preview" hidden>
+      <canvas id="pvCanvas" width="96" height="64"></canvas>
+      <div>
+        <div class="pv-title">将上传的就是这一块</div>
+        <div class="pv-size" id="pvSize"></div>
+      </div>
+    </div>
+
     <div class="coderow">
       <label>编号</label>
       <input id="code" placeholder="34B-5-2（条码没读到时手输）" autocapitalize="characters" autocomplete="off">
@@ -137,6 +146,14 @@
   #btn-confirm:not([hidden]) + .teach-link { display: none; }
   .teach-link { text-align: center; margin: 8px 0 2px; }
   .teach-link a { color: #64748b; font-size: 12.5px; text-decoration: underline; }
+
+  /* 将上传的预览：让人在点确认前就看见最终那块图，不用猜 */
+  .preview { display: flex; align-items: center; gap: 10px; padding: 2px 0 2px; }
+  .preview canvas { border: 1px solid #333a44; border-radius: 4px; background: #111;
+                    display: block; flex: none; }
+  .preview .pv-title { font-size: 12.5px; color: #c9d1de; }
+  .preview .pv-size { font-size: 11.5px; color: #7b8291; margin-top: 3px;
+                      font-family: ui-monospace, Consolas, monospace; }
   #teach {
     position: fixed; inset: 0; z-index: 90;
     background: rgba(15,23,42,.45);
@@ -210,6 +227,26 @@ function imgBox() {
   return { left: ib.left - vb.left, top: ib.top - vb.top, w: ib.width, h: ib.height };
 }
 
+/* 预览：把「框内那块」缩到 96×64 画出来 —— 就是点确认后会传上去、复核页会看到的内容。
+   为什么要它：光看框容易怀疑"传上去是不是又被裁了一刀"，这里眼见为实。 */
+function drawPreview() {
+  const pv = document.getElementById('preview');
+  const cv = document.getElementById('pvCanvas');
+  const W = photo.naturalWidth, H = photo.naturalHeight;
+  if (!W || !H) { pv.hidden = true; return; }
+  const sx = Math.round(W * rect.x), sy = Math.round(H * rect.y);
+  const sw = Math.max(1, Math.round(W * rect.w));
+  const sh = Math.max(1, Math.round(H * rect.h));
+  const ctx = cv.getContext('2d');
+  const s = Math.min(cv.width / sw, cv.height / sh);
+  ctx.fillStyle = '#111';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.drawImage(photo, sx, sy, sw, sh,
+                (cv.width - sw * s) / 2, (cv.height - sh * s) / 2, sw * s, sh * s);
+  document.getElementById('pvSize').textContent = `将上传 ${sw}×${sh}（原图 ${W}×${H}）`;
+  pv.hidden = false;
+}
+
 function layoutCrop() {
   const b = imgBox();
   if (!b.w || !b.h) return;                 // 还没选图 / 图还没加载完
@@ -217,6 +254,7 @@ function layoutCrop() {
   crop.style.top = (b.top + rect.y * b.h) + 'px';
   crop.style.width = (rect.w * b.w) + 'px';
   crop.style.height = (rect.h * b.h) + 'px';
+  drawPreview();
 }
 layoutCrop();
 
@@ -224,6 +262,9 @@ layoutCrop();
 photo.addEventListener('load', layoutCrop);
 window.addEventListener('resize', layoutCrop);
 window.addEventListener('orientationchange', layoutCrop);
+// 还有一种会飘的情况：下面记录列表变长、输入法弹出、地址栏收起 ——
+// 取景框自己变高变矮，但 window 的 resize 不一定触发。盯住取景框本身最保险。
+if (window.ResizeObserver) new ResizeObserver(() => layoutCrop()).observe(vf);
 
 let drag = null;
 crop.addEventListener('pointerdown', e => {

@@ -150,6 +150,7 @@ def build_router(*, query: QueryService, scans: IScanRepository,
                 side: Optional[str] = Query(None, description="限定在哪个面里找，如 34B")) -> SuggestOut:
         items = reconcile.suggest(call_no, side)
         return SuggestOut(call_no=call_no, side_code=side,
+                          has_catalog=reconcile.has_catalog(side),
                           candidates=[x["call_no"] for x in items],
                           items=[SuggestItemOut(call_no=x["call_no"], title=x["title"])
                                  for x in items])
@@ -175,7 +176,8 @@ def build_router(*, query: QueryService, scans: IScanRepository,
                                captured_at=c.captured_at,
                                capture_count=c.capture_count, book_count=c.book_count,
                                done_count=c.done_count, pending_count=c.pending_count,
-                               unreadable_count=c.unreadable_count)
+                               unreadable_count=c.unreadable_count,
+                               cell_empty=c.cell_empty)
                    for c in g.cells])
 
     @r.get("/sides/{code}", response_model=SideDetailOut,

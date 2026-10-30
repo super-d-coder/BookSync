@@ -16,6 +16,7 @@ FastAPI 的同步端点在线程池里跑，每个请求可能落在不同线程
 串行化 —— 单机、内网、十几个人的规模，串行完全够，而且彻底避免
 "database is locked" 和 "SQLite objects created in a thread..."。
 """
+import logging
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -96,3 +97,68 @@ def connect(db_path=None) -> sqlite3.Connection:
 def init_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
     conn.commit()
+    _migrate_actions_type_empty(conn)
+
+
+_ACTIONS_DDL = """
+CREATE TABLE actions_new (
+  action_id         INTEGER PRIMARY KEY,
+  scan_id           INTEGER NOT NULL REFERENCES scans(scan_id),
+  obs_id            INTEGER REFERENCES observations(obs_id),
+  type              TEXT NOT NULL CHECK (type IN
+                    ('confirm','correct','wrong_shelf','unreadable','reshelved',
+                     'empty','revoke')),
+  corrected_call_no TEXT,
+  operator          TEXT,
+  at                TEXT NOT NULL,
+  note              TEXT,
+  revokes           INTEGER REFERENCES actions(action_id)
+);
+"""
+
+
+def _migrate_actions_type_empty(conn: sqlite3.Connection) -> None:
+    """把老库 `actions.type` 的 CHECK 从 6 个值扩到 7 个（加 `empty`）。
+
+    为什么需要这一步：`CREATE TABLE IF NOT EXISTS` 对**已存在**的表一句话都不说，
+    老库（10-25 那份 schema 建的）会一直带着旧 CHECK。不重建的话，第一次点
+    「这一格是空的」就被数据库拒掉，报的还是英文约束错误。
+
+    SQLite 改不了 CHECK，只能按官方 12 步里最常用的一种重建：建新表 → 拷数据 →
+    删旧表 → 改名 → 补索引。全程在一个事务里，失败回滚，数据不丢（前后校验行数）。
+
+    幂等：`sqlite_master` 里已经有 `'empty'` 就直接返回，每次启动跑一遍无害。
+    """
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='actions'").fetchone()
+    if row is None:
+        return                                    # 新库：schema.sql 已经建好，不用迁
+    if "'empty'" in (row["sql"] or ""):
+        return
+
+    before = int(conn.execute("SELECT COUNT(*) FROM actions").fetchone()[0])
+    # PRAGMA 必须在事务外改，否则是空操作
+    conn.execute("PRAGMA foreign_keys=OFF")
+    try:
+        conn.executescript(
+            "BEGIN;\n"
+            + _ACTIONS_DDL
+            + "INSERT INTO actions_new(action_id, scan_id, obs_id, type,"
+              " corrected_call_no, operator, at, note, revokes)"
+              " SELECT action_id, scan_id, obs_id, type, corrected_call_no,"
+              " operator, at, note, revokes FROM actions;\n"
+            "DROP TABLE actions;\n"
+            "ALTER TABLE actions_new RENAME TO actions;\n"
+            # 索引随旧表一起没了，必须补回来（读处置的两个查询全靠它们）
+            "CREATE INDEX IF NOT EXISTS idx_actions_obs  ON actions(obs_id, action_id);\n"
+            "CREATE INDEX IF NOT EXISTS idx_actions_scan ON actions(scan_id, action_id);\n"
+            "COMMIT;\n")
+    finally:
+        conn.execute("PRAGMA foreign_keys=ON")
+
+    after = int(conn.execute("SELECT COUNT(*) FROM actions").fetchone()[0])
+    if after != before:
+        raise RuntimeError(
+            f"actions 表重建后行数对不上（{before} → {after}），请从备份恢复后再启动")
+    logging.getLogger("booksync").info(
+        "actions.type 迁移完成：CHECK 已支持 'empty'（%d 条历史处置保留）", after)

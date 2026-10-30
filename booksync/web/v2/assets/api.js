@@ -136,6 +136,7 @@ window.API = (() => {
         scan_id: c.scan_id,
         capture_count: c.capture_count,
         pending_count: c.pending_count,
+        cell_empty: !!c.cell_empty,     // 人确认过「这格确实是空的」
       })),
     };
   }
@@ -272,6 +273,13 @@ window.API = (() => {
         capture_count: 1,           // 详情接口不带次数，只有网格有
         range: null,
         scan_id: d.scan_id,
+        // 识别失败的原因（引擎报错）。不带上它，复核页只能笼统说"图可能是空的"，
+        // 而"引擎挂了"和"拍糊了"是两种完全不同的处置（重启 vs 重拍）。
+        error: d.error || '',
+        status: d.status,
+        // 人确认过「这一格确实是空的」。**不能靠"0 本 + 已处理"去推** ——
+        // 0 本也可能是拍糊了还没人管（那时是 pending），两者界面必须分开说。
+        empty: !!d.cell_empty,
       },
       stats: {
         books_total: books.length,
@@ -426,12 +434,13 @@ window.API = (() => {
       return { cell: { cell_id: cellId, state: 'processed' } };
     }
 
-    // 退回待处理：撤销**所有**整格 confirm（同 revokeObsAction，只撤一条不够）
+    // 退回待处理：撤销**所有**整格级结论（confirm 看完 / empty 空架）。
+    // 只撤一条不够 —— 先置空又点看完时会有两条，留一条格子在界面上还是"已处理"。
     const acts = await req(`/scans/${d.scan_id}/actions`);
     if (!Array.isArray(acts)) return acts;
     const revoked = new Set(acts.filter(a => a.type === 'revoke').map(a => a.revokes));
-    const live = acts.filter(a => a.type === 'confirm' && a.obs_id == null
-                                  && !revoked.has(a.action_id));
+    const live = acts.filter(a => (a.type === 'confirm' || a.type === 'empty')
+                                  && a.obs_id == null && !revoked.has(a.action_id));
     for (const a of live) {
       const r = await req(`/scans/${d.scan_id}/actions/${a.action_id}/revoke`,
                           { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -439,6 +448,24 @@ window.API = (() => {
       if (r && r.error) return r;
     }
     return { cell: { cell_id: cellId, state: 'pending' } };
+  }
+
+  // ══════════════════════════════════════════════════════════
+  // 6b. 置空：这一格确实是空的
+  //     POST /scans/{id}/empty（整格级，只追加）
+  //     门槛在后端：识别完 + 一本都没读到。前端只负责把话说清楚。
+  // ══════════════════════════════════════════════════════════
+  async function markEmpty(cellId, roundId = null) {
+    if (MODE === 'mock') return mockSetCellStatus(cellId, 'processed', roundId);
+    const qs = roundId ? `?round_id=${encodeURIComponent(roundId)}` : '';
+    const d = await req(`/cells/${encodeURIComponent(cellId)}${qs}`);
+    if (d.error) return d;
+    if (!d.scan_id) return toError('这一格还没有识别结果，不能置空', 'NO_SCAN');
+    const r = await req(`/scans/${d.scan_id}/empty`,
+                        { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ operator: '复核' }) });
+    if (r.error) return r;
+    return { cell: { cell_id: cellId, state: 'processed', empty: true } };
   }
 
   // ══════════════════════════════════════════════════════════
@@ -632,7 +659,7 @@ window.API = (() => {
 
   return {
     getRounds, getGrid, getCell, getSides, getSideDetail,
-    updateBook, setBookStatus, setCellStatus, markUnreadable, createCapture,
+    updateBook, setBookStatus, setCellStatus, markUnreadable, markEmpty, createCapture,
     updateCellNote, addBook, resetMock,
     currentSide, setSide,
   };

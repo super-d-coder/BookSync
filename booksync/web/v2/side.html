@@ -64,6 +64,11 @@
   .filters { grid-template-columns: minmax(0, 1fr); }
   .filters .filter-grid { grid-column: 1; }
 
+  /* style.css 把搜索框钉在「第 2 行第 2 列」，那是给 pc 页 5 个 chip 排的版。
+     本页有 6 个 chip，照搬会把「异常」挤到第 3 行去（第 2 行只放得下 2 个）。
+     这里让搜索框自己占一整行，6 个 chip 整齐占两行。 */
+  #chips .chip.search { grid-row: 3; grid-column: 1 / -1; }
+
   .toast { position:fixed; left:50%; bottom:28px; transform:translateX(-50%);
            background:#0f172a; color:#fff; padding:8px 16px; border-radius:8px;
            font-size:13px; opacity:0; transition:opacity .18s; pointer-events:none; z-index:50; }
@@ -152,6 +157,34 @@ const $ = id => document.getElementById(id);
 const LABEL = { processed: '已处理', pending: '待处理', unshot: '待拍摄',
                 processing: '待识别', error: '异常' };
 
+/* 「待处理」只留给真的要处理书的格。
+   全部读全、只差人点一次「看完了」的格后端状态也是 pending，但列表上写「待处理」
+   会让人以为还有书要看 —— 而「要处理」那一列明明是空的。 */
+function stateLabel(c) {
+  // 空格要先判：它也是 processed，但结论完全不同（一本书都没有）
+  if (c.cell_empty) return '空格';
+  if (c.state === 'pending' && !c.pending_count) return '待确认';
+  return LABEL[c.state] || c.state;
+}
+
+/* 拍完/识别完却一本都没读到 —— 没置空之前多半是拍糊了，标红提醒；
+   已经置空的格就是正常的 0（人确认过这架确实没书）。 */
+function bookCell(c) {
+  if (c.book_count) return '<span class="num">' + c.book_count + '</span>';
+  if (c.cell_empty) {
+    return '<span class="num zero" title="已确认为空架（这格确实没书）">0</span>';
+  }
+  const shot = c.state !== 'unshot' && c.state !== 'processing';
+  return '<span class="num ' + (shot ? 'bad' : 'zero') + '"' +
+         (shot ? ' title="这一格一本都没读到：多半拍糊了，建议重拍（确实空的话去复核页置空）"' : '') + '>0</span>';
+}
+
+/* 2026-10-29T19:19:37 → 10-29 19:19（这一列是给人扫一眼的，不是给机器读的） */
+function fmtTime(iso) {
+  const m = iso && /^\d{4}-(\d{2}-\d{2})T(\d{2}:\d{2})/.exec(iso);
+  return m ? m[1] + ' ' + m[2] : (iso || '—');
+}
+
 let state = { filter: 'all', q: '', cells: [], stats: null };
 
 async function boot() {
@@ -187,6 +220,10 @@ function render() {
   const shot = (s.cells_processed || 0) + (s.cells_pending || 0);
   $('sCell').innerHTML = shot + '<small> / ' + s.cells_total + '</small>';
   $('sRev').innerHTML = (s.cells_processed || 0) + '<small> / ' + s.cells_total + '</small>';
+  // 空格是 processed 的子集，单独用 tooltip 说明 —— 不加第 5 个统计块，
+  // 这一排已经 4 块了，再加会挤成两行。
+  $('sRev').title = (s.cells_empty || 0)
+    ? `其中 ${s.cells_empty} 格确认为空架（一本书都没有）` : '';
   $('sTodo').innerHTML = (s.cells_pending || 0);
   $('sBooks').innerHTML = (s.books_total || 0) + '<small> / ' + (s.books_processed || 0) + ' 不用管</small>';
 
@@ -205,11 +242,11 @@ function render() {
   $('rows').innerHTML = rows.map(c =>
     '<tr data-cell="' + esc(c.cell_id) + '">' +
       '<td class="mono"><b>' + esc(c.cell_id) + '</b></td>' +
-      '<td><span class="status ' + c.state + '"><i class="dot"></i>' + (LABEL[c.state] || c.state) + '</span></td>' +
-      '<td><span class="num ' + (c.book_count ? '' : 'zero') + '">' + c.book_count + '</span></td>' +
+      '<td><span class="status ' + c.state + '"><i class="dot"></i>' + stateLabel(c) + '</span></td>' +
+      '<td>' + bookCell(c) + '</td>' +
       '<td><span class="num ' + (c.pending_count ? 'warn' : 'zero') + '">' + (c.pending_count || '—') + '</span></td>' +
       '<td><span class="num ' + (c.unreadable_count ? 'warn' : 'zero') + '">' + (c.unreadable_count || '—') + '</span></td>' +
-      '<td style="color:var(--ink-3);font-size:12.5px">' + (c.shot_at || '—') + '</td>' +
+      '<td style="color:var(--ink-3);font-size:12.5px">' + fmtTime(c.shot_at) + '</td>' +
       '<td><button class="link" data-go="' + esc(c.cell_id) + '">'
         + (c.state === 'unshot' ? '去拍' : c.state === 'processing' ? '等识别' : '复核') + '</button></td>' +
     '</tr>').join('');

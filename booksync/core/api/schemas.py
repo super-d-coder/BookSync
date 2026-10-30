@@ -99,9 +99,9 @@ class ReadingOut(BaseModel):
 class ActionOut(BaseModel):
     action_id: int
     scan_id: int
-    obs_id: Optional[int] = Field(None, description="null = 整格级动作")
+    obs_id: Optional[int] = Field(None, description="null = 整格级动作（confirm 看完 / empty 空架）")
     type: str = Field(description="confirm / correct / wrong_shelf / unreadable / "
-                                  "reshelved / revoke")
+                                  "reshelved / empty / revoke")
     corrected_call_no: Optional[str] = None
     operator: Optional[str] = None
     at: str
@@ -110,7 +110,8 @@ class ActionOut(BaseModel):
 
 
 class ActionIn(BaseModel):
-    type: str = Field(description="confirm / correct / wrong_shelf / unreadable / reshelved")
+    type: str = Field(description="confirm / correct / wrong_shelf / unreadable / reshelved。"
+                                  "**置空不在这里** —— 它只能整格级，走 POST /scans/{id}/empty")
     corrected_call_no: Optional[str] = Field(None, description="correct / wrong_shelf 必填")
     operator: Optional[str] = None
     note: Optional[str] = None
@@ -126,6 +127,8 @@ class ReviewIn(BaseModel):
 class ScanDetailOut(ScanOut):
     reject_reasons: List[RejectReasonOut] = Field(default_factory=list)
     error: Optional[str] = None
+    cell_empty: bool = Field(False, description="人确认过「这一格确实是空的」"
+                                               "（`actions.type='empty'`，整格级）")
     readings: List[ReadingOut] = Field(default_factory=list,
                                        description="按 x 从左到右")
 
@@ -236,6 +239,9 @@ class SuggestOut(BaseModel):
     """改号时的形近候选。只含**馆方库里真实存在**的号。"""
     call_no: str
     side_code: Optional[str] = None
+    has_catalog: bool = Field(
+        False, description="这一面有没有馆方清单。**空候选必须配着它读**："
+                           "false = 没得比（只能手输）；true = 比过了，库里确实没有相近的号")
     candidates: List[str] = Field(default_factory=list,
                                   description="纯号列表（旧字段，旧页面在用）")
     items: List[SuggestItemOut] = Field(default_factory=list,
@@ -260,7 +266,11 @@ class GridCellOut(BaseModel):
     book_count: int = Field(0, description="认出来的书数（有索书号的），不含碎片")
     done_count: int = Field(0, description="不用再管的：人确认过的 + **默认就对**的（读全、没人动）")
     pending_count: int = Field(0, description="**要人去看的**：读不全且没人处置")
-    unreadable_count: int = Field(0, description="标了「读不出」，必须去架子前看，会挡住整格变绿")
+    unreadable_count: int = Field(0, description="标了「读不出」的条数：人已经给了结论"
+                                     "（攒到第 3 趟去架子），**不挡整格确认**，但要单独显示")
+    cell_empty: bool = Field(False, description="人确认过「这格确实是空的」。"
+                                              "state 仍算 processed，这一位只是让界面把"
+                                              "「空格」和「看完」分开写")
 
 
 class GridStatsOut(BaseModel):
@@ -272,6 +282,7 @@ class GridStatsOut(BaseModel):
     cells_pending: int
     cells_processed: int
     cells_error: int
+    cells_empty: int = Field(0, description="其中确认过「确实是空架」的格数（cells_processed 的子集）")
     books_total: int
     books_processed: int
 

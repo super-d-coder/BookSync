@@ -139,12 +139,16 @@ CREATE TABLE IF NOT EXISTS observations (
 CREATE INDEX IF NOT EXISTS idx_obs_scan ON observations(scan_id, x);
 
 -- 人工处置：只追加。撤销 = 追加一条 revoke，不删历史。
+-- obs_id 为空 = 整格级结论，有两种：confirm（这一格看完了）/ empty（这一格确实是空的）。
+-- 'empty' 是 2026-10-30 加的（负责人：有的格子确实是空的），改 CHECK 要走
+-- connection.py 里的表重建迁移 —— SQLite 改不了 CHECK。
 CREATE TABLE IF NOT EXISTS actions (
   action_id         INTEGER PRIMARY KEY,
   scan_id           INTEGER NOT NULL REFERENCES scans(scan_id),
   obs_id            INTEGER REFERENCES observations(obs_id),  -- NULL = 整格级动作
   type              TEXT NOT NULL CHECK (type IN
-                    ('confirm','correct','wrong_shelf','unreadable','reshelved','revoke')),
+                    ('confirm','correct','wrong_shelf','unreadable','reshelved',
+                     'empty','revoke')),
   corrected_call_no TEXT,                  -- 仅 correct / wrong_shelf 时有值
   operator          TEXT,                  -- 谁判的
   at                TEXT NOT NULL,

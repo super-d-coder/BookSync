@@ -434,6 +434,7 @@ class SqliteScanRepository:
         obs_of: dict = {}
         types_of: dict = {}
         confirmed: set = set()
+        emptied: set = set()
         if need:
             ph = ",".join("?" * len(need))
             for r in self.conn.execute(
@@ -443,7 +444,12 @@ class SqliteScanRepository:
                     (int(r["obs_id"]), r["cls_raw"], r["cutter_raw"]))
             acts = self.conn.execute(
                 f"SELECT scan_id, action_id, obs_id, type, revokes FROM actions"
-                f" WHERE scan_id IN ({ph})", need).fetchall()
+                f" WHERE scan_id IN ({ph})"
+                # 必须显式排序：下面按「后写覆盖先写」取最近一条处置，
+                # 依赖返回顺序的话，查询计划一换（走 idx_actions_obs 而不是
+                # idx_actions_scan）就会把"最近一条"判成"最早一条"，
+                # 表现是改过号的书又变回"读不全"。别再省这两个字。
+                " ORDER BY action_id", need).fetchall()
             revoked = {int(r["revokes"]) for r in acts
                        if r["type"] == "revoke" and r["revokes"] is not None}
             for r in acts:
@@ -453,6 +459,8 @@ class SqliteScanRepository:
                 if r["obs_id"] is None:
                     if r["type"] == "confirm":
                         confirmed.add(sid)
+                    elif r["type"] == "empty":
+                        emptied.add(sid)
                 else:
                     types_of.setdefault(sid, {})[int(r["obs_id"])] = str(r["type"])
 
@@ -493,7 +501,8 @@ class SqliteScanRepository:
                 capture_count=len(shots[cid]),
                 n_readings=n_readings, n_books=n_books, n_done=n_done,
                 n_pending=n_pending, n_unreadable=n_unreadable,
-                cell_confirmed=(sid in confirmed) if sid else False))
+                cell_confirmed=(sid in confirmed) if sid else False,
+                cell_empty=(sid in emptied) if sid else False))
         return tuple(out)
 
     # ── 队列 ──

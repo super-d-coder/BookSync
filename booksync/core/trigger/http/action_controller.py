@@ -34,6 +34,15 @@ def build_router(*, actions: ActionService) -> APIRouter:
         except (NotFoundError, InvalidInputError) as e:
             raise HTTPException(e.http_status, e.message)
 
+    @r.post("/scans/{scan_id}/empty", response_model=ActionOut,
+            summary="置空：这一格确实是空的")
+    def mark_empty(scan_id: int, body: ReviewIn) -> ActionOut:
+        try:
+            return _out(actions.mark_empty(scan_id, operator=body.operator,
+                                           note=body.note))
+        except (NotFoundError, InvalidInputError) as e:
+            raise HTTPException(e.http_status, e.message)
+
     @r.post("/scans/{scan_id}/observations/{obs_id}/actions", response_model=ActionOut,
             summary="单本处置：对 / 改号 / 错架 / 读不出 / 已归位")
     def record(scan_id: int, obs_id: int, body: ActionIn) -> ActionOut:

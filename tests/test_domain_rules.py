@@ -4,9 +4,11 @@
 只用 `domain` 里的东西 + 一个内存假仓库。这是分层带来的唯一好处：
 业务规则能在任何一台机器上跑测试，不需要装 paddle。
 
-覆盖的是 2026-10-29 拍板的两条硬规则：
+覆盖的是拍板过的三条硬规则：
   1. 整格确认前不能有"读不全又没人给结论"的书（HANDOFF A#10）
   2. 先改号、再点确认，改过的号不能丢（否则复核白做、对账会反着报）
+  3. **空架和"看完了"是两种结论**（2026-10-30 主人：有的格子确实是空的）：
+     0 本只能置空（`empty`），读到书就不许标空，也不能拿"看完了"含混过去
 
 跑法（没有 pytest 也行）：
     python tests/test_domain_rules.py
@@ -137,6 +139,48 @@ def test_revoke_drops_the_correction():
     view = QueryService(repo, repo).scan_detail(7)
     assert 1 not in view.corrections
     assert 1 not in view.action_types
+
+
+# ── 规则 3：空架（empty）与「看完了」（confirm）是两种结论 ──────
+
+def test_empty_allowed_when_nothing_was_read():
+    """架上真的没书：置空是唯一正确的收尾方式（6417 格里 793 格是这种）。"""
+    act = ActionService(FakeScanRepo(_scan(), [])).mark_empty(7)
+    assert act.type is ActionType.EMPTY
+    assert act.obs_id is None          # 必须是整格级
+
+
+def test_empty_blocked_when_books_were_read():
+    """读到了书还标空 = 把书藏起来，必须拒。"""
+    repo = FakeScanRepo(_scan(), [_obs(1, "J652.1", "D582")])
+    try:
+        ActionService(repo).mark_empty(7)
+    except InvalidInputError as e:
+        assert "1 本" in e.message, e.message
+    else:
+        raise AssertionError("读到了书不能标成空的")
+
+
+def test_confirm_blocked_on_empty_cell():
+    """0 本不能拿「看完了」含混过去 —— 否则空架和拍糊永远分不开。"""
+    repo = FakeScanRepo(_scan(), [])
+    try:
+        ActionService(repo).confirm_cell(7)
+    except InvalidInputError as e:
+        assert "空" in e.message, e.message
+    else:
+        raise AssertionError("0 本的格子不该能整格确认")
+
+
+def test_empty_cannot_be_recorded_as_a_book_action():
+    """置空只有整格级，接口层不许把它当书级处置塞进来。"""
+    repo = FakeScanRepo(_scan(), [_obs(1, "J652.1", "D582")])
+    try:
+        ActionService(repo).record(7, 1, ActionType.EMPTY)
+    except InvalidInputError:
+        pass
+    else:
+        raise AssertionError("置空不该能挂在某一本书上")
 
 
 # ── 端口边界：obs 必须属于这一条 scan ─────────────────────────

@@ -131,5 +131,6 @@ class ScanService:
 
     @staticmethod
     def _cell_codes(hits: Sequence[BarcodeHit]) -> Tuple[BarcodeHit, ...]:
-        """只留形如 34B-5-2 的码，按 y 从上到下。"""
+        """只留形如 34B-5-2 的码。**不保证顺序** —— 调用方按 width 取最清楚的那个，
+        不要依赖命中顺序（层板上还可能贴 ISBN 之类的码，靠这个正则筛掉）。"""
         return tuple(h for h in hits if CELL_CODE_RE.match(h.text.strip().upper()))
