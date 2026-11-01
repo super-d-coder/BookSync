@@ -40,6 +40,12 @@
     background: var(--line);
   }
   .ledger .grid4 > div { background: var(--card); padding: 14px 18px; }
+  /* 两行统计之间的分隔：上面是「册」（看漏没漏读），下面是「种」（判丢没丢）。
+     不加标题的话，8 个格子长一样，人会拿册数去对种数。 */
+  .ledger .rowtitle {
+    font-size: 12px; color: var(--ink-3); padding: 11px 18px 7px;
+    background: var(--card); border-top: 1px solid var(--line);
+  }
   .ledger .grid4 .k { font-size: 12.5px; color: var(--ink-3); margin-bottom: 3px; }
   .ledger .grid4 .v { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .ledger .v.bad { color: var(--red); }
@@ -316,10 +322,16 @@ async function loadLedger() {
 
   // 没清点完就没有账 —— 这时候报"缺 N 种"是把没拍的、没确认的部分全算成丢失，纯误报
   if (!d.cells_total || d.cells_done < d.cells_total) {
+    // 但「读到多少本」在没清点完时也有意义（进度），只是不能给差值：
+    // 拍了一半就报"差 200 本"，和"没清点完就报缺 200 种"是同一个假数字。
+    const sofar = d.catalog_volumes
+      ? ('馆方这一面共 <b>' + d.catalog_volumes + '</b> 册，已读到 <b>' + d.read_volumes + '</b> 本。')
+      : ('已读到 <b>' + d.read_volumes + '</b> 本 / <b>' + d.read_titles + '</b> 种。');
     box.innerHTML =
       '<h2>这一面的账 <span class="src">清点完才能对账</span></h2>' +
       '<div class="note warn">' + d.cells_done + ' / ' + d.cells_total + ' 格已清点（拍完或确认为空架）。' +
-      '没清点完就报"缺多少种"等于把没看的全算成丢书，那一律是假的 —— 所以这里先不给数。</div>';
+      '没清点完就报"缺多少种"等于把没看的全算成丢书，那一律是假的 —— 所以这里先不给数。' +
+      '<br>' + sofar + '</div>';
     return;
   }
 
@@ -338,8 +350,31 @@ async function loadLedger() {
   const extra = d.extra || [];
   const show = 50;
 
+  // 按「册」看覆盖：馆方这份导出全部是「在馆 / 可借」，所以册数就是**架上应有多少本**。
+  // 差值只能说明"还有多少没读到"，不能直接叫漏读 —— 它混了三件事：
+  //   ① 真漏读（拍糊、书挡住、分割漏一本） ② 真丢书 ③ 拍漏了整个格（但下面已判清点完才到这儿）
+  // 标了「读不出」的条数也算在这里面：那是有书、只是号读不出来。
+  const catVol = d.catalog_volumes || 0;
+  const readVol = d.read_volumes || 0;
+  const notRead = Math.max(0, catVol - readVol);
+  const cover = catVol ? Math.round(readVol * 100 / catVol) : null;
+  const volNote = d.pending
+    ? ' 其中标了「读不出」的 ' + d.pending + ' 条也在差里（有书，只是号读不出来）。'
+    : '';
+
   box.innerHTML =
     '<h2>这一面的账 <span class="src">分母来自馆方清单</span></h2>' +
+    '<div class="rowtitle">按「册」看覆盖 —— 这一面应有多少本、读到多少本</div>' +
+    '<div class="grid4">' +
+      '<div><div class="k">馆方在馆（册）</div><div class="v">' + catVol + '</div></div>' +
+      '<div><div class="k">读到（本）</div><div class="v">' + readVol + '</div></div>' +
+      '<div><div class="k">没读到（本）</div><div class="v ' + (notRead ? 'bad' : 'ok') + '">' + notRead + '</div></div>' +
+      '<div><div class="k">读到比例</div><div class="v">' + (cover === null ? '—' : cover + '%') + '</div></div>' +
+    '</div>' +
+    '<div class="note gray" style="padding:9px 18px">' +
+      '册数差 = 漏读 + 丢书，分不开；判"丢没丢"看下面按「种」的那行。' + volNote +
+    '</div>' +
+    '<div class="rowtitle">按「种」对账 —— 同一个号的多册算一种，这才是判丢书的依据</div>' +
     '<div class="grid4">' +
       '<div><div class="k">馆方在馆（种）</div><div class="v">' + d.catalog_titles + '</div></div>' +
       '<div><div class="k">读到（种）</div><div class="v">' + d.read_titles + '</div></div>' +
