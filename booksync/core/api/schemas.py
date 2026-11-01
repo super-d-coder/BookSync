@@ -75,6 +75,10 @@ class ReadingOut(BaseModel):
     call_no: Optional[str] = Field(None, description="拼好的索书号；拼不出来给 null")
     cls: Optional[str] = None
     cutter: Optional[str] = None
+    volume: Optional[str] = Field(
+        None, description="卷次原文，如 `(27)`、`(1)1`。**书标上那一行，不是册次。**"
+                          " 只用于显示和「去架子上找哪一本」；`call_no` 不含它，"
+                          "对账也不看它（两边都剥括号内容）。")
     title: Optional[str] = None
     complete: bool = Field(description="cls 和 cutter 都有")
     cls_conf: Optional[float] = None

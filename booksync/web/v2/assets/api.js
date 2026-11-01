@@ -247,6 +247,9 @@ window.API = (() => {
         // 人改过号就显示人改的；call_no 永远是引擎原文，不能拿去显示。
         // corrected_call_no 与 action_type 解耦：改完再点确认，号也要留住。
         call_no: r.corrected_call_no || r.call_no || '',
+        // 卷次：**只有引擎读出来的才单独给**。人改过的号是一整串
+        // （他自己可能写了 `J657.32/Z332 (1)`），再拼一次就重复了。
+        volume: r.corrected_call_no ? '' : (r.volume || ''),
         ocr_call_no: r.call_no || '',
         title: r.title || '',
         status: needsReview ? 'pending' : 'done',

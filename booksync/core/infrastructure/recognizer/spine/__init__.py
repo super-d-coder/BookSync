@@ -215,11 +215,16 @@ class SpineRecognizer:
                       for t in toks)
         return RecognizedBook(
             x=float(sp.x),
-            call_no=p.call_no,
+            # 不用 `p.call_no`：那个带卷次（`I247.58/F425A (27)`），而下游的
+            # `call_no` 是**对账号**（馆方清单入库时已去册次）。卷次单独走
+            # `volume`，两件事别混在一根字符串里 —— 混了以后 suggest 的编辑距离
+            # 会因为多出 ` (27)` 永远差 4 个字符，候选一条都出不来。
+            call_no=(f"{p.cls}/{p.cutter}" if (p.cls and p.cutter) else None),
             cls=p.cls,
             cutter=p.cutter,
             cls_conf=p.cls_conf,
             cutter_conf=p.cutter_conf,
+            volume=p.volume,
             title=self._pick_title(title_toks) or p.title,
             fragments=frags,
             alternatives=(),

@@ -101,6 +101,7 @@ def init_schema(conn: sqlite3.Connection) -> None:
     # 迁移自己是幂等的：新库没有表，两个 migrate 都会立刻返回。
     _migrate_actions(conn)
     _migrate_observations_outline(conn)
+    _migrate_observations_volume(conn)
     conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
     conn.commit()
 
@@ -208,3 +209,19 @@ def _migrate_observations_outline(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE observations ADD COLUMN outline TEXT")
     conn.commit()
     logging.getLogger("booksync").info("observations 迁移完成：已补 outline 列")
+
+
+def _migrate_observations_volume(conn: sqlite3.Connection) -> None:
+    """给老库的 `observations` 补 `volume_raw` 列（卷次原文，如 `(27)`）。
+
+    加列用 ALTER TABLE 就够：新列默认 NULL。老数据本来就没记卷次
+    （引擎 2026-10-30 才学会读它），前端按"这本书没有卷次"处理 ——
+    这不是缺数据，是那时根本没读。
+    """
+    if not _has_column(conn, "observations", "scan_id"):
+        return                                    # 表不存在（新库由 schema.sql 建）
+    if _has_column(conn, "observations", "volume_raw"):
+        return
+    conn.execute("ALTER TABLE observations ADD COLUMN volume_raw TEXT")
+    conn.commit()
+    logging.getLogger("booksync").info("observations 迁移完成：已补 volume_raw 列")

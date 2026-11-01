@@ -95,6 +95,13 @@ class Observation:
     cls_conf: Optional[float] = None
     cutter_raw: Optional[str] = None
     cutter_conf: Optional[float] = None
+    volume_raw: Optional[str] = None
+    """卷次原文，如 `(27)`、`(1)1`。**书标上那一行，不是册次。**
+
+    只用于展示和"去架子上找哪一本"。**不进 `call_no`、不参与对账** ——
+    对账的键是「种」，两边都要剥掉括号内容（`rules.norm_callno`），
+    带着它去比会按卷重复计数。
+    """
     title_raw: Optional[str] = None
     alternatives: Tuple[str, ...] = ()
     outline: Tuple[Tuple[float, float], ...] = ()
@@ -107,11 +114,16 @@ class Observation:
 
     @property
     def is_complete(self) -> bool:
-        """分类号和种次号都在。注意：读全 ≠ 读对，后者只能靠对账发现。"""
+        """分类号和种次号都在。注意：读全 ≠ 读对，后者只能靠对账发现。
+
+        **卷次不在判据里**：只有多卷本才印那行，普通书没有它照样是完整的。
+        把它算进"读全"，一格 32 本会有 30 本莫名其妙标黄。
+        """
         return bool(self.cls_raw) and bool(self.cutter_raw)
 
     @property
     def call_no(self) -> Optional[str]:
+        """`分类号/种次号`。**故意不含卷次** —— 这是对账号，馆方清单已去册次。"""
         if not self.cls_raw:
             return None
         return f"{self.cls_raw}/{self.cutter_raw}" if self.cutter_raw else self.cls_raw

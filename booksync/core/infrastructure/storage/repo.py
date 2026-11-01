@@ -189,10 +189,10 @@ class SqliteScanRepository:
             # ② 落读数
             self.conn.executemany(
                 "INSERT INTO observations(scan_id, x, cls_raw, cls_conf,"
-                " cutter_raw, cutter_conf, title_raw, alternatives, outline)"
-                " VALUES(?,?,?,?,?,?,?,?,?)",
+                " cutter_raw, cutter_conf, volume_raw, title_raw, alternatives, outline)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?)",
                 [(scan_id, o.x, o.cls_raw, o.cls_conf, o.cutter_raw,
-                  o.cutter_conf, o.title_raw,
+                  o.cutter_conf, o.volume_raw, o.title_raw,
                   json.dumps(list(o.alternatives), ensure_ascii=False) or None,
                   json.dumps([list(p) for p in o.outline]) if o.outline else None)
                  for o in observations])
@@ -226,6 +226,7 @@ class SqliteScanRepository:
             obs_id=int(r["obs_id"]), scan_id=int(r["scan_id"]), x=float(r["x"]),
             cls_raw=r["cls_raw"], cls_conf=r["cls_conf"],
             cutter_raw=r["cutter_raw"], cutter_conf=r["cutter_conf"],
+            volume_raw=r["volume_raw"],
             title_raw=r["title_raw"],
             alternatives=tuple(json.loads(r["alternatives"] or "[]")),
             # 老数据 / real 引擎没有四边形 → 空元组，前端按"画不了"处理

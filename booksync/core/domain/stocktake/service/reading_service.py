@@ -102,6 +102,7 @@ class ReadingService:
                 obs_id=None, scan_id=scan_id, x=b.x,
                 cls_raw=b.cls, cls_conf=b.cls_conf,
                 cutter_raw=b.cutter, cutter_conf=b.cutter_conf,
+                volume_raw=b.volume,
                 title_raw=b.title, alternatives=b.alternatives,
                 # 四边形只有 spine 给得出；real 引擎这里是空元组，照原样落库
                 outline=b.outline,

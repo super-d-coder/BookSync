@@ -131,6 +131,9 @@ CREATE TABLE IF NOT EXISTS observations (
   cls_conf     REAL,
   cutter_raw   TEXT,                       -- 种次号原文
   cutter_conf  REAL,
+  -- 卷次原文，如 '(27)'、'(1)1'。书标上那一行，不是册次。
+  -- 只用于展示/去架子找书；不进 call_no、不参与对账（比对两边都剥括号内容）。
+  volume_raw   TEXT,
   title_raw    TEXT,                       -- 书名原文（引擎读的，多数不准）
   alternatives TEXT,                       -- JSON：歧义候选，给前端点选
   -- 这本书在原图上的四边形，JSON [[x,y]×4]（原图像素，顺时针）。

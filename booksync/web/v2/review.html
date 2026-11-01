@@ -96,6 +96,11 @@
   .r.on { background:var(--blue-soft); box-shadow:inset 3px 0 0 var(--blue); }
   .r .n { color:var(--hint); font-size:12px; text-align:right; font-variant-numeric:tabular-nums; }
   .r .cn { font-family:ui-monospace,Consolas,monospace; font-weight:600; }
+  /* 卷次徽章：同一个种次号的 15 卷书，靠它才分得清是哪一本。
+     故意不用独立网格列 —— 网格是定宽 4 列，多一列整行会错位。 */
+  .r .cn .vol { font-style:normal; margin-left:6px; padding:0 5px; border-radius:4px;
+                background:var(--warn-soft); color:var(--warn);
+                font-size:11.5px; font-weight:600; letter-spacing:.2px; }
   .r .cn.none { color:var(--hint); font-weight:400; font-family:inherit; }
   .r .tt { color:var(--muted); font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .tag { font-size:11.5px; padding:1px 7px; border-radius:999px; }
@@ -292,6 +297,14 @@ async function load(keepId) {
   }
 }
 
+/* 完整索书号 = 号 + 卷次。**编辑框和「待去架子」清单必须用这个** ——
+   少一段卷次，人站到架子前就分不出 15 卷里的哪一本。
+   注意：人改过的号（corrected）本身是整串、可能已含卷次，mapCell 会把 volume 置空，
+   所以这里无条件拼接不会重复。 */
+function fullNo(b) {
+  return (b.call_no || '') + (b.volume ? ' ' + b.volume : '');
+}
+
 /* ── 列表：全部书，每行状态，当前行展开操作条 ── */
 function renderList() {
   if (!rows.length) {
@@ -339,9 +352,11 @@ function renderList() {
   rows.forEach((b, i) => {
     const st = rowState(b);
     const cn = b.call_no;              // mapCell 已经取过 corrected（人改的号优先）
+    const vol = b.volume || '';        // 卷次（只有引擎读出来的才有；人改过的号里已含）
     html += `<div class="r${i === cur ? ' on' : ''}" data-i="${i}">
       <span class="n">${i + 1}</span>
-      <span class="cn ${cn ? '' : 'none'}">${esc(cn || '（无号）')}</span>
+      <span class="cn ${cn ? '' : 'none'}">${esc(cn || '（无号）')}${
+        vol ? `<i class="vol">${esc(vol)}</i>` : ''}</span>
       <span class="tt">${esc(b.title || '')}</span>
       <span><span class="tag ${st.c}">${st.t}</span></span>
     </div>`;
@@ -350,7 +365,7 @@ function renderList() {
       // 撤销=追加一条 revoke（只追加，不删历史），走 setBookStatus(...,'pending')
       const hasAct = !!(b.actionType || b.correctedCallNo);
       html += `<div class="ops">
-        <input id="editbox" value="${esc(cn || '')}" placeholder="正确索书号，如 I247.57/Z318">
+        <input id="editbox" value="${esc(fullNo(b))}" placeholder="正确索书号，如 I247.57/Z318">
         <button class="pri" data-a="save">保存改号</button>
         <button data-a="ok">确认这本没问题</button>
         <button data-a="shelf">待去架子</button>
@@ -718,7 +733,7 @@ $('btn-shelf').onclick = () => {
   const list = rows.filter(b => b.actionType === 'unreadable');
   if (!list.length) return toast('还没有标「待去架子」的行（按 R 标记）');
   const text = list.map((b, i) =>
-    `${i + 1}. ${b.call_no || '（无号）'}  ${b.title || ''}`).join(NL);
+    `${i + 1}. ${fullNo(b) || '（无号）'}  ${b.title || ''}`).join(NL);
   navigator.clipboard.writeText(text).then(
     () => toast(`已复制 ${list.length} 条去架子清单`),
     () => toast(text));

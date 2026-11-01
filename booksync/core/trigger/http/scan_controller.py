@@ -65,6 +65,7 @@ def detail_out(v: ScanDetailView) -> ScanDetailOut:
         readings.append(ReadingOut(
             obs_id=o.obs_id or 0, x=o.x, call_no=o.call_no,
             cls=o.cls_raw, cutter=o.cutter_raw, title=o.title_raw,
+            volume=o.volume_raw,
             complete=o.is_complete, cls_conf=o.cls_conf, cutter_conf=o.cutter_conf,
             alternatives=list(o.alternatives),
             orphan=o.cls_raw is None,
