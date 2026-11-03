@@ -173,6 +173,10 @@ class IScanRepository(Protocol):
         """手输格位码救回：rejected -> queued，并补上 cell_id。"""
         ...
 
+    def field_candidates(self, round_id: int, side: Optional[str] = None) -> Tuple[dict, ...]:
+        """本轮有现场核查历史的书，含有效动作事实；按阅读链排序。"""
+        ...
+
     def observations_of(self, scan_id: int) -> Tuple[Observation, ...]:
         ...
 

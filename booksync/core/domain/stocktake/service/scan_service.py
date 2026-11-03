@@ -42,9 +42,16 @@ class ScanService:
 
     # ── 提交 ────────────────────────────────────────────────
 
-    def submit(self, image: bytes, operator: Optional[str] = None) -> Scan:
+    def submit(self, image: bytes, operator: Optional[str] = None,
+               manual_code: Optional[str] = None) -> Scan:
         """存图 + 校验 + 建记录。不管能不能用，**都会入库**——
         被拒的图要留下来统计打回率，不然永远不知道是谁拍糊了。"""
+        manual = None
+        code = (manual_code or "").strip().upper()
+        if code:
+            manual = self.locations.cell_by_code(code)
+            if manual is None:
+                raise InvalidInputError(f"系统里没有这一格：{code}（应形如 34B-5-2）")
         rel = self.files.save(image)
         sha = hashlib.sha256(image).hexdigest()
         round_id = self._ensure_round()
@@ -58,7 +65,10 @@ class ScanService:
         cell: Optional[Cell] = None
         cell_code: Optional[str] = None
 
-        if not codes:
+        if not codes and manual is not None:
+            cell = manual
+            cell_code = manual.code
+        elif not codes:
             reasons = (RejectReason(
                 RejectCode.NO_BARCODE,
                 "没读到层板上的格位条码。请重拍，让条码在画面里、且尽量大。"),)
@@ -82,6 +92,11 @@ class ScanService:
                     reasons = (RejectReason(
                         RejectCode.CELL_NOT_FOUND,
                         f"解出了格位码 {main.text}，但系统里没有这一格。"),)
+
+        if manual is not None and cell is not None and manual.cell_id != cell.cell_id:
+            reasons = (RejectReason(
+                RejectCode.MULTI_BARCODE,
+                f"图中条码 {cell.code} 与手填 {manual.code} 不一致；默认采用图中码，请确认或选手填码。"),)
 
         status = ScanStatus.REJECTED if reasons else ScanStatus.QUEUED
         scan = Scan(

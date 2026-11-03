@@ -12,7 +12,7 @@
   <div class="bar">
     <span id="round-name">清点</span>
     <span class="grow"></span>
-    <a href="/v2/pc.html">管理端</a>
+    <a href="/v2/field.html">现场核查</a> · <a href="/v2/pc.html">管理端</a>
   </div>
 
   <!-- 取景区：上方固定，只在这里框选 -->
@@ -48,8 +48,8 @@
 
     <div class="coderow">
       <label>编号</label>
-      <input id="code" placeholder="34B-5-2（条码没读到时手输）" autocapitalize="characters" autocomplete="off">
-      <button id="btn-code" disabled>救回</button>
+      <input id="code" placeholder="拍摄格号，如 25A-2-3（无码直接采用）" autocapitalize="characters" autocomplete="off">
+      <span>有码以图中为准</span>
     </div>
 
     <div class="records" id="records"></div>
@@ -133,6 +133,14 @@
      浏览器对 [hidden] 的默认 display:none（id 选择器特异性更高），
      导致"知道了"点了关不掉 —— 全局兜底一行，hidden 永远赢 */
   [hidden] { display: none !important; }
+  .coderow { flex-wrap: wrap; }
+  .coderow input { min-width: 0; }
+  .coderow span { flex-basis: 100%; color: #9aa1ae; font-size: 12px; }
+  .rec { flex-wrap: wrap; }
+  .rec .msg { white-space: normal; min-width: 100px; }
+  .rec input { min-width: 0; flex-basis: 100%; box-sizing: border-box; }
+  .rec button { background: #2f6fd0; color: white; border: 0; border-radius: 6px; }
+
   /* 电脑上打开不摊成大饼：整体按手机宽度居中（手机竖屏 <460px 无感） */
   body { background: #14161a; }
   .shoot { max-width: 460px; margin: 0 auto; }
@@ -184,10 +192,8 @@ const photo = document.getElementById('photo');
 const crop = document.getElementById('crop');
 const fileInput = document.getElementById('file');
 const codeInput = document.getElementById('code');
-const btnCode = document.getElementById('btn-code');
 
 let srcDataUrl = null;        // 原图
-let lastRejected = null;      // 最近一张被拒的 scan_id
 let phase = 'idle';           // idle 无图 | cropping 裁剪中 | uploading 上传中
 
 /* 默认框：左右几乎到底（1%），上下各留 8%。
@@ -347,10 +353,12 @@ async function upload() {
   // 先插一张"上传中"卡，拿到结果后**原地改写它** ——
   // 旧写法是再 prepend 一条结果，占位卡永远停在"上传中…"，列表越堆越假。
   const card = addRecord({ code: '—', ok: null, msg: '上传中…' });
+  card.dataset.manual = codeInput.value.trim().toUpperCase();
   let r;
   try {
     const fd = new FormData();
     fd.append('image', blob, 'shot.jpg');
+    fd.append('manual_code', card.dataset.manual);
     fd.append('operator', localStorage.getItem('operator') || '');
     r = await api('/scans', { method: 'POST', body: fd });
   } catch (e) {
@@ -359,17 +367,36 @@ async function upload() {
   }
 
   if (r.status === 'queued') {
-    lastRejected = null;
     fillRecord(card, { code: r.cell_code || '—', ok: true, msg: '已收下，后台识别中',
                        scan: r.scan_id, cell: r.cell_code });
     watchScan(card, r.scan_id, r.cell_code);   // 读完自动变成"读到 N 本"
     codeInput.value = '';
   } else {
-    lastRejected = r.scan_id;
     const msg = (r.reasons || []).map(x => x.message).join('；') || '被拒';
     // 被拒的图还没有格位，进不了复核页 → 不给「记录」链接
     fillRecord(card, { code: r.cell_code || '—', ok: false, msg });
-    if (r.can_manual) codeInput.focus();
+    if (r.can_manual) {
+      const input = document.createElement('input');
+      input.placeholder = '手填格号'; input.value = card.dataset.manual;
+      input.style.cssText = 'width:100%;font-size:18px;margin:8px 0';
+      card.append(input);
+      const rescue = (label, getCode) => {
+        const b = document.createElement('button'); b.textContent = label;
+        b.style.cssText = 'min-height:44px;margin:4px'; card.append(b);
+        b.onclick = async () => {
+          b.disabled = true;
+          try {
+            const got = await api(`/scans/${r.scan_id}/cell`, {
+              method:'PATCH', headers:{'Content-Type':'application/json'},
+              body:JSON.stringify({cell_code:getCode()})});
+            fillRecord(card, {code:got.cell_code, ok:true, msg:'已收下，后台识别中', scan:got.scan_id, cell:got.cell_code});
+            watchScan(card, got.scan_id, got.cell_code);
+          } catch(e) { toast(e.message); b.disabled=false; }
+        };
+      };
+      if (r.cell_code) rescue('采用图中码 ' + r.cell_code, () => r.cell_code);
+      rescue('采用手填码', () => input.value.trim().toUpperCase());
+    }
   }
 }
 
@@ -391,27 +418,9 @@ function cropToBlob() {
   });
 }
 
-/* ── 手输格位码救回 ── */
-codeInput.oninput = () => { btnCode.disabled = !lastRejected || !codeInput.value.trim(); };
-btnCode.onclick = async () => {
-  if (!lastRejected) return toast('没有待救回的记录');
-  const code = codeInput.value.trim().toUpperCase();
-  try {
-    const r = await api(`/scans/${lastRejected}/cell`, {
-      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ cell_code: code })
-    });
-    const card = addRecord({ code: r.cell_code, ok: true, msg: '已手输救回，后台识别中',
-                             scan: r.scan_id, cell: r.cell_code });
-    watchScan(card, r.scan_id, r.cell_code);
-    lastRejected = null;
-    codeInput.value = '';
-    btnCode.disabled = true;
-  } catch (e) { toast(e.message); }
-};
-
 /* ── 本次记录 ── */
 function fillRecord(el, { code, ok, msg, scan, cell }) {
+  if (!el.dataset.time) el.dataset.time = new Date().toLocaleTimeString();
   el.className = 'rec ' + (ok === true ? 'ok' : ok === false ? 'bad' : '');
   // 「记录」直接跳这一格的复核页；带上 scan_id 才是**刚刚这一张**，
   // 不带的话复核页只能取"这一格最新 done"，刚拍完还在识别时就会显示上一次的读数。
@@ -419,7 +428,7 @@ function fillRecord(el, { code, ok, msg, scan, cell }) {
     ? `/v2/review.html?cell=${encodeURIComponent(cell)}` + (scan ? `&scan=${scan}` : '')
     : '/v2/pc.html';
   el.innerHTML = `<span class="code">${esc(code)}</span>
-    <span class="msg">${esc(msg)}</span>
+    <span class="msg">${esc(el.dataset.time)} · ${esc(msg)}</span>
     ${scan ? `<a class="go" href="${href}">记录</a>` : ''}`;
 }
 
