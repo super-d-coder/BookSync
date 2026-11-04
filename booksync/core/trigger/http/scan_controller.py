@@ -70,6 +70,15 @@ def detail_out(v: ScanDetailView,
         # 题名反查：人改过的号优先（改号就是人确认过的正确索书号），查不到就留空。
         call_for_title = v.corrections.get(o.obs_id or 0) or o.call_no
         cat_title = titles.title_of(call_for_title, o.volume_raw) if titles else None
+        # 兜底：号对上了、但那个号底下是一套多卷书（清单里好几个题名），
+        # 这时 title_of 按规矩返回 None（不猜是哪一卷）。以前界面就一片空白，
+        # 人会以为"清单里没有这本书"。这里把候选摆出来，让人对照书标自己认。
+        variants: tuple = ()
+        if not cat_title and titles is not None:
+            try:
+                variants = tuple(titles.variants(call_for_title) or ())
+            except (AttributeError, TypeError):   # 实现没这个方法就当作没有
+                variants = ()
         # 题名索引已经按（索书号 + 卷次）精确对齐（表里有 42 卷《剑来》就是 42 条），
         # 所以只要"像同一本"（或识别压根没读出书名）就用；不像则只作提示。
         use_catalog = bool(cat_title) and (
@@ -78,6 +87,7 @@ def detail_out(v: ScanDetailView,
             obs_id=o.obs_id or 0, x=o.x, call_no=o.call_no,
             cls=o.cls_raw, cutter=o.cutter_raw, title=o.title_raw,
             title_catalog=cat_title, title_from_catalog=use_catalog,
+            title_variants=list(variants),
             source=o.source or 'ocr',
             volume=o.volume_raw,
             complete=o.is_complete, cls_conf=o.cls_conf, cutter_conf=o.cutter_conf,

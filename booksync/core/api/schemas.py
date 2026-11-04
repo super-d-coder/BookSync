@@ -97,6 +97,11 @@ class ReadingOut(BaseModel):
         False, description="true = 清单题名可以直接当书名显示（两者够像，或识别为空）；"
                            "false = 清单题名只作提示 —— 例如同一索书号下是一整套书的不同卷，"
                            "清单只登记了其中一卷，照抄会把整排都标成同一本书。")
+    title_variants: List[str] = Field(
+        default_factory=list,
+        description="这个索书号在清单里对应**多个**题名时全部列在这里（一套书的多卷）。"
+                    "`title_catalog` 为 null 但这里非空 = **号对上了，只是没读到卷次**，"
+                    "界面应把候选项摆出来让人对照书标，而不是显示空白。")
     source: str = Field("ocr", description="`ocr` = 引擎读出来的；`manual` = 人补录的。"
                                         "**只有 manual 允许删除** —— 识图只会少读不会多读，"
                                         "删掉一条 ocr 读数等于抹掉\"读到过\"这件事。")

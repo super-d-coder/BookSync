@@ -20,12 +20,23 @@
 function displayTitle(b) {
   if (!b) return '';
   if (b.title_from_catalog && b.title_catalog) return b.title_catalog;
-  return b.title || '';
+  if (b.title) return b.title;
+  // 索书号对上了，但那是一套多卷书（清单里好几个题名）、卷次又没读到 ——
+  // `title_of` 按"不猜"的规矩返回 null。这时至少把第一卷 + 卷数摆出来：
+  // 留空白等于说"清单里没有这本"，那是假话（实测 I247.59/L520 底下有 5 卷）。
+  const vs = b.title_variants || [];
+  if (vs.length) return vs[0] + (vs.length > 1 ? `（共 ${vs.length} 卷）` : '');
+  return '';
 }
 /* 悬停说明：把"识别原文"和"清单题名"都摆出来，谁也别替谁撒谎。 */
 function titleTip(b) {
   if (!b) return '';
   const ocr = b.title || '', cat = b.title_catalog || '';
+  const vs = b.title_variants || [];
+  if (vs.length > 1) {
+    return `清单里这个索书号有 ${vs.length} 卷：${vs.join(' / ')}｜` +
+           `没读到卷次，照书标认 —— 界面只显示第一卷，不替你猜`;
+  }
   if (!cat) return ocr;
   if (b.title_from_catalog) {
     return (ocr && ocr !== cat) ? `清单：${cat}｜识别原文：${ocr}` : cat;
@@ -279,6 +290,9 @@ window.API = (() => {
         // 清单只有其中一卷的名字，照抄会把整排标成同一本）。
         title_catalog: r.title_catalog || '',
         title_from_catalog: !!r.title_from_catalog,
+        // 一个索书号对应好几个题名（一套多卷书）时，后端把候选全给过来。
+        // 识别没读到书名 + 卷次也没读到的时候，界面靠它至少能显示"第一卷（共 5 卷）"。
+        title_variants: r.title_variants || [],
         // 'ocr' = 引擎读的；'manual' = 人补录的。**只有 manual 能删**。
         // 注意别在这儿再写一个 source 键 —— 对象字面量里后写的会盖掉前面的，
         // 之前就有一行 `source: r.orphan ? 'orphan' : 'ocr'` 把补录标记吃掉了。

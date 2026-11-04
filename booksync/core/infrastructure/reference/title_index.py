@@ -25,6 +25,20 @@ from ...domain.stocktake.model.title_text import norm_vol, split_call
 
 _SPACES = re.compile(r"\s+")
 
+
+def _vol_no(vols) -> int:
+    """一批卷次里最小的那个数字，用来给多卷书的候选排顺序。
+
+    `(1)` 排在 `(2)` 前面；`(10)` 不能被排到 `(2)` 前面（所以按数字不按字符串）；
+    一个卷次都没有的排到最后。
+    """
+    nums = []
+    for v in vols:
+        m = re.search(r"(\d+)", str(v or ""))
+        if m:
+            nums.append(int(m.group(1)))
+    return min(nums) if nums else 10 ** 6
+
 __all__ = ["TitleIndex", "split_call", "norm_vol"]
 
 
@@ -36,6 +50,7 @@ class TitleIndex:
         self._exact: Optional[Dict[Tuple[str, str], str]] = None
         self._bare: Optional[Dict[str, str]] = None
         self._ambiguous: Set[Tuple[str, str]] = set()
+        self._multi: Optional[Dict[str, Tuple[str, ...]]] = None
 
     # ── 对外 ──
 
@@ -51,6 +66,21 @@ class TitleIndex:
             if hit:
                 return hit
         return self._bare.get(base)
+
+    def variants(self, call_no) -> Tuple[str, ...]:
+        """这个索书号在清单里对应**多个**题名时，把它们都列出来（否则空）。
+
+        为什么需要：架上一套书常常只读到 `I247.59/L520`、卷次没读出来，
+        而那一条号底下是 5 卷不同的书（画中消失 / 水中消失 / …）。
+        `title_of` 对这种「一号多名 + 没卷次」按规矩返回 None（不猜哪一卷），
+        界面就只剩一片空白 —— 人会以为清单里没有这本书。
+        这里不猜，只把候选摆出来，让人照着书标自己认。
+        """
+        base, _vol = split_call(call_no)
+        if not base:
+            return ()
+        self._load()
+        return self._multi.get(base, ())
 
     def title_of_parts(self, cls, cutter, volume=None) -> Optional[str]:
         """分类号 + 种次号分开给的时候用（识别结果就是分开存的）。"""
@@ -73,7 +103,7 @@ class TitleIndex:
         if self._exact is not None:
             return
         exact: Dict[Tuple[str, str], str] = {}
-        by_base: Dict[str, Set[str]] = {}
+        by_base: Dict[str, Dict[str, Set[str]]] = {}
         bad: Set[Tuple[str, str]] = set()
 
         try:
@@ -96,7 +126,7 @@ class TitleIndex:
                     title = _SPACES.sub(" ", str(r[i_title] or "").strip())
                     if not base or not title:
                         continue
-                    by_base.setdefault(base, set()).add(title)
+                    by_base.setdefault(base, {}).setdefault(title, set()).add(vol)
                     key = (base, vol)
                     old = exact.get(key)
                     if old is None:
@@ -110,7 +140,7 @@ class TitleIndex:
             # 调用方拿到的都是 None，界面继续显示识别原文，和 main.py 启动日志的承诺一致。
             logging.getLogger("booksync").warning(
                 "题名索引建不起来（书名只能用识别结果）：%s", e)
-            self._exact, self._bare, self._ambiguous = {}, {}, set()
+            self._exact, self._bare, self._ambiguous, self._multi = {}, {}, set(), {}
             return
 
         for k in bad:
@@ -119,4 +149,11 @@ class TitleIndex:
         self._exact = exact
         self._ambiguous = bad
         # 只有"这个索书号在表里只有一个题名"时，才允许不带卷次查
-        self._bare = {b: next(iter(ts)) for b, ts in by_base.items() if len(ts) == 1}
+        self._bare = {b: next(iter(td)) for b, td in by_base.items() if len(td) == 1}
+        # 一号多题名（多卷本）：不猜是哪一卷，但把候选**按卷序**排好留给界面显示。
+        # 不能按题名字符串排 —— `I247.59/L520` 那样排出来是「人间/梦中/歌中/水中/画中」，
+        # 和架上的 (1)(2)(3)(4)(5) 对不上，人照着点会点错卷。
+        self._multi = {
+            b: tuple(sorted(td, key=lambda t: (_vol_no(td[t]), t)))
+            for b, td in by_base.items() if len(td) > 1
+        }

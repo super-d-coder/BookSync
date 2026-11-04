@@ -329,6 +329,15 @@ class ITitleLookupPort(Protocol):
         """分类号和种次号分开给的时候用（识别结果就是分开存的）。"""
         ...
 
+    def variants(self, call_no: Optional[str]) -> Tuple[str, ...]:
+        """这个索书号在清单里对应**多个**题名时全列出来（否则空元组）。
+
+        存在的理由：一套多卷书只读到 `I247.59/L520`、卷次没读出来时，
+        `title_of` 按规矩返回 None（不猜是哪一卷），界面就一片空白。
+        这个方法不改那个规矩，只是把候选摆出来让人自己认。
+        """
+        ...
+
     def stats(self) -> dict:
         """索引规模，日志/自检用：{'titles': 13318, 'ambiguous': 1, 'sides': 26}。"""
         ...
