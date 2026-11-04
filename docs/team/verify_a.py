@@ -79,7 +79,28 @@ def verify():
             assert response.status_code==200, response.text
             assert response.json()['status']=='queued' and response.json()['cell_code']=='25A-2-4'
             assert client.post('/api/v1/scans',files={'image':('x.jpg',b'x','image/jpeg')},data={'manual_code':'99Z-9-9'}).status_code==400
-            print('OK HTTP: real image bytes submit (barcode stub; no OCR), field list, invalid page/side/manual')
+            second_id = response.json()['scan_id']
+            scans.finish(second_id, [Observation(None, second_id, 10, 'I247.57', cutter_raw='Z879')], 1)
+            second = scans.observations_of(second_id)[0]
+            second_mark = actions.record(second_id, second.obs_id, ActionType.UNREADABLE)
+            for page, expected_cell in [(1, '25A-2-3'), (2, '25A-2-4')]:
+                listing = client.get('/api/v1/field-checks', params={'page': page, 'page_size': 1})
+                assert listing.status_code == 200, listing.text
+                assert listing.json()['total'] == 2
+                assert [item['cell_code'] for item in listing.json()['items']] == [expected_cell]
+
+            confirmation = client.post(
+                f'/api/v1/scans/{s.scan_id}/observations/{obs.obs_id}/actions',
+                json={'type': 'confirm'},
+            )
+            assert confirmation.status_code == 200, confirmation.text
+            assert client.get('/api/v1/field-checks').json()['pending'] == 1
+            action_id = confirmation.json()['action_id']
+            undone = client.post(f'/api/v1/scans/{s.scan_id}/actions/{action_id}/revoke', json={})
+            assert undone.status_code == 200, undone.text
+            assert client.get('/api/v1/field-checks').json()['pending'] == 2
+            actions.revoke(second_id, second_mark.action_id)
+            print('OK HTTP: photo submit (barcode stub; no OCR), two-page order, confirm/revoke, invalid inputs')
 
         result=query.field_checks(s.round_id)
         assert result['pending']==1 and result['items'][0]['volume_raw']=='(1)'

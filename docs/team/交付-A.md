@@ -47,6 +47,8 @@
 2. 多码分支：默认 require_single_code=True，两个合法格位码先走 MULTI_BARCODE 拒绝，根本不会走 max(width)。任务卡所说“多个码取最宽”只在关闭单码门槛时成立。本次未改这条规则。缺 zxingcpp，未对 1.jpg 和 8% 裁剪复解码，不能声称裁剪一定排除上格码。
 3. 当前检出没有 data/runtime 库，无法取当时扫描的首尾读数和格位关系，不能排除拍错格或手填错误。README 的四格对照是历史证据，不能冒充这次复测。
 
+2026-11-04 补测：隔离 HTTP 环境验证现场核查两页的格号顺序，以及单本确认后待核查数下降、撤销后恢复。仓库已有 spine ONNX 权重，当前环境仍缺 zxingcpp、PaddleOCR 和 ONNX Runtime，依赖安装预检未找到匹配包，真图 OCR 尚未复测。
+
 ## 3. 没做完的、卡在哪
 
 - P0 功能已实现并用 SQLite/HTTP/手机浏览器测试；**真实条码解码→OCR→读出书的端到端验收未完成**。默认 Python 缺 FastAPI/cv2/zxingcpp/PaddleOCR；现有 conda 可做 HTTP，但缺 zxingcpp/PaddleOCR，且没有运行库与分割权重。尝试 pip 安装两种网络配置都失败，未改系统代理设置。
