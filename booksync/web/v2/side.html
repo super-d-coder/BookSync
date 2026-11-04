@@ -18,6 +18,7 @@
   .back:hover { background: var(--slate-bg); }
   .num { font-variant-numeric: tabular-nums; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
   .num.zero { color: var(--ink-3); }
+  .num.na { color: var(--ink-3); cursor: help; }
   .num.warn { color: var(--amber); }
   tbody tr { cursor: pointer; }
   .errbox { margin: 16px 0; padding: 14px 16px; border-radius: var(--r-md);
@@ -71,9 +72,13 @@
   .filters .filter-grid { grid-column: 1; }
 
   /* style.css 把搜索框钉在「第 2 行第 2 列」，那是给 pc 页 5 个 chip 排的版。
-     本页有 6 个 chip，照搬会把「异常」挤到第 3 行去（第 2 行只放得下 2 个）。
-     这里让搜索框自己占一整行，6 个 chip 整齐占两行。 */
-  #chips .chip.search { grid-row: 3; grid-column: 1 / -1; }
+     本页有 7 个 chip，3 列排会剩一个孤零零占一行（3+3+1）。
+     桌面改成 4 列刚好 4+3；窄屏仍是 style.css 的 2 列（media query 里，别覆盖它）。
+     搜索框不写死行号：让它自动接在 chip 后面占一整行，列数变了也不会错位。 */
+  #chips .chip.search { grid-row: auto; grid-column: 1 / -1; }
+  @media (min-width: 721px) {
+    .filters .filter-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
 
   .toast { position:fixed; left:50%; bottom:28px; transform:translateX(-50%);
            background:#0f172a; color:#fff; padding:8px 16px; border-radius:8px;
@@ -120,6 +125,7 @@
       <button class="chip" data-f="unshot"><span class="name">待拍摄</span><span class="n" data-n="unshot">–</span></button>
       <button class="chip" data-f="processing"><span class="name">待识别</span><span class="n" data-n="processing">–</span></button>
       <button class="chip" data-f="pending"><span class="name">待处理</span><span class="n" data-n="pending">–</span></button>
+      <button class="chip" data-f="confirm"><span class="name">待确认</span><span class="n" data-n="confirm">–</span></button>
       <button class="chip" data-f="processed"><span class="name">已处理</span><span class="n" data-n="processed">–</span></button>
       <button class="chip" data-f="error"><span class="name">异常</span><span class="n" data-n="error">–</span></button>
       <div class="chip search"><input id="q" placeholder="搜格号，如 34B-5"></div>
@@ -136,7 +142,7 @@
           <th style="width:130px">状态</th>
           <th style="width:96px">书</th>
           <th style="width:110px">要处理</th>
-          <th style="width:110px">读不出</th>
+          <th style="width:140px">需要现场核查</th>
           <th>拍摄时间</th>
           <th style="width:70px"></th>
         </tr>
@@ -153,7 +159,7 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="assets/api.js"></script>
+<script src="assets/api.js?v=20261104a"></script>
 <script>
 const QS = new URLSearchParams(location.search);
 const sideCode = (QS.get('side') || '').toUpperCase();
@@ -166,6 +172,14 @@ const LABEL = { processed: '已处理', pending: '待处理', unshot: '待拍摄
 /* 「待处理」只留给真的要处理书的格。
    全部读全、只差人点一次「看完了」的格后端状态也是 pending，但列表上写「待处理」
    会让人以为还有书要看 —— 而「要处理」那一列明明是空的。 */
+/* 这一格要不要人真的翻书看？
+   全部读全（pending_count=0）但有书的格，只差人点一次「看完了」—— 这叫「待确认」，
+   和「还有书要处理」不是一回事，筛选项也必须分开，否则筛选器写「待处理」、
+   列表里却找不到一行叫「待处理」，用户会以为筛选坏了。 */
+function isConfirmCell(c) {
+  return c.state === 'pending' && !c.pending_count && c.book_count > 0;
+}
+
 function stateLabel(c) {
   // 空格要先判：它也是 processed，但结论完全不同（一本书都没有）
   if (c.cell_empty) return '空格';
@@ -186,6 +200,14 @@ function bookCell(c) {
   const shot = c.state !== 'unshot' && c.state !== 'processing';
   return '<span class="num ' + (shot ? 'bad' : 'zero') + '"' +
          (shot ? ' title="这一格一本都没读到：多半拍糊了，建议重拍（确实空的话去复核页置空）"' : '') + '>0</span>';
+}
+
+/* 「要处理 / 需核查」两列：0 就是 0，只有"还没拍、根本没有数据"才写 —。
+   以前 0 也写 —，和"没拍过"长得一模一样 —— 人分不清"没事"和"没数"。 */
+function countCell(c, n) {
+  if (n) return String(n);
+  const noData = c.state === 'unshot' || c.state === 'processing';
+  return noData ? '<span title="这一格还没拍 / 还在识别，没有可数的东西">—</span>' : '0';
 }
 
 /* 2026-10-29T19:19:37 → 10-29 19:19（这一列是给人扫一眼的，不是给机器读的） */
@@ -218,7 +240,7 @@ async function loadGrid() {
     // 空闲时慢轮（8 秒），有识别中时快轮（3 秒），见 schedulePoll。
     const sig = JSON.stringify([d.stats,
       d.cells.map(c => [c.cell_id, c.state, c.book_count, c.pending_count,
-                        c.unreadable_count, c.cell_empty, c.shot_at])]);
+                        c.cell_empty, c.shot_at])]);
     if (sig !== state.sig) {
       state.sig = sig;
       state.cells = d.cells;
@@ -246,7 +268,9 @@ function schedulePoll() {
 
 function filtered() {
   let arr = state.cells;
-  if (state.filter !== 'all') arr = arr.filter(c => c.state === state.filter);
+  if (state.filter === 'confirm') arr = arr.filter(isConfirmCell);
+  else if (state.filter === 'pending') arr = arr.filter(c => c.state === 'pending' && !isConfirmCell(c));
+  else if (state.filter !== 'all') arr = arr.filter(c => c.state === state.filter);
   const kw = (state.q || '').trim().toUpperCase();
   if (kw) arr = arr.filter(c => c.cell_id.toUpperCase().includes(kw));
   return arr;
@@ -267,9 +291,14 @@ function render() {
   $('sTodo').innerHTML = (s.cells_pending || 0);
   $('sBooks').innerHTML = (s.books_total || 0) + '<small> / ' + (s.books_processed || 0) + ' 不用管</small>';
 
+  const cells = state.cells || [];
+  const nConfirm = cells.filter(isConfirmCell).length;
   const nums = {
     all: s.cells_total, unshot: s.cells_unshot, processing: s.cells_processing,
-    pending: s.cells_pending, processed: s.cells_processed, error: s.cells_error,
+    // 后端的 cells_pending 把两类混在一起，这里按同一套判据拆开，和行标签对得上
+    pending: Math.max(0, (s.cells_pending || 0) - nConfirm),
+    confirm: nConfirm,
+    processed: s.cells_processed, error: s.cells_error,
   };
   document.querySelectorAll('[data-n]').forEach(el => { el.textContent = nums[el.dataset.n] ?? 0; });
 
@@ -279,20 +308,24 @@ function render() {
     return;
   }
 
-  $('rows').innerHTML = rows.map(c =>
-    '<tr data-cell="' + esc(c.cell_id) + '">' +
+  $('rows').innerHTML = rows.map(c => {
+    return '<tr data-cell="' + esc(c.cell_id) + '">' +
       '<td class="mono"><b>' + esc(c.cell_id) + '</b></td>' +
       '<td><span class="status ' + c.state + '"' +
         (c.state === 'pending' && !c.book_count && !c.cell_empty
           ? ' title="这一格一本都没读到：要么是空架（点进去置空），要么拍糊了（重拍）"' : '') +
         '><i class="dot"></i>' + stateLabel(c) + '</span></td>' +
       '<td>' + bookCell(c) + '</td>' +
-      '<td><span class="num ' + (c.pending_count ? 'warn' : 'zero') + '">' + (c.pending_count || '—') + '</span></td>' +
-      '<td><span class="num ' + (c.unreadable_count ? 'warn' : 'zero') + '">' + (c.unreadable_count || '—') + '</span></td>' +
+      '<td><span class="num ' + (c.pending_count ? 'warn' : 'zero') + '">' + countCell(c, c.pending_count) + '</span></td>' +
+      /* 这一列的数（每格标了几条「需要现场核查」）页面暂时拿不到：
+         接口响应里有这个字段，但页面取数那一层没把它透出来。
+         拿不到就不写，一律 — 并说明原因 —— 写 0 等于在说"这格没有要跑架子的书"。 */
+      '<td><span class="num na" title="这一格标了几条「需要现场核查」暂时取不到（页面取数那一层没透出这个数），所以不写 0 冒充">—</span></td>' +
       '<td style="color:var(--ink-3);font-size:12.5px">' + fmtTime(c.shot_at) + '</td>' +
       '<td><button class="link" data-go="' + esc(c.cell_id) + '">'
         + (c.state === 'unshot' ? '打开' : c.state === 'processing' ? '查看' : '复核') + '</button></td>' +
-    '</tr>').join('');
+    '</tr>';
+  }).join('');
 
   $('rows').querySelectorAll('tr[data-cell]').forEach(tr => {
     tr.onclick = () => openCell(tr.dataset.cell);
@@ -341,7 +374,7 @@ async function loadLedger() {
       '<div class="note gray">这一面<b>没有馆方清单</b>，只能记录读到什么，判不了缺不缺。' +
       '（现有馆方导出里不含 ' + esc(sideCode) + ' 这一面；拿到对应类目的导出后直接换上即可。）<br>' +
       '读到 <b>' + d.read_volumes + '</b> 本 / <b>' + d.read_titles + '</b> 种。' +
-      (d.pending ? ' 其中 <b>' + d.pending + '</b> 条标了读不出。' : '') +
+      (d.pending ? ' 其中 <b>' + d.pending + '</b> 条标了「需要现场核查」（有书，但号没读全）。' : '') +
       '</div>';
     return;
   }
@@ -353,13 +386,13 @@ async function loadLedger() {
   // 按「册」看覆盖：馆方这份导出全部是「在馆 / 可借」，所以册数就是**架上应有多少本**。
   // 差值只能说明"还有多少没读到"，不能直接叫漏读 —— 它混了三件事：
   //   ① 真漏读（拍糊、书挡住、分割漏一本） ② 真丢书 ③ 拍漏了整个格（但下面已判清点完才到这儿）
-  // 标了「读不出」的条数也算在这里面：那是有书、只是号读不出来。
+  // 标了「需核查」的条数也算在这里面：那是有书、只是号没读全。
   const catVol = d.catalog_volumes || 0;
   const readVol = d.read_volumes || 0;
   const notRead = Math.max(0, catVol - readVol);
   const cover = catVol ? Math.round(readVol * 100 / catVol) : null;
   const volNote = d.pending
-    ? ' 其中标了「读不出」的 ' + d.pending + ' 条也在差里（有书，只是号读不出来）。'
+    ? ' 其中标了「需要现场核查」的 ' + d.pending + ' 条也在差里（有书，只是号没读全）。'
     : '';
 
   box.innerHTML =

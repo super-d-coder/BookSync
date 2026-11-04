@@ -69,6 +69,16 @@ class ScanListOut(BaseModel):
     page_size: int
 
 
+class ManualBookIn(BaseModel):
+    call_no: str = Field(description="补录的索书号，如 `I247.57/Z318`；可带卷次 `(27)`")
+    operator: Optional[str] = None
+
+
+class ManualBookOut(BaseModel):
+    obs_id: int
+    call_no: str
+
+
 class ReadingOut(BaseModel):
     obs_id: int
     x: float = Field(description="图片横坐标。**唯一锚点** —— 前端按它排序、定位")
@@ -80,6 +90,16 @@ class ReadingOut(BaseModel):
                           " 只用于显示和「去架子上找哪一本」；`call_no` 不含它，"
                           "对账也不看它（两边都剥括号内容）。")
     title: Optional[str] = None
+    title_catalog: Optional[str] = Field(
+        None, description="按索书号从馆藏清单反查到的题名；查不到 / 一号多名给 null。"
+                          "**和 `title` 可能不一样**：`title` 是识别原文，这个是书上真正印的名字。")
+    title_from_catalog: bool = Field(
+        False, description="true = 清单题名可以直接当书名显示（两者够像，或识别为空）；"
+                           "false = 清单题名只作提示 —— 例如同一索书号下是一整套书的不同卷，"
+                           "清单只登记了其中一卷，照抄会把整排都标成同一本书。")
+    source: str = Field("ocr", description="`ocr` = 引擎读出来的；`manual` = 人补录的。"
+                                        "**只有 manual 允许删除** —— 识图只会少读不会多读，"
+                                        "删掉一条 ocr 读数等于抹掉\"读到过\"这件事。")
     complete: bool = Field(description="cls 和 cutter 都有")
     cls_conf: Optional[float] = None
     cutter_conf: Optional[float] = None

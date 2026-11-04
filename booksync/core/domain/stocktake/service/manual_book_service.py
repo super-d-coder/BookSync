@@ -1,0 +1,99 @@
+# -*- coding: utf-8 -*-
+"""人工补录 / 删除读数。
+
+**为什么需要它**：识图只会**少读**（书贴得太紧、书标被挡、分割漏掉），不会多读。
+所以复核页必须能补一本漏掉的书；补错了（索书号打错、或者根本没这本书）要能删掉。
+
+两条规矩：
+
+1. **补录 = 一条 `source='manual'` 的读数 + 一条 `correct` 处置。**
+   状态显示「已改号」不是障眼法：这条号确实是人给的，不是引擎读的。
+   题名照样走馆藏清单反查（`ITitleLookupPort`），查不到就先空着，界面还会再查一次。
+2. **只有 `manual` 能删。** 删一条 `ocr` 读数等于把"这本书当时被读到了"这件事抹掉 ——
+   那不是纠错，是毁证据。服务层拦一道，SQL 里再写一遍条件（`DELETE ... AND source='manual'`），
+   两道都拦得住才算数。
+"""
+from typing import Optional
+
+from ..adapter.port import IScanRepository, ITitleLookupPort
+from ..model.entity import Scan, ScanStatus
+from ..model.enums import ActionType
+from ....types.exception import InvalidInputError, NotFoundError
+from .action_service import CALL_NO_RE, ActionService
+from ..model.title_text import split_call
+
+MANUAL = "manual"
+OCR = "ocr"
+
+
+class ManualBookService:
+    def __init__(self, scans: IScanRepository, titles: ITitleLookupPort,
+                 actions: ActionService):
+        self.scans = scans
+        self.titles = titles
+        self.actions = actions
+
+    # ── 补录 ──
+
+    def add(self, scan_id: int, call_no: str,
+            operator: Optional[str] = None) -> int:
+        """补一本书，返回 obs_id。状态立刻是「已改号」（因为记了一条 correct）。"""
+        scan = self._require_done(scan_id)
+        raw = self._normalize(call_no)
+        if not CALL_NO_RE.match(raw):
+            raise InvalidInputError(
+                f"索书号格式不对：{raw or '（空）'}（应以类号开头，如 I247.57/Z318）")
+
+        base, vol = split_call(raw)
+        if not base:
+            raise InvalidInputError("索书号解析不出来，至少要「分类号/种次号」")
+        cls, _, cutter = base.partition("/")
+        if not cls or not cutter:
+            raise InvalidInputError("分类号和种次号都要有，例如 I247.57/Z318")
+
+        # 题名照旧从馆藏清单反查；查不到就先空着（接口层还会再查一次）
+        title = self.titles.title_of(base, vol) or ""
+
+        obs_id = self.scans.add_observation(
+            scan_id, self.scans.next_x(scan.scan_id or scan_id),
+            cls, cutter, vol or None, title, source=MANUAL)
+        # 记一条「改号」：号是人给的，这是事实，不是伪装。
+        self.actions.record(scan.scan_id or scan_id, obs_id, ActionType.CORRECT,
+                            corrected_call_no=raw, operator=operator,
+                            note="人工补录（识别漏读）")
+        return obs_id
+
+    # ── 删除 ──
+
+    def remove(self, scan_id: int, obs_id: int,
+               operator: Optional[str] = None) -> None:
+        """删一条**人工补录**的读数。识别出来的书一律不许删。"""
+        self._require_done(scan_id)
+        src = self.scans.observation_source(obs_id)
+        if src is None:
+            raise NotFoundError(f"没有 obs_id={obs_id} 这条读数")
+        if src != MANUAL:
+            raise InvalidInputError(
+                "这条是识别出来的，不能删 —— 识图只会少读不会多读，"
+                "删掉它就等于抹掉了「这本书当时被读到了」这件事。"
+                "号码读错请用「改号」。")
+        if not self.scans.delete_observation(obs_id):
+            raise NotFoundError(f"obs_id={obs_id} 删除失败（可能已经被删过）")
+
+    # ── 内部 ──
+
+    def _require_done(self, scan_id: int) -> Scan:
+        scan = self.scans.get(scan_id)
+        if scan is None:
+            raise NotFoundError(f"没有 scan_id={scan_id}")
+        if scan.status is not ScanStatus.DONE:
+            raise InvalidInputError(
+                f"这一格还没识别完（当前 {scan.status.value}），不能补录/删除")
+        return scan
+
+    @staticmethod
+    def _normalize(call_no: str) -> str:
+        t = str(call_no or "").strip().upper()
+        t = t.replace("（", "(").replace("）", ")")
+        t = t.replace(" ", "")               # I247.57 / Z318 → I247.57/Z318
+        return t
