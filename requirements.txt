@@ -30,5 +30,12 @@ paddlepaddle>=3.0
 # 模型是 weights/spine_seg.onnx，导出命令见 recognizer/spine/seg.py 文件头。
 onnxruntime>=1.16
 
+# ── 默认 OCR 后端：onnxruntime + rapidocr（纯 CPU）──
+# 2026-11-04 主人拍板：**默认就走这条路**，GPU 要显式 BOOKSYNC_OCR_BACKEND=paddle。
+# 理由不是谁更快，是测试口径 —— 开发和部署都没有 N 卡，默认 GPU 时测出来的
+# 速度到现场不成立。走 rapidocr 自带的 PP-OCRv6 small ONNX，精度持平（1处理 21/32）。
+# ⚠ 它现在是**默认路径，不是可选项** —— 不装就识别不了（paddle 那条反而成了备用）。
+rapidocr>=3.0
+
 # ── 测试 ──
 pytest>=8.0

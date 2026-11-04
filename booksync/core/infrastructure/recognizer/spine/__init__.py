@@ -22,6 +22,8 @@
 from __future__ import annotations
 
 import hashlib
+import logging
+import os
 import time
 from pathlib import Path
 from typing import Optional
@@ -35,6 +37,8 @@ from . import read as R
 from . import rectify as X
 from .seg import SpineSegmenter
 
+log = logging.getLogger("booksync.recognizer")
+
 # 书标在书脊上的位置：贴着书脊下沿。0.62~1.0 覆盖实测的全部构图
 # （25A 系列标签在 0.74~0.93，34B 在 0.75~0.93）。
 LABEL_BAND = (0.62, 1.00)
@@ -44,12 +48,61 @@ LABEL_MAX_SIDE = 2600
 TITLE_MIN_SIDE = 640      # 书名本来字就大，不用放大太多（省一半时间）
 TITLE_MAX_SIDE = 1500
 
+OCR_PROFILE = (os.environ.get("BOOKSYNC_OCR_PROFILE") or "").strip().lower() or None
+"""None = 按设备自动选（GPU 用 medium / CPU 用 mobile），见 `read.default_profile()`。
+
+CPU 上 medium 一格要 9 分钟（2026-11-04 实测），所以自动降档；但在 GPU 上
+不要手动设成 mobile —— 精度会掉，而且 GPU 本来就不缺这点速度。"""
+
+SKIP_TITLE = (os.environ.get("BOOKSYNC_SKIP_TITLE") or "auto").strip().lower()
+"""`auto` = 只有降档（mobile/CPU）时才跳过书名那一趟。
+
+书名只是"人工核对时的线索"，不参与对账也不参与判错；而它要占掉第二趟整批
+OCR，在 CPU 上就是一半的时间。GPU 上留着（有它复核更快），CPU 上砍掉。"""
+
+TIMING = (os.environ.get("BOOKSYNC_TIMING") or "").strip().lower() in ("1", "true", "yes", "on")
+"""打开后每段耗时打一行 `[timing]` 日志（默认关闭）。
+
+2026-11-04 加的诊断开关：服务里比命令行慢 4 倍，分段计时是唯一能定位的办法。
+定位完可以留着 —— 不打开就零开销。"""
+
 
 def _decode(image: bytes) -> np.ndarray | None:
     buf = np.frombuffer(image, dtype=np.uint8)
     if buf.size == 0:
         return None
     return cv2.imdecode(buf, cv2.IMREAD_COLOR)
+
+
+def _skip_title(profile: str) -> bool:
+    """要不要跳过书名那一趟。`BOOKSYNC_SKIP_TITLE` 可强制 1/0。"""
+    v = SKIP_TITLE
+    if v in ("1", "true", "yes", "on"):
+        return True
+    if v in ("0", "false", "no", "off"):
+        return False
+    return profile == "mobile"          # auto：降档了才跳过
+
+
+def _shelf_levels(spines, height: int) -> int:
+    """图里有几层书。按书脊顶端 y 的直方图数"峰"。
+
+    一张合格的输入图只有一层（一格）。两层的时候下面那层必然被截断，
+    与其读出几十本错号，不如当场拒掉。阈值取保守值：至少 8 本才判，
+    每层至少占 12% 的书、且两层间隔 ≥ 2 个直方档。
+    """
+    if len(spines) < 8:
+        return 1
+    tops = np.array([sp.quad[:, 1].min() for sp in spines], dtype=np.float32)
+    hist, _ = np.histogram(tops, bins=10, range=(0, max(1, height)))
+    thr = max(2, int(len(spines) * 0.12))
+    levels, last = 0, -99
+    for i, v in enumerate(hist >= thr):
+        if v:
+            if i - last >= 2:
+                levels += 1
+            last = i
+    return max(1, levels)
 
 
 class SpineRecognizer:
@@ -71,17 +124,44 @@ class SpineRecognizer:
         self._seg: Optional[SpineSegmenter] = None
         self._imgsz = imgsz
         self._conf = conf
+        prof = OCR_PROFILE or R.default_profile()
+        log.info("spine 引擎：OCR 档位=%s，书名趟=%s，后端=%s（%s / %s）",
+                 prof, "关" if _skip_title(prof) else "开", R.BACKEND,
+                 "env" if OCR_PROFILE else "auto", SKIP_TITLE)
 
     # ── 端口 ────────────────────────────────────────────────
 
     def recognize(self, image: bytes, main_class: str = "J") -> RecognizedCell:
         t0 = time.time()
+        _t = [t0]
+
+        def _mark(what: str) -> None:
+            """分段计时。只在 BOOKSYNC_TIMING=1 时输出（默认关闭，零行为改变）。"""
+            if not TIMING:
+                return
+            now = time.time()
+            log.warning("[timing] %-14s %.2fs（累计 %.2fs）", what, now - _t[0], now - t0)
+            _t[0] = now
+
         bgr = _decode(image)
         if bgr is None:
             raise ValueError("图片解不开（不是有效的 jpg/png）")
+        profile = OCR_PROFILE or R.default_profile()
+        _mark("decode")
 
         seg = self._segmenter()
         spines = seg(bgr)
+        _mark("分割 %d本" % len(spines))
+
+        # 一张图只该有一格（一层）。拍出两层来的话，下面那层的书脊被图底截断，
+        # 书标带取不到 → 会产出几十本"有书没号"的垃圾，而且**一声不吭**。
+        # 实测 25A-6-2（4624×3468，两层）：切出 67 本，后 24 本全错。
+        # 宁可拒掉让人重拍，也不能交一份看起来正常的错结果。
+        lvl = _shelf_levels(spines, bgr.shape[0])
+        if lvl >= 2:
+            raise ValueError(
+                "这张图里有 %d 层书（切出 %d 本）。系统一次只认一格 —— "
+                "请重拍时只框住一层，或先裁成一格的图。" % (lvl, len(spines)))
 
         # ── 第一趟：书标带，专门读索书号 ──
         # 为什么不整条书脊一次读完：整条读完要把 2100px 压进 2400px 的长边，
@@ -90,8 +170,9 @@ class SpineRecognizer:
         label_crops = [self._crop(sp, bgr, LABEL_BAND, LABEL_MIN_SIDE, LABEL_MAX_SIDE)
                        for sp in spines]
         valid = [(i, c) for i, c in enumerate(label_crops) if c is not None]
-        pages = R.read([c for _, c in valid])
+        pages = R.read([c for _, c in valid], profile=profile)
         tok_map = {i: pages[k] for k, (i, _) in enumerate(valid)}
+        _mark("首趟 %d本" % len(valid))
 
         parsed = []
         retry_idx, retry_crops = [], []
@@ -105,7 +186,9 @@ class SpineRecognizer:
                     retry_idx.append(i)
                     retry_crops.append(c2)
 
-        for i, toks in zip(retry_idx, R.read(retry_crops)):
+        _retry_pages = R.read(retry_crops, profile=profile)
+        _mark("重试 %d本" % len(retry_crops))
+        for i, toks in zip(retry_idx, _retry_pages):
             p_old, toks_old = parsed[i]
             p_new = P.parse(toks, main_class)
             parsed[i] = (P.Parsed(          # 只补缺的那一半，已读到的不被覆盖
@@ -126,7 +209,9 @@ class SpineRecognizer:
                 c = self._crop(spines[i], bgr, LABEL_BAND, LABEL_MIN_SIDE, LABEL_MAX_SIDE)
                 if c is not None:
                     clahe_crops.append(R.clahe(c))
-            for i, toks in zip(still, R.read(clahe_crops)):
+            _clahe_pages = R.read(clahe_crops, profile=profile)
+            _mark("CLAHE %d本" % len(clahe_crops))
+            for i, toks in zip(still, _clahe_pages):
                 p_old, toks_old = parsed[i]
                 p_new = P.parse(toks, main_class)
                 parsed[i] = (P.Parsed(
@@ -140,17 +225,27 @@ class SpineRecognizer:
                 ), toks_old + toks)
 
         # ── 第二趟：书脊上部，专门读书名（低分辨率，只为"人核对时有线索"）──
-        title_crops = [self._crop(sp, bgr, TITLE_BAND, TITLE_MIN_SIDE, TITLE_MAX_SIDE)
-                       for sp in spines]
-        valid_t = [(i, c) for i, c in enumerate(title_crops) if c is not None]
-        tpages = R.read([c for _, c in valid_t])
-        titles = {i: p for (i, _), p in zip(valid_t, tpages)} if valid_t else {}
+        # CPU 上这一趟要占掉整格一半的时间（2026-11-04 实测），而书名不参与
+        # 对账也不参与判错 → 降档时默认跳过，读完的号一个不少。
+        titles = {}
+        if not _skip_title(profile):
+            title_crops = [self._crop(sp, bgr, TITLE_BAND, TITLE_MIN_SIDE, TITLE_MAX_SIDE)
+                           for sp in spines]
+            valid_t = [(i, c) for i, c in enumerate(title_crops) if c is not None]
+            tpages = R.read([c for _, c in valid_t], profile=profile)
+            _mark("书名 %d本" % len(valid_t))
+            titles = {i: p for (i, _), p in zip(valid_t, tpages)} if valid_t else {}
 
+        # 跳过书名趟时，书名也**不许**从书标带的碎片里拼出来：
+        # 那上面只有索书号，硬凑出来的是 `M000` / `CML` / `woob` 这种噪声，
+        # 复核的人会把它当成真的书名看（2026-11-04 实测反馈）。
         books = tuple(
-            self._to_book(sp, p, toks, titles.get(i, []))
+            self._to_book(sp, p, toks, titles.get(i, []),
+                          keep_title=not _skip_title(profile))
             for i, (sp, (p, toks)) in enumerate(zip(spines, parsed)))
         books = self._drop_slivers(books, spines)
         code, bpx = self._cell_code(image)
+        _mark("条码 %s" % (code or "无"))
 
         return RecognizedCell(
             cell_code=code,
@@ -210,7 +305,7 @@ class SpineRecognizer:
         return P.normalize(best.text)[:40] or None
 
     def _to_book(self, sp, p: P.Parsed, toks: list[P.Tok],
-                 title_toks: list[P.Tok]) -> RecognizedBook:
+                 title_toks: list[P.Tok], keep_title: bool = True) -> RecognizedBook:
         frags = tuple(SeenText(x=float(sp.x), text=t.text, score=float(t.score))
                       for t in toks)
         return RecognizedBook(
@@ -225,7 +320,7 @@ class SpineRecognizer:
             cls_conf=p.cls_conf,
             cutter_conf=p.cutter_conf,
             volume=p.volume,
-            title=self._pick_title(title_toks) or p.title,
+            title=(self._pick_title(title_toks) or p.title) if keep_title else None,
             fragments=frags,
             alternatives=(),
             # 这本书的 **mask 轮廓**（原图像素，沿书脊真实边缘的多边形）——

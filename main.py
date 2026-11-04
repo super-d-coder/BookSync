@@ -38,6 +38,12 @@ def _has_deps() -> bool:
         import uvicorn  # noqa: F401
         import cv2  # noqa: F401
         import zxingcpp  # noqa: F401
+        # 默认 OCR 后端是 onnx（CPU），它靠 rapidocr。不查这一项的话，
+        # 一个"看着依赖都齐"的环境会正常起服务、第一批照片才炸在 worker 里。
+        # 走 GPU 的人（BOOKSYNC_OCR_BACKEND=paddle）可以不管这一项，
+        # 但那时缺 paddle 也会同样炸，所以这里按**默认配置**查。
+        if (os.environ.get("BOOKSYNC_OCR_BACKEND") or "onnx").strip().lower() == "onnx":
+            import rapidocr  # noqa: F401
         return True
     except Exception:
         return False
@@ -54,12 +60,46 @@ def _pick_python() -> Path | None:
     return None
 
 
-def _free_port(start: int = 8000, tries: int = 20) -> int:
-    for p in range(start, start + tries):
-        with socket.socket() as s:
-            if s.connect_ex(("127.0.0.1", p)) != 0:
-                return p
-    return start
+def _port_busy(port: int) -> bool:
+    with socket.socket() as s:
+        s.settimeout(0.5)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def _probe(port: int) -> str:
+    """这个端口上是什么：'free' / 'booksync' / 'other'。
+
+    为什么要分辨：以前端口被占会自动往后挪（8000→8001），结果**开第二个实例
+    不报错、只是悄悄变慢** —— 每个进程都开 8 个 OCR 线程，两个一起跑速度掉
+    3~4 倍（实测同一张图 5.6s → 20.5s，2026-11-04 踩过）。
+    所以现在默认端口被占就退出，并且说清楚是被谁占的。
+    """
+    if not _port_busy(port):
+        return "free"
+    import json
+    import urllib.request
+    try:
+        with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/api/v1/rounds", timeout=1.5) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        # BookSync 的 /rounds 返回列表，元素带 round_id
+        if isinstance(data, list) and (not data or "round_id" in data[0]):
+            return "booksync"
+    except Exception:                        # noqa: BLE001
+        pass
+    return "other"
+
+
+def _find_running(start: int = 8000, end: int = 8010):
+    """机器上是不是已经有一个 BookSync 在跑？返回它的端口，没有就 None。
+
+    **不管你想开在哪一个端口**，只要已经有一个在跑就拒绝 —— 否则
+    `--port 8001` 就成了后门，照样两个进程抢 CPU。
+    """
+    for p in range(start, end + 1):
+        if _port_busy(p) and _probe(p) == "booksync":
+            return p
+    return None
 
 
 def main() -> int:
@@ -92,7 +132,23 @@ def main() -> int:
     port = 8000
     if "--port" in args:
         port = int(args[args.index("--port") + 1])
-    port = _free_port(port)
+
+    # 端口被占就退出，**不自动往后挪**：两个实例会各开 8 个 OCR 线程抢 CPU，
+    # 速度掉 3~4 倍，而且界面上完全看不出来（只会觉得"今天特别慢"）。
+    running = _find_running()
+    if running is not None:
+        print("=" * 56)
+        print(f"  已经有一个 BookSync 在跑（端口 {running}）—— 不重复启动。")
+        print("  两个进程会各开 8 个 OCR 线程抢 CPU，速度掉 3~4 倍。")
+        print("  先停掉那个（它的窗口按 Ctrl+C），再运行这一个。")
+        print("=" * 56)
+        return 1
+    if _port_busy(port):
+        print("=" * 56)
+        print(f"  端口 {port} 被别的程序占用了。")
+        print(f"  换一个端口：python main.py --port {port + 1}")
+        print("=" * 56)
+        return 1
 
     sys.path.insert(0, str(ROOT))
     if hasattr(sys.stdout, "reconfigure"):
