@@ -193,12 +193,15 @@ def build_router(*, query: QueryService, scan_service: ScanService,
     async def submit_scan(
         image: UploadFile = File(..., description="原始照片"),
         operator: Optional[str] = Form(None, description="谁拍的"),
+        manual_code: Optional[str] = Form(None, description="无码时采用的格位码"),
     ) -> SubmitOut:
         raw = await image.read()
         if not raw:
             raise HTTPException(400, "上传的文件是空的")
         try:
-            scan = scan_service.submit(raw, operator=operator)
+            scan = scan_service.submit(raw, operator=operator, manual_code=manual_code)
+        except InvalidInputError as e:
+            raise HTTPException(e.http_status, e.message)
         except DuplicateImageError as e:
             raise HTTPException(e.http_status, f"{e.message}（scan_id={e.scan_id}）")
         except Exception as e:                      # noqa: BLE001

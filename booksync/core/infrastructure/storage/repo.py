@@ -219,6 +219,34 @@ class SqliteScanRepository:
             " WHERE scan_id=?", (cell_id, scan_id))
         self.conn.commit()
 
+    def field_candidates(self, round_id: int, side: Optional[str] = None) -> Tuple[dict, ...]:
+        rows = self.conn.execute("""
+            WITH valid AS (
+                SELECT a.* FROM actions a
+                WHERE a.type != 'revoke' AND NOT EXISTS (
+                    SELECT 1 FROM actions r WHERE r.type='revoke' AND r.revokes=a.action_id)
+            )
+            SELECT o.obs_id, o.scan_id, o.x, o.cls_raw, o.cutter_raw,
+                   o.volume_raw, o.title_raw, c.code AS cell_code,
+                   k.stack_no || si.code AS side_code,
+                   (SELECT v.type FROM valid v WHERE v.obs_id=o.obs_id
+                    ORDER BY v.action_id DESC LIMIT 1) AS action_type,
+                   (SELECT v.action_id FROM valid v WHERE v.obs_id=o.obs_id
+                    ORDER BY v.action_id DESC LIMIT 1) AS action_id,
+                   (SELECT v.corrected_call_no FROM valid v WHERE v.obs_id=o.obs_id
+                    AND v.type IN ('correct','wrong_shelf')
+                    AND v.corrected_call_no IS NOT NULL ORDER BY v.action_id DESC LIMIT 1)
+                    AS corrected_call_no
+            FROM observations o JOIN scans s ON s.scan_id=o.scan_id
+            JOIN cells c ON c.cell_id=s.cell_id
+            JOIN sides si ON si.side_id=c.side_id JOIN stacks k ON k.stack_id=si.stack_id
+            WHERE s.round_id=? AND s.status='done'
+              AND (? IS NULL OR k.stack_no || si.code=?)
+              AND EXISTS (SELECT 1 FROM actions a WHERE a.obs_id=o.obs_id AND a.type='unreadable')
+            ORDER BY k.stack_no, si.code, c.col_no, c.row_no, o.x, o.obs_id
+        """, (round_id, side, side)).fetchall()
+        return tuple(dict(r) for r in rows)
+
     def observations_of(self, scan_id: int) -> Tuple[Observation, ...]:
         rows = self.conn.execute(
             "SELECT * FROM observations WHERE scan_id=? ORDER BY x", (scan_id,))

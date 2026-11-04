@@ -51,6 +51,22 @@ class QueryService:
         self.scans = scans
         self.locations = locations
 
+    def field_checks(self, round_id: int, side: Optional[str] = None,
+                     page: int = 1, page_size: int = 30, include_resolved: bool = False) -> dict:
+        if not any(r.round_id == round_id for r in self.scans.list_rounds()):
+            raise NotFoundError(f"round_id={round_id} 不存在")
+        side = side.strip().upper() if side else None
+        if side:
+            self._find_side(side)
+        page = max(1, int(page))
+        page_size = max(1, min(100, int(page_size)))
+        rows = self.scans.field_candidates(round_id, side)
+        pending = sum(r['action_type'] == 'unreadable' for r in rows)
+        items = [r for r in rows if include_resolved or r['action_type'] == 'unreadable']
+        start = (page - 1) * page_size
+        return dict(round_id=round_id, total=len(items), pending=pending,
+                    page=page, page_size=page_size, items=items[start:start + page_size])
+
     # ── 列表 ────────────────────────────────────────────────
 
     def list_scans(self, round_id: Optional[int] = None, status: Optional[str] = None,

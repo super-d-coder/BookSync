@@ -7,7 +7,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, HTTPException, Query
 
-from ...api.schemas import (ExtraBookOut, GridCellOut, GridOut, GridStatsOut,
+from ...api.schemas import (FieldCheckListOut, ExtraBookOut, GridCellOut, GridOut, GridStatsOut,
                             HealthOut, MissingBookOut, OpenRoundIn, ProgressOut,
                             RoundListItemOut, RoundOut, SuggestItemOut,
                             ScanDetailOut, SideDetailOut,
@@ -38,6 +38,18 @@ def build_router(*, query: QueryService, scans: IScanRepository,
     from .scan_controller import detail_out          # 复用同一套序列化
 
     r = APIRouter(prefix="/api/v1", tags=["meta"])
+
+    @r.get("/field-checks", response_model=FieldCheckListOut, summary="本轮需要现场核查的书")
+    def field_checks(round_id: Optional[int] = Query(None),
+                     side: Optional[str] = Query(None),
+                     page: int = Query(1, ge=1),
+                     page_size: int = Query(30, ge=1, le=100),
+                     include_resolved: bool = Query(False)) -> FieldCheckListOut:
+        try:
+            return FieldCheckListOut(**query.field_checks(
+                _resolve_round(scans, round_id), side, page, page_size, include_resolved))
+        except NotFoundError as e:
+            raise HTTPException(e.http_status, e.message)
 
     # ── 健康 ──
 

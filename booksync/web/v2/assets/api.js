@@ -771,7 +771,30 @@ window.API = (() => {
     return { book };
   }
 
+  async function getFieldChecks({roundId, side, page=1, includeResolved=false}={}) {
+    const q = new URLSearchParams({page, include_resolved:includeResolved});
+    if (roundId) q.set('round_id', roundId);
+    if (side) q.set('side', side);
+    const d = await req('/field-checks?' + q);
+    if (d.httpError) return d;
+    return {roundId:d.round_id, total:d.total, pending:d.pending, page:d.page,
+      pageSize:d.page_size, items:d.items.map(x => ({obsId:x.obs_id, scanId:x.scan_id,
+        cellCode:x.cell_code, sideCode:x.side_code, volume:x.volume_raw, title:x.title_raw,
+        callNo:x.corrected_call_no || [x.cls_raw,x.cutter_raw].filter(Boolean).join('/'),
+        actionType:x.action_type, actionId:x.action_id}))};
+  }
+  async function fieldAction(item, type, callNo) {
+    return req(`/scans/${item.scanId}/observations/${item.obsId}/actions`, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({type, corrected_call_no:callNo || null, operator:'现场核查'})});
+  }
+  async function undoFieldAction(item) {
+    return req(`/scans/${item.scanId}/actions/${item.actionId}/revoke`, {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({operator:'现场核查'})});
+  }
+
   return {
+    getFieldChecks, fieldAction, undoFieldAction,
     getRounds, getGrid, getCell, getScan, getCellActions, getSides, getSideDetail,
     updateBook, setBookStatus, setCellStatus, markUnreadable, markEmpty, createCapture,
     updateCellNote, addBook, deleteBook, resetMock,

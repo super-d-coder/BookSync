@@ -339,3 +339,27 @@ class GridOut(BaseModel):
     side_code: str
     stats: GridStatsOut
     cells: List[GridCellOut]
+
+
+class FieldCheckItemOut(BaseModel):
+    obs_id: int
+    scan_id: int
+    x: float
+    cls_raw: Optional[str] = None
+    cutter_raw: Optional[str] = None
+    volume_raw: Optional[str] = None
+    title_raw: Optional[str] = None
+    cell_code: str
+    side_code: str
+    action_type: Optional[str] = None
+    action_id: Optional[int] = None
+    corrected_call_no: Optional[str] = None
+
+
+class FieldCheckListOut(BaseModel):
+    round_id: int
+    total: int
+    pending: int
+    page: int
+    page_size: int
+    items: List[FieldCheckItemOut]
