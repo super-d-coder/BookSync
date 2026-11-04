@@ -13,7 +13,8 @@ from ...api.schemas import (FieldCheckListOut, ExtraBookOut, GridCellOut, GridOu
                             ScanDetailOut, SideDetailOut,
                             SideListOut, SideOut, SuggestOut)
 from ...domain.stocktake.adapter.port import (ILocationRepository,
-                                              IScanRepository)
+                                              IScanRepository,
+                                              ITitleLookupPort)
 from ...domain.stocktake.service.query_service import QueryService
 from ...domain.stocktake.service.reconcile_service import ReconcileService
 from ...types.constants import now_iso
@@ -32,7 +33,8 @@ def _side_out(r) -> SideOut:
 
 def build_router(*, query: QueryService, scans: IScanRepository,
                  locations: ILocationRepository, engine: str,
-                 reconcile: ReconcileService) -> APIRouter:
+                 reconcile: ReconcileService,
+                 titles: Optional[ITitleLookupPort] = None) -> APIRouter:
     from .scan_controller import detail_out          # 复用同一套序列化
 
     r = APIRouter(prefix="/api/v1", tags=["meta"])
@@ -128,7 +130,7 @@ def build_router(*, query: QueryService, scans: IScanRepository,
         v = query.cell_now(code, round_id=round_id)
         if v is None:
             raise HTTPException(404, f"系统里没有 {code} 这一格，或者现在没有进行中的轮次")
-        return detail_out(v)
+        return detail_out(v, titles)
 
     # ── 面级对账（管理端主视图）──
 

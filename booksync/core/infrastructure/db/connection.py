@@ -102,6 +102,7 @@ def init_schema(conn: sqlite3.Connection) -> None:
     _migrate_actions(conn)
     _migrate_observations_outline(conn)
     _migrate_observations_volume(conn)
+    _migrate_observations_source(conn)
     conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
     conn.commit()
 
@@ -209,6 +210,21 @@ def _migrate_observations_outline(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE observations ADD COLUMN outline TEXT")
     conn.commit()
     logging.getLogger("booksync").info("observations 迁移完成：已补 outline 列")
+
+
+def _migrate_observations_source(conn: sqlite3.Connection) -> None:
+    """给老库的 `observations` 补 `source` 列（`ocr` / `manual`）。
+
+    老数据全是引擎读出来的，默认值就是 `ocr` —— 不用回填。
+    这一列决定"这条读数能不能删"：只有人工补录的能删。
+    """
+    if not _has_column(conn, "observations", "scan_id"):
+        return
+    if _has_column(conn, "observations", "source"):
+        return
+    conn.execute("ALTER TABLE observations ADD COLUMN source TEXT NOT NULL DEFAULT 'ocr'")
+    conn.commit()
+    logging.getLogger("booksync").info("observations 迁移完成：已补 source 列")
 
 
 def _migrate_observations_volume(conn: sqlite3.Connection) -> None:

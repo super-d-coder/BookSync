@@ -256,11 +256,45 @@ class SqliteScanRepository:
             cutter_raw=r["cutter_raw"], cutter_conf=r["cutter_conf"],
             volume_raw=r["volume_raw"],
             title_raw=r["title_raw"],
+            source=r["source"] or "ocr",
             alternatives=tuple(json.loads(r["alternatives"] or "[]")),
             # 老数据 / real 引擎没有四边形 → 空元组，前端按"画不了"处理
             outline=tuple((float(p[0]), float(p[1]))
                           for p in json.loads(r["outline"] or "[]")),
         ) for r in rows)
+
+    def add_observation(self, scan_id: int, x: float,
+                        cls: Optional[str], cutter: Optional[str],
+                        volume: Optional[str], title: Optional[str],
+                        source: str = "manual") -> int:
+        cur = self.conn.execute(
+            "INSERT INTO observations(scan_id, x, cls_raw, cutter_raw, volume_raw,"
+            " title_raw, alternatives, outline, source)"
+            " VALUES(?,?,?,?,?,?,'[]','[]',?)",
+            (scan_id, x, cls, cutter, volume, title, source))
+        self.conn.commit()
+        return int(cur.lastrowid)
+
+    def observation_source(self, obs_id: int) -> Optional[str]:
+        row = self.conn.execute(
+            "SELECT source FROM observations WHERE obs_id=?", (obs_id,)).fetchone()
+        return (row["source"] or "ocr") if row else None
+
+    def delete_observation(self, obs_id: int) -> bool:
+        # 只删 source='manual'；SQL 里再写一遍条件，防止调用方绕过服务层判断。
+        # 先删处置（actions.obs_id 有外键），再删读数。
+        with self.conn.transaction() as c:
+            c.execute("DELETE FROM actions WHERE obs_id=?", (obs_id,))
+            cur = c.execute(
+                "DELETE FROM observations WHERE obs_id=? AND source='manual'",
+                (obs_id,))
+            return cur.rowcount > 0
+
+    def next_x(self, scan_id: int) -> float:
+        row = self.conn.execute(
+            "SELECT COALESCE(MAX(x), 0) AS mx FROM observations WHERE scan_id=?",
+            (scan_id,)).fetchone()
+        return float(row["mx"]) + 1.0
 
     def done_cells_by_side(self, round_id: int) -> dict:
         """本轮每个面有几个格**已经有结论**：{'21A': 12, ...}。一次查完 130 个面。

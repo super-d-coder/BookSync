@@ -1,0 +1,71 @@
+{
+  "cell_id": "25A-2-2",
+  "image": "data/book/25A2-2.jpg",
+  "scope": "中间一层（上下两层被裁切，未计入）",
+  "true_count": 23,
+  "true_count_note": "实物从左到右 23 本，与 scan_id=3 的 23 条读数一一对应；没有发现被遮挡到完全看不见的书。",
+  "truth_source": "2026-11-03 人工核对：原图按书标带裁切、放大 4~8 倍逐本读；第 8 本另做了旋转+对比度增强复核",
+  "read_method_of_source": "只看书标贴纸上的印刷/手写文字，不参考机器读数（机器读数仅用于事后比对，记在 notes）",
+  "books": [
+    { "seq": 1,  "title": "贪恋半夏的时光", "call_no": "I247.57/Z873B", "readable": "正常" },
+    { "seq": 2,  "title": "贪恋半夏的时光", "call_no": "I247.57/Z873B", "readable": "正常" },
+    { "seq": 3,  "title": "南国佳人", "call_no": "I247.57/Z874A", "readable": "正常" },
+    { "seq": 4,  "title": "南国佳人", "call_no": "I247.57/Z874A", "readable": "正常" },
+    { "seq": 5,  "title": "蛋镇电影院", "call_no": "I247.57/Z874B", "readable": "正常" },
+    { "seq": 6,  "title": "蛋镇电影院", "call_no": "I247.57/Z874B", "readable": "正常" },
+    { "seq": 7,  "title": "荒人手记", "call_no": "I247.57/Z877", "readable": "勉强" },
+    { "seq": 8,  "title": "荒人手记", "call_no": "I247.57/Z877", "readable": "勉强" },
+    { "seq": 9,  "title": "乔家大院·第二部", "call_no": "I247.57/Z882 (2)", "readable": "正常" },
+    { "seq": 10, "title": "乔家大院·第二部", "call_no": "I247.57/Z882 (2)", "readable": "正常" },
+    { "seq": 11, "title": "旱魃", "call_no": "I247.57/Z884", "readable": "正常" },
+    { "seq": 12, "title": "旱魃", "call_no": "I247.57/Z884", "readable": "正常" },
+    { "seq": 13, "title": "莉莉姨妈的细小南方", "call_no": "I247.57/Z888", "readable": "正常" },
+    { "seq": 14, "title": "莉莉姨妈的细小南方", "call_no": "I247.57/Z888", "readable": "正常" },
+    { "seq": 15, "title": "恋爱中的翡翠", "call_no": "I247.57/Z895A", "readable": "正常" },
+    { "seq": 16, "title": "恋爱中的翡翠", "call_no": "I247.57/Z895A", "readable": "正常" },
+    { "seq": 17, "title": "黑镜森林", "call_no": "I247.57/Z895B", "readable": "正常" },
+    { "seq": 18, "title": "外科风云（上）", "call_no": "I247.57/Z898 (1)", "readable": "正常" },
+    { "seq": 19, "title": "外科风云（上）", "call_no": "I247.57/Z898 (1)", "readable": "正常" },
+    { "seq": 20, "title": "外科风云（下）", "call_no": "I247.57/Z898 (2)", "readable": "正常" },
+    { "seq": 21, "title": "外科风云（下）", "call_no": "I247.57/Z898 (2)", "readable": "正常" },
+    { "seq": 22, "title": "一号嫌疑人", "call_no": "I247.57/Z905", "readable": "正常" },
+    { "seq": 23, "title": "一号嫌疑人", "call_no": "I247.57/Z905", "readable": "正常" }
+  ],
+  "notes": [
+    {
+      "seq": 8,
+      "field": "分类号",
+      "truth": "I247.57",
+      "model_said": "I241.51（cls_conf=0.947，同格其余 22 条都是 0.99+）",
+      "说明": "README §4④ 记的就是这一本。把书标旋转 90°、放大 8 倍并增强对比后可读出 1247.57：第 4 位是带横折的 7，不是 41；末两位是 57 不是 51。判定为模型错读，真值取 I247.57。"
+    },
+    {
+      "seq": 7,
+      "field": "书标可读性",
+      "说明": "第 7、8 两本的书标是手写体、墨色很浅，原分辨率下只能看出轮廓，需放大+增强才能读。所以 readable 记为「勉强」——不是看不清，但也不是一眼能读。"
+    },
+    {
+      "seq": 9,
+      "field": "书名",
+      "model_said": "大院 / 乔家（第 9、10 条）",
+      "truth": "乔家大院·第二部",
+      "说明": "这两本是盒装（书标贴在盒面），书名被盒子边缘切断，模型只读到后半截。索书号 Z882 (2) 读对了，判定不受影响。"
+    },
+    {
+      "seq": 12,
+      "field": "书名",
+      "model_said": "旱越",
+      "truth": "旱魃",
+      "说明": "书名一字之差，索书号 Z884 读对，判定不受影响。"
+    },
+    {
+      "seq": "全书",
+      "field": "本数",
+      "truth": 23,
+      "model_said": "23 条读数",
+      "说明": "条数与实物一致，本格没有漏读整本的情况。"
+    }
+  ],
+  "no_fabrication": true,
+  "fabrication_note": "所有 call_no 都来自原图书标；第 7、8 本虽模糊但可辨，未做任何推测填充。凡拿不准的可读性一律记「勉强」，没有一个「看不清」被写成确定值。"
+}

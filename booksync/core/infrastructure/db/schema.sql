@@ -138,7 +138,11 @@ CREATE TABLE IF NOT EXISTS observations (
   alternatives TEXT,                       -- JSON：歧义候选，给前端点选
   -- 这本书在原图上的四边形，JSON [[x,y]×4]（原图像素，顺时针）。
   -- spine 引擎给；real 引擎没有 → NULL，前端必须能降级。
-  outline      TEXT
+  outline      TEXT,
+  -- 来源：'ocr' = 引擎读出来的；'manual' = 人补录的（漏读那几本）。
+  -- **只有 manual 允许删除** —— 识图只会少读不会多读，删掉一条 ocr 读数
+  -- 等于把"读到过"这件事抹掉，那不是修错，是毁证据。
+  source       TEXT NOT NULL DEFAULT 'ocr'
 );
 
 -- 不加 UNIQUE(scan_id, x)：x 是浮点坐标，两条极近的记录会让整次扫描回滚。

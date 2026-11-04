@@ -103,10 +103,12 @@
                 font-size:11.5px; font-weight:600; letter-spacing:.2px; }
   .r .cn.none { color:var(--hint); font-weight:400; font-family:inherit; }
   .r .tt { color:var(--muted); font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .r .tt.none { color:#b9bfc9; font-style:italic; }
   .tag { font-size:11.5px; padding:1px 7px; border-radius:999px; }
   .tag.warn { background:var(--warn-soft); color:var(--warn); }
   .tag.plain { background:#eef0f3; color:var(--hint); }
   .tag.seen { background:var(--green-soft); color:var(--green); }
+  .tag.manual { background:#eef1ff; color:#4a56c8; margin-left:4px; font-style:normal; }
   .tag.shelf { background:var(--red-soft); color:var(--red); }
   .tag.ok { background:var(--green-soft); color:var(--green); }
 
@@ -138,6 +140,87 @@
            background:#0f172a; color:#fff; padding:8px 16px; border-radius:8px;
            font-size:13px; opacity:0; transition:opacity .18s; pointer-events:none; z-index:50; }
   .toast.show { opacity:.94; }
+  /* ── 索书号分段：点哪段改哪段 ──
+     整串输入框改一个字符要全删重打，所以把号拆成 分类号 / 种次号 / 卷次 三块。
+     每块的候选都带一句"为什么给你这个"，人能自己判断信不信。 */
+  .segbar { display:flex; align-items:center; gap:4px; flex-wrap:wrap; }
+  .seg { font-family:ui-monospace,Consolas,monospace; font-size:13px; font-weight:600;
+         padding:3px 8px; border:1px dashed var(--line); background:#fff; color:var(--text);
+         border-radius:5px; cursor:pointer; line-height:1.35; }
+  .seg:hover { border-color:var(--blue); color:var(--blue); background:#f7fbff; }
+  .seg.empty { color:var(--hint); font-weight:400; border-style:dotted; }
+  .sep-slash { color:var(--hint); font-family:ui-monospace,monospace; }
+  .seg-raw { font-size:11.5px; padding:3px 7px; border:0; background:none;
+             color:var(--hint); cursor:pointer; text-decoration:underline dotted; }
+  .seg-raw:hover { color:var(--blue); }
+  .segslot { width:100%; }
+  .segslot:empty { display:none; }
+  .segedit { width:100%; margin-top:7px; padding:8px 10px; border:1px solid var(--line);
+             border-radius:7px; background:#fff; }
+  .sedit-head { font-size:12px; color:var(--muted); margin-bottom:6px; }
+  .sedit-head .cur { margin-left:8px; color:var(--hint);
+                     font-family:ui-monospace,Consolas,monospace; }
+  .sedit-cands { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:7px; }
+  .cand { display:flex; flex-direction:column; align-items:flex-start; gap:1px;
+          padding:4px 9px; border:1px solid var(--line); background:#fff; border-radius:5px;
+          cursor:pointer; font-family:ui-monospace,Consolas,monospace; font-size:12.5px; }
+  .cand:hover { border-color:var(--blue); background:#f7fbff; }
+  .cand b { font-weight:600; }
+  .sedit-row { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .segbox { padding:5px 9px; border:1px solid var(--line); border-radius:5px;
+            font-family:ui-monospace,Consolas,monospace; font-size:14px; width:170px; }
+  .segbox.wide { flex:1; min-width:240px; width:auto; }
+  .sedit-tip { font-size:11.5px; color:var(--hint); }
+  /* 补录弹窗：分段输入（分类号 / 种次号 / 卷次），下面一排可点的候选 */
+  .ab-row { display:flex; align-items:center; gap:6px; }
+  .ab-row .segbox { flex:1 1 0; width:auto; min-width:0; }
+  .ab-row .segbox.vol { flex:0 1 92px; }
+  .ab-sep { color:var(--hint); font-family:ui-monospace,Consolas,monospace; }
+  .ab-cands { display:flex; gap:6px; flex-wrap:wrap; min-height:34px; margin-top:8px; }
+  .ab-warn { font-size:11.5px; line-height:1.5; color:#b45309; margin-top:2px; }
+  /* 13 列正好排满：0-9 . - ⌫ 一行，26 个字母两行 */
+  .sedit-keys { display:grid; grid-template-columns:repeat(13, 1fr); gap:3px;
+                margin-top:7px; max-width:420px; }
+  .sedit-keys .key { padding:3px 0; text-align:center; }
+  .key { min-width:20px; padding:2px 4px; border:1px solid var(--line); background:#fafbfc;
+         border-radius:4px; font-family:ui-monospace,monospace; font-size:11.5px; cursor:pointer; }
+  .key:hover { background:#eef4ff; border-color:var(--blue); }
+  .sbtn { padding:3px 10px; border:1px solid var(--line); background:#fff; border-radius:5px;
+          font-size:12px; cursor:pointer; }
+  .sbtn:hover { border-color:var(--blue); color:var(--blue); }
+  .sedit-none { font-size:11.5px; color:var(--hint); }
+
+  /* 窄屏（现场用手机看这一页时）只做排版收敛，不改结构：
+     页脚按钮不换行压扁、四列网格收窄、编辑面板占满宽度。 */
+  @media (max-width: 720px) {
+    header { font-size: 12px; gap: 6px; padding: 6px 10px; }
+    header .sub { flex-basis: 100%; }
+    .ops { padding: 6px 10px; }
+    .gridhead, .r { grid-template-columns: 38px 128px minmax(0,1fr) 78px; gap: 6px; padding: 6px 10px; }
+    footer { flex-wrap: wrap; gap: 6px; padding: 7px 10px; }
+    footer button { white-space: nowrap; padding: 5px 10px; }
+    .segedit { padding: 7px 8px; }
+    .sedit-keys { max-width: 100%; }
+    .segbox { width: 40%; }
+
+    /* 窄屏下面板改成**底部抽屉**：它挂在当前行的操作条里，而列表本身是可滚区域，
+       照原样会被列表底部切掉一半 —— 键盘最后一行看不到、也点不到。
+       抽屉贴底、自己滚，键盘改成 7 列（键更大，站着用手指点也够得着）。 */
+    .segedit {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 60;
+      margin: 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+      border-radius: 12px 12px 0 0; border-left: 0; border-right: 0; border-bottom: 0;
+      box-shadow: 0 -10px 28px rgba(15,23,42,.20);
+      max-height: 64vh; overflow: auto;
+    }
+    .sedit-cands { gap: 5px; }
+    .cand { padding: 6px 10px; }
+    .sedit-row { gap: 5px; }
+    .sedit-keys { grid-template-columns: repeat(7, 1fr); gap: 4px; }
+    .sedit-keys .key, .sedit-keys .sbtn { min-height: 34px; font-size: 13px; }
+    .segslot { height: 0; overflow: visible; }
+  }
+
   [hidden] { display:none !important; }
 </style>
 </head>
@@ -149,7 +232,7 @@
   <span class="grow"></span>
   <span class="kbd">↑↓</span> 翻行
   <span class="kbd">空格</span> 对
-  <span class="kbd">R</span> 待去架子
+  <span class="kbd">R</span> 需要现场核查
   <span class="kbd">U</span> 撤销
   <span class="kbd">n</span> 下一本要看的
   <label style="margin-left:8px;color:var(--hint);font-size:12px">
@@ -187,14 +270,15 @@
   <span id="stat"></span>
   <span class="grow"></span>
   <button id="btn-next">下一个要看的</button>
-  <button id="btn-shelf">导出去架子清单</button>
+  <button id="btn-addbook" title="识别漏读时，手工补一本（补录的书可以删）">＋ 补一本</button>
+  <button id="btn-shelf">导出核查清单</button>
   <button id="btn-undo-cell" hidden>撤销「看完」</button>
   <button class="primary" id="btn-done">这一格看完了</button>
 </footer>
 
 <div class="toast" id="toast"></div>
 
-<script src="assets/api.js"></script>
+<script src="assets/api.js?v=20261104a"></script>
 <script>
 const APIV = window.API;
 const QS = new URLSearchParams(location.search);
@@ -213,16 +297,18 @@ const NL = String.fromCharCode(10);
    顺序有讲究：unreadable 是"最后一次结论"，压过前面的改号/确认；
    改号只要发生过就一直显示（先改号再确认，号不能退回引擎原文）。 */
 function rowState(b) {
-  if (b.actionType === 'unreadable') return { t: '待去架子', c: 'shelf' };
+  if (b.actionType === 'unreadable') return { t: '需要现场核查', c: 'shelf' };
   if (b.correctedCallNo)             return { t: '已改号', c: 'ok' };
   if (b.actionType === 'confirm')    return { t: '已确认', c: 'seen' };
   if (b.actionType === 'wrong_shelf')return { t: '错架', c: 'shelf' };
   if (b.actionType === 'reshelved')  return { t: '已归位', c: 'seen' };
   if (!b.complete)                   return { t: '有问题', c: 'warn' };
-  return { t: '系统默认正确', c: 'plain' };
+  // 「正确」只表示"读全了"（分类号 + 种次号都在），不做逐字核对、不看置信度、不查清单。
+  // 悬停一句话说清，免得人把它读成"已经核对过"。
+  return { t: '正确', c: 'plain', tip: '只表示分类号和种次号都读到了，没有逐字核对' };
 }
 /* 「还要人看」只有一种：读不全、且没给过任何结论。
-   标了「待去架子」的书已经有了结论（第 3 趟一起去架子），不算待办 ——
+   标了「需要现场核查」的书已经有了结论（第 3 趟一起去架子），不算待办 ——
    否则按 n 会一直跳回同一批书，底下的"待看"也永远清不到 0。 */
 const isTodo = b => !!b.needsReview;
 
@@ -297,12 +383,20 @@ async function load(keepId) {
   }
 }
 
-/* 完整索书号 = 号 + 卷次。**编辑框和「待去架子」清单必须用这个** ——
+/* 完整索书号 = 号 + 卷次。**编辑框和「需要现场核查」清单必须用这个** ——
    少一段卷次，人站到架子前就分不出 15 卷里的哪一本。
    注意：人改过的号（corrected）本身是整串、可能已含卷次，mapCell 会把 volume 置空，
    所以这里无条件拼接不会重复。 */
 function fullNo(b) {
   return (b.call_no || '') + (b.volume ? ' ' + b.volume : '');
+}
+
+/* 没查到 / 没读到书名时那一格显示什么。
+   就一句话，不解释原因 —— 号是人打的，打错了是人的事；
+   界面只负责说清"这格没有书名"，不在这儿做科普。 */
+function noTitleText(b) {
+  if (!b) return '';
+  return b.source === 'manual' ? '（查不到书名）' : '（没读到书名）';
 }
 
 /* ── 列表：全部书，每行状态，当前行展开操作条 ── */
@@ -347,37 +441,78 @@ function renderList() {
     updateStat();
     return;
   }
+  // 行数会变（删掉一条补录就少一行）。cur 还停在被删的那一行时就会越界，
+  // 后面 parseCall(rows[cur]) 直接炸 —— 先夹回范围内再画。
+  if (cur >= rows.length) cur = Math.max(0, rows.length - 1);
+  // 每次重画都以"库里现在的号"为起点；编辑中的临时值不跨行保留
+  seg = parseCall(rows[cur]);
+  origSeg = { cls: seg.cls, cut: seg.cut, vol: seg.vol };
+  segEditing = null;
+  segSnapshot = null;
+
   const box = $('rows');
   let html = '';
   rows.forEach((b, i) => {
     const st = rowState(b);
-    const cn = b.call_no;              // mapCell 已经取过 corrected（人改的号优先）
-    const vol = b.volume || '';        // 卷次（只有引擎读出来的才有；人改过的号里已含）
+    let cn = b.call_no;                // mapCell 已经取过 corrected（人改的号优先）
+    let vol = b.volume || '';          // 卷次（只有引擎读出来的才有；人改过的号里已含）
+    // 人改过的号是整串，卷次混在 call_no 里 —— 单拎出来用同一套卷次样式显示，
+    // 否则同一列里有的标黄、有的黑字，看着像两种东西。
+    if (!vol && b.correctedCallNo) {
+      const m = String(cn || '').match(/^(.*?)\s*([（(][^（）()]*[)）])\s*$/);
+      if (m && m[1].trim()) { cn = m[1].trim(); vol = m[2].trim(); }
+    }
     html += `<div class="r${i === cur ? ' on' : ''}" data-i="${i}">
       <span class="n">${i + 1}</span>
       <span class="cn ${cn ? '' : 'none'}">${esc(cn || '（无号）')}${
         vol ? `<i class="vol">${esc(vol)}</i>` : ''}</span>
-      <span class="tt">${esc(b.title || '')}</span>
-      <span><span class="tag ${st.c}">${st.t}</span></span>
+      <span class="tt${displayTitle(b) ? '' : ' none'}" title="${esc(titleTip(b))}">${
+        esc(displayTitle(b) || noTitleText(b))}</span>
+      <span><span class="tag ${st.c}" title="${esc(st.tip || '')}">${st.t}</span>${
+        b.source === 'manual'
+          ? '<i class="tag manual" title="人补录的（系统漏读）：号是人给的，位置未知；补错了可以删。">补录</i>'
+          : ''}</span>
     </div>`;
     if (i === cur) {
       // 有处置才给「撤销」：没处置时按了也没事发生，摆在那儿只会分散注意。
       // 撤销=追加一条 revoke（只追加，不删历史），走 setBookStatus(...,'pending')
+      //
+      // **补录的行不给撤销**：它的"已改号"不是从某个机器读数纠过来的，
+      // 撤销之后这条读数还在、号也还在，状态会变成「正确」—— 那等于说
+      // "机器读到它了"，而事实是机器根本没读到。要反悔只有「删掉这条补录」。
       const hasAct = !!(b.actionType || b.correctedCallNo);
+      const canUndo = hasAct && b.source !== 'manual';
+      const p = parseCall(b);
       html += `<div class="ops">
-        <input id="editbox" value="${esc(fullNo(b))}" placeholder="正确索书号，如 I247.57/Z318">
+        <div class="segbar">
+          <button class="seg${p.cls ? '' : ' empty'}" id="seg-cls" data-seg="cls"
+                  title="点一下改分类号">${esc(p.cls || '分类号')}</button>
+          <span class="sep-slash">/</span>
+          <button class="seg${p.cut ? '' : ' empty'}" id="seg-cut" data-seg="cut"
+                  title="点一下改种次号">${esc(p.cut || '种次号')}</button>
+          <button class="seg${p.vol ? '' : ' empty'}" id="seg-vol" data-seg="vol"
+                  title="点一下改卷次">${esc(p.vol || '+ 卷次')}</button>
+          <button class="seg-raw" id="seg-raw" title="直接输入或粘贴整串">整串</button>
+        </div>
         <button class="pri" data-a="save">保存改号</button>
         <button data-a="ok">确认这本没问题</button>
-        <button data-a="shelf">待去架子</button>
-        <button data-a="undo"${hasAct ? '' : ' hidden'}>撤销这本的处置</button>
-        <span class="hint">空格=对 · R=待去架子${hasAct ? ' · U=撤销' : ''}</span>
-        <div class="cands" id="cands"></div>
+        <button data-a="shelf">需要现场核查</button>
+        <button data-a="undo"${canUndo ? '' : ' hidden'}>撤销这本的处置</button>
+        ${b.source === 'manual'
+          ? '<button data-a="del" title="只删补录的书；识别出来的删不掉">删掉这条补录</button>'
+          : ''}
+        <span class="hint">空格=对 · R=需要现场核查${canUndo ? ' · U=撤销' : ''}</span>
+        <div class="segslot" id="segslot"></div>
+        <input type="hidden" id="editbox" value="${esc(fullNo(b))}">
       </div>`;
     }
   });
   box.innerHTML = html;
   box.querySelectorAll('.r').forEach(n => n.onclick = () => focus(+n.dataset.i, true));
-  box.querySelectorAll('.ops button').forEach(n => n.onclick = () => act(n.dataset.a));
+  box.querySelectorAll('.ops button[data-a]').forEach(n => n.onclick = () => act(n.dataset.a));
+  box.querySelectorAll('.seg[data-seg]').forEach(n => n.onclick = () => openSeg(n.dataset.seg));
+  const rawBtn = $('seg-raw');
+  if (rawBtn) rawBtn.onclick = () => openSeg('raw');
   const inp = $('editbox');
   if (inp) inp.onkeydown = e => { if (e.key === 'Enter') { e.stopPropagation(); act('save'); } };
   updateStat();
@@ -393,10 +528,30 @@ async function act(a) {
   const from = cur;
 
   if (a === 'save') {
-    const v = ($('editbox').value || '').trim().toUpperCase();
-    if (!v) return;
-    const r = await APIV.updateBook(keep, { call_no: v });
-    if (r.error) return toast(r.error.message);
+    // 保存永远是整串（既定口径），只是拼接由分段来做
+    const raw = seg ? joinCall(seg) : (($('editbox') || {}).value || '');
+    const v = raw.trim().toUpperCase();
+    if (!v) return toast('号码是空的 —— 先点分类号 / 种次号填一段');
+
+    // 改回原号 = 这次改号作废，不该留下一条"已改号"。
+    // 原号取机器读到的原文（ocr_call_no），人改过的书 call_no 已经不是原文了。
+    const origNo = String((b.ocr_call_no || '') + (b.volume ? ' ' + b.volume : '')).trim().toUpperCase();
+    if (origNo && v === origNo) {
+      if (b.correctedCallNo) {
+        const r = await APIV.setBookStatus(keep, 'pending');   // 撤销这条改号（只追加 revoke）
+        if (r.error) return toast(r.error.message);
+        toast('和机器读的一样 —— 已撤销这次改号');
+      } else {
+        toast('和机器读的一样，不需要改');
+        return;
+      }
+    } else {
+      const r = await APIV.updateBook(keep, { call_no: v });
+      if (r.error) return toast(r.error.message);
+      recordSession(seg, origSeg);
+      // 保存成功要说一声：以前存完直接跳下一行，人分不清"存上了"和"点空了"。
+      toast('已改号：' + v);
+    }
   } else if (a === 'ok') {
     const r = await APIV.setBookStatus(keep, 'done');
     if (r.error) return toast(r.error.message);
@@ -406,6 +561,11 @@ async function act(a) {
     if (r.error) return toast(r.error.message);
   } else if (a === 'undo') {
     // 只撤这一本的全部有效处置，不动别的书、不动整格确认
+    // 补录的行没有"撤销"这回事：撤了之后读数还在、号还在，状态会变成「正确」，
+    // 等于说机器读到过它。要反悔直接把这条补录删掉。
+    if (b.source === 'manual') {
+      return toast('补录的书没有可撤销的处置 —— 要反悔请点「删掉这条补录」');
+    }
     if (!(b.actionType || b.correctedCallNo)) {
       // 处理完会自动跳到下一行，这时候最容易出现"刚确认完就想撤回"：
       // 光标已经在下一本身上了，直接说"没有任何处置"会让人以为功能坏了。
@@ -414,6 +574,22 @@ async function act(a) {
     const r = await APIV.setBookStatus(keep, 'pending');
     if (r.error) return toast(r.error.message);
     toast('已撤销这一本的处置');
+  } else if (a === 'del') {
+    // 只有补录的能删。界面本来就不给识别出来的书显示这个按钮，
+    // 这里再挡一道 —— 快捷键 / 控制台调 act('del') 也不能绕过去。
+    if (b.source !== 'manual') return toast('识别出来的书不能删（只能改号）');
+    const m = /^s(\d+)o(\d+)$/.exec(String(keep || ''));
+    if (!m) return toast('这本书的 ID 认不出来');
+    if (!window.confirm(`删掉补录的「${displayTitle(b) || fullNo(b)}」？\n只有补录的书能删，删了就是彻底没有了。`)) return;
+    const at = rows.findIndex(x => x.book_id === keep);   // 删完落到哪一行
+    const title = displayTitle(b) || fullNo(b);
+    const r = await APIV.deleteBook(Number(m[1]), Number(m[2]));
+    if (r.error) return toast(r.error.message);
+    await load();
+    // 删掉最后一本时 cur 会指到界外，选中框就整个消失 —— 收到前一行，别让人愣一下。
+    focus(Math.max(0, Math.min(at, rows.length - 1)), true);
+    toast(`已删除补录：${title}`);
+    return;
   }
 
   await load(keep);          // 以库为准重拉（号、状态、统计都跟库走）
@@ -428,39 +604,377 @@ function step(from) {
   focus(Math.min(rows.length - 1, from + 1), true);
 }
 
-/* ── 改号候选：残号按分类号比，带书名 ── */
-async function loadCands() {
-  const box = $('cands');
-  if (!box) return;
-  const b = rows[cur];
-  const cn = b.call_no;              // 已有改号就用改后的号去查候选
-  if (!cn) { box.innerHTML = '<span class="none">这一行没有号，请手动输入</span>'; return; }
-  const token = b.book_id;
-  box.innerHTML = '<span class="none">查候选…</span>';
-  const side = (cellId.match(/^\d+[AB]/) || [null])[0];
-  try {
-    const q = new URLSearchParams({ call_no: cn });
-    if (side) q.set('side', side);
-    const d = await (await fetch(`/api/v1/catalog/suggest?` + q)).json();
-    // 按 j/k 连按时请求会并发返回，晚到的旧结果不能盖掉新行的候选
-    if (!rows[cur] || rows[cur].book_id !== token) return;
-    if (!d || d.detail) { box.innerHTML = '<span class="none">候选查询失败</span>'; return; }
-    const list = d.items || [];
-    box.innerHTML = list.length
-      ? '<span class="none">库里相近的（靠书名认）：</span>' +
-        list.map(c =>
-          `<button data-c="${esc(c.call_no)}" title="${esc(c.title || '')}">${esc(c.call_no)}` +
-          (c.title ? `<small>${esc(c.title.slice(0, 12))}</small>` : '') + '</button>').join('')
-      // 空候选有两种原因，别混成一句话：没清单 = 没得比；有清单 = 比过了真没有。
-      // 旧文案一律写"还没有馆方清单"，在 25A（499 种清单）上就是当着人的面撒谎。
-      : (d.has_catalog
-          ? '<span class="none">馆方清单里没有只差一个字符的号 —— 按书标手输</span>'
-          : '<span class="none">这一面没有馆方清单，只能手输</span>');
-    box.querySelectorAll('button[data-c]').forEach(n => n.onclick = () => {
-      $('editbox').value = n.dataset.c;
-      $('editbox').focus();
+/* ── 改号：按语义拆成「分类号 / 种次号 / 卷次」，点哪段改哪段 ──
+   为什么拆：整串输入框改一个字符要全删重打（负责人 2026-11-01 提过）。
+   每段单独编辑，候选只显示号码；"为什么给你这个"写在 docs/team/B-笔记.md，
+   界面上只在鼠标悬停时出现（馆员站着改号时不读解释）。
+   保存仍然走整串 API.updateBook，不新增接口；候选不依赖馆方清单。 */
+
+function parseStr(s) {
+  let t = String(s == null ? '' : s).trim();
+  let vol = '';
+  // 卷次 = 第一个左括号及其后全部（书标上那一行，如 (27)、（1）1）。
+  // 分类号和种次号里不会有括号，所以这里切是安全的。
+  const pi = t.search(/[（(]/);
+  if (pi >= 0) { vol = t.slice(pi).trim(); t = t.slice(0, pi).trim(); }
+  const i = t.indexOf('/');
+  if (i < 0) return { cls: t, cut: '', vol };
+  return { cls: t.slice(0, i).trim(), cut: t.slice(i + 1).trim(), vol };
+}
+function parseCall(b) { return parseStr(fullNo(b)); }
+
+function normVol(v) {
+  const t = String(v == null ? '' : v).trim();
+  if (!t) return '';
+  return /^[（(]/.test(t) ? t : '(' + t + ')';
+}
+function joinCall(g) {
+  const cls = (g.cls || '').trim();
+  const cut = (g.cut || '').trim();
+  const vol = normVol(g.vol);
+  const body = cls && cut ? cls + '/' + cut : (cls || cut);
+  return (body + (vol ? ' ' + vol : '')).trim();
+}
+
+let seg = null;             // 当前这一行的分段值（编辑中的唯一真相）
+let origSeg = null;         // 这一行载入时的原值，用来判断"改了哪一段"
+let segEditing = null;      // 'cls' | 'cut' | 'vol' | 'raw' | null
+let segSnapshot = null;     // 打开编辑时的快照，取消要还原
+const SEG_NAME = { cls: '分类号', cut: '种次号', vol: '卷次', raw: '整串' };
+const segSession = { cls: new Map(), cut: new Map(), vol: new Map() };
+
+function paintSeg() {
+  const put = (id, v, ph) => {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = v || ph;
+    el.classList.toggle('empty', !v);
+  };
+  if (!seg) return;
+  put('seg-cls', seg.cls, '分类号');
+  put('seg-cut', seg.cut, '种次号');
+  put('seg-vol', normVol(seg.vol), '+ 卷次');
+  const hid = $('editbox');
+  if (hid) hid.value = joinCall(seg);
+}
+
+/* 候选：每条都能说清来源（理由见 B-笔记，界面只显示号码 + 悬停提示）。
+   宁缺毋滥 —— 凑数的候选比没有候选更糟。
+   来源（按可信度）：前后两本 → 同格最接近的号 → 本次会话改过的 → 卷次序列 → 馆方清单。 */
+function candsFor(kind) {
+  const out = [];
+  const now = String((seg && seg[kind]) || '').trim();
+  const push = (v, why, src) => {
+    const t = String(v == null ? '' : v).trim();
+    if (!t || t === now) return;
+    // 同一个值被多个来源支持时把理由并起来（"右边是它；同格 24/25 本都是它"）
+    // —— 理由越多，人越敢点。
+    const hit = out.find(x => x.v === t);
+    if (hit) {
+      if (why && hit.why.indexOf(why) < 0) hit.why += '；' + why;
+      return;
+    }
+    out.push({ v: t, why: why, src: src || '' });
+  };
+
+  // ① 前后两本：rows 已按 x 排序，左右就是架上前后。
+  //    种次号不在这里给 —— 它下面按"号"分组时会列出所有位置（含紧挨着那本），
+  //    两处都给会让同一个号出现两句几乎一样的理由。
+  // 卷次的邻居放到最后给（见下面的 vol 分支）：那里先算"夹缝里缺的那一卷"，
+  // 那一条比左右两本更有用。种次号的邻居则由"同号分组"覆盖。
+  if (kind !== 'cut' && kind !== 'vol') {
+    for (const d of [-1, 1]) {
+      const nb = rows[cur + d];
+      if (!nb) continue;
+      const v = parseCall(nb)[kind];
+      if (v) push(v, `第 ${cur + d + 1} 本${d < 0 ? '（左边）' : '（右边）'}是 ${v}`, 'neighbor');
+    }
+  }
+
+  // ② 同格里最靠得住的号
+  if (kind === 'cls') {
+    const cnt = new Map();
+    rows.forEach(x => { const v = parseCall(x).cls; if (v) cnt.set(v, (cnt.get(v) || 0) + 1); });
+    [...cnt.entries()].filter(e => e[1] >= 2).sort((a, b) => b[1] - a[1]).slice(0, 3)
+      .forEach(e => push(e[0], `同格 ${e[1]}/${rows.length} 本都是 ${e[0]}`, 'prefix'));
+  }
+  if (kind === 'cut') {
+    // 先按"号"分组：同一格常常有两本同号（复本，或同一本被读了两遍）。
+    // 以前按"行"遍历，同一个号会被当成两个来源，理由里出现两句几乎一样的话。
+    //
+    // 排序**不能只看数字差多少**：`Z3540` 和 `Z354` 数字上差 3186 位，
+    // 但真实成因常常是多读/少读了一位（25A-1-2 第 14 本就长这样，正解是 Z354）。
+    // 按数字距离排会把 Z354 挤到 Z456A 后面，等于把最可能的答案藏起来。
+    // 所以先按"差几个字符"（编辑距离），同分时紧挨着的那本优先。
+    const num = v => { const m = String(v).match(/(\d+)/); return m ? parseInt(m[1], 10) : null; };
+    const lev = (a, b) => {
+      a = String(a); b = String(b);
+      const m = a.length, n = b.length;
+      if (!m) return n;
+      if (!n) return m;
+      let prev = Array.from({ length: n + 1 }, (_, j) => j);
+      for (let i = 1; i <= m; i++) {
+        const cur = [i];
+        for (let j = 1; j <= n; j++) {
+          cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1,
+                            prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        }
+        prev = cur;
+      }
+      return prev[n];
+    };
+    const groups = new Map();
+    rows.forEach((x, i) => {
+      if (i === cur) return;
+      const v = parseCall(x).cut;
+      if (!v) return;
+      if (!groups.has(v)) groups.set(v, []);
+      groups.get(v).push(i);
     });
-  } catch (e) { box.innerHTML = '<span class="none">候选查询失败</span>'; }
+    const gap = g => {
+      const a = num(g.v), b = num(now);
+      return (a === null || b === null) ? 1e9 : Math.abs(a - b);
+    };
+    const arr = [...groups.entries()].map(e => ({
+      v: e[0],
+      idx: e[1],
+      lev: now ? lev(e[0], now) : 0,
+      adj: e[1].some(i => Math.abs(i - cur) === 1),
+    }));
+    arr.sort((a, b) => (a.lev - b.lev) || ((a.adj ? 0 : 1) - (b.adj ? 0 : 1)) || (gap(a) - gap(b)));
+    // 宁缺毋滥：差三个字符以上、又不在附近、数字也隔得远的，干脆不给 ——
+    // 给一条说得通但八竿子打不着的号，比不给更费时间。
+    arr.filter(g => g.lev <= 2 || g.adj || gap(g) <= 30).slice(0, 3).forEach(g => {
+      const where = g.idx.map(i => '第 ' + (i + 1) + ' 本').join('、');
+      const bits = [];
+      if (now && g.lev === 1) bits.push('和现在的号只差一个字符');
+      bits.push(g.adj ? `紧挨着的那本就是这个号（${where}）` : `同格 ${where} 是这个号`);
+      push(g.v, bits.join('；'), 'near');
+    });
+  }
+
+  // ④ 卷次序列：卷号是连号的
+  if (kind === 'vol') {
+    const n = parseInt(String(now).replace(/[^\d]/g, ''), 10);
+    // 卷次是连号的，所以"左边 (34)、右边 (36)"这种夹缝里只剩一个可能值。
+    // 逐本找左右最近的有卷次的邻居；中间差 2 就是它。
+    // 只跟**同一种次号**的邻居比：F425A 排到 (41) 之后接的是 F425C (1)1，
+    // 跨了种次号，卷次就不连续了，拿它当右边界会推出错的数。
+    const myCut = parseCall(rows[cur]).cut;
+    // 本书自己没读到种次号时，没有"同种次号"可比 —— 这时退一步，用左右邻居的卷次当参照
+    // （只有卷次的书要靠这个，否则这一段的候选会一个都没有）。
+    const sameCut = p => !myCut || p.cut === myCut;
+    const nearVol = dir => {
+      for (let i = cur + dir; i >= 0 && i < rows.length; i += dir) {
+        const p = parseCall(rows[i]);
+        if (!sameCut(p)) continue;
+        const m = String(p.vol || '').match(/(\d+)/);
+        if (m) return parseInt(m[1], 10);
+      }
+      return null;
+    };
+    const L = nearVol(-1), R = nearVol(1);
+    if (L !== null && R !== null && R > L) {
+      if (R - L === 2) {
+        push(`(${L + 1})`, `左边是 (${L})、右边是 (${R})，中间只可能是 (${L + 1})`, 'gap');
+      } else if (R - L > 2) {
+        push(`(${L + 1})`, `左边是 (${L})、右边是 (${R})，中间空着`, 'gap');
+        push(`(${R - 1})`, `左边是 (${L})、右边是 (${R})，中间空着`, 'gap');
+      }
+    }
+    // 紧挨着的那本（同种次号）—— 比"单侧顺延"硬：多卷本常有同卷两册，邻居就是答案
+    for (const d of [-1, 1]) {
+      const nb = rows[cur + d];
+      if (!nb) continue;
+      const p = parseCall(nb);
+      if (!sameCut(p)) continue;
+      if (p.vol) push(p.vol, `第 ${cur + d + 1} 本${d < 0 ? '（左边）' : '（右边）'}是 ${p.vol}`, 'neighbor');
+    }
+    // 单侧顺延（首本 / 末尾 / 右边换了种次号）：只按有卷次的那一侧推一格
+    if (L !== null && R === null) {
+      push(`(${L + 1})`, `左边是 (${L})，同一排接下去应是 (${L + 1})`, 'gap');
+    } else if (L === null && R !== null && R > 1) {
+      push(`(${R - 1})`, `右边是 (${R})，同一排前面应是 (${R - 1})`, 'gap');
+    }
+    if (!Number.isNaN(n)) {
+      push(`(${n + 1})`, `${n} 的下一卷`, 'seq');
+      if (n > 1) push(`(${n - 1})`, `${n} 的上一卷`, 'seq');
+    }
+  }
+
+  // ③ 本次会话已经改过的同一段（同一个人连着改一串同 prefix 的书，很常见）
+  //    放在最后：卷次的"夹缝推断"比"你刚才用过"硬得多，不能被它会话记录挤到前面。
+  {
+    const hist = segSession[kind];
+    if (hist && hist.size) {
+      [...hist.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3)
+        .forEach(e => push(e[0], `你这次已经用过 ${e[0]}${e[1] > 1 ? '（' + e[1] + ' 次）' : ''}`, 'session'));
+    }
+  }
+  return out;
+}
+
+function closeSeg() {
+  segEditing = null;
+  segSnapshot = null;
+  const slot = $('segslot');
+  if (slot) slot.innerHTML = '';
+}
+
+function cancelSeg() {
+  if (segSnapshot) { seg = { cls: segSnapshot.cls, cut: segSnapshot.cut, vol: segSnapshot.vol }; paintSeg(); }
+  closeSeg();
+}
+
+function openSeg(kind) {
+  if (!seg) return;
+  segSnapshot = { cls: seg.cls, cut: seg.cut, vol: seg.vol };
+  segEditing = kind;
+  renderSegEditor();
+  const box = $('segbox');
+  if (box) { box.focus(); box.select(); }
+  if (kind !== 'raw') refreshCatalogCands(kind);
+}
+
+function applySegText(v) {
+  if (!segEditing || !seg) return;
+  const t = String(v == null ? '' : v);
+  if (segEditing === 'raw') seg = parseStr(t);
+  else seg[segEditing] = t.trim();
+  paintSeg();
+}
+
+function renderSegEditor(cands) {
+  const slot = $('segslot');
+  if (!slot || !segEditing || !seg) return;
+  const kind = segEditing;
+
+  if (kind === 'raw') {
+    slot.innerHTML = `<div class="segedit">
+      <div class="sedit-head">整串输入 —— 可以直接粘贴，回车即生效、Esc 取消</div>
+      <div class="sedit-row">
+        <input id="segbox" class="segbox wide" value="${esc(joinCall(seg))}"
+               placeholder="如 I247.57/Z318 (27)">
+        <button class="sbtn" data-cancel="1">取消</button>
+      </div>
+    </div>`;
+    bindSegEditor();
+    return;
+  }
+
+  const now = String(seg[kind] || '').trim();
+  let list = cands || candsFor(kind);
+  // 去重 + 去掉与当前值相同的
+  const seen = new Set();
+  list = list.filter(c => {
+    if (!c || !c.v || c.v === now || seen.has(c.v)) return false;
+    seen.add(c.v);
+    return true;
+  });
+
+  const candHtml = list.length
+    ? list.map(c => `<button class="cand" data-v="${esc(c.v)}" data-src="${esc(c.src || '')}"
+         title="${esc(c.why || '')}"><b>${esc(c.v)}</b></button>`).join('')
+    : `<span class="sedit-none">没有可靠候选 —— 直接在右边输，或点键盘</span>`;
+
+  const digits = '0123456789.-'.split('');
+  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+  slot.innerHTML = `<div class="segedit">
+    <div class="sedit-head">改「${SEG_NAME[kind]}」
+      <span class="cur">现在是 ${esc(now || '空')}</span></div>
+    <div class="sedit-cands">${candHtml}</div>
+    <div class="sedit-row">
+      <input id="segbox" class="segbox" value="${esc(now)}" placeholder="${SEG_NAME[kind]}">
+      <span class="sedit-tip">点候选或键盘都行，也可以直接用键盘打字</span>
+      <button class="sbtn" data-cancel="1">取消</button>
+    </div>
+    <div class="sedit-keys">
+      ${digits.map(k => `<button class="key" data-k="${esc(k)}">${esc(k)}</button>`).join('')}
+      <button class="key" data-k="__bk">⌫</button>
+      ${letters.map(k => `<button class="key" data-k="${esc(k)}">${esc(k)}</button>`).join('')}
+    </div>
+  </div>`;
+  bindSegEditor();
+}
+
+function bindSegEditor() {
+  const slot = $('segslot');
+  const box = $('segbox');
+  if (!slot || !box) return;
+
+  box.addEventListener('input', () => applySegText(box.value));
+  box.addEventListener('keydown', e => {
+    e.stopPropagation();                      // 编辑这一段时不要触发全局快捷键
+    if (e.key === 'Enter') { e.preventDefault(); closeSeg(); }
+    else if (e.key === 'Escape') { e.preventDefault(); cancelSeg(); }
+  });
+
+  slot.querySelectorAll('[data-v]').forEach(n => {
+    n.onclick = () => {
+      box.value = n.dataset.v;
+      applySegText(n.dataset.v);
+      box.focus();
+      box.select();
+    };
+  });
+
+  slot.querySelectorAll('[data-k]').forEach(n => {
+    n.onclick = () => {
+      const k = n.dataset.k;
+      const p = box.selectionStart == null ? box.value.length : box.selectionStart;
+      const q = box.selectionEnd == null ? p : box.selectionEnd;
+      if (k === '__bk') {
+        const at = Math.max(0, p - 1);
+        box.value = box.value.slice(0, at) + box.value.slice(q);
+        box.setSelectionRange(at, at);
+      } else {
+        box.value = box.value.slice(0, p) + k + box.value.slice(q);
+        box.setSelectionRange(p + 1, p + 1);
+      }
+      applySegText(box.value);
+      box.focus();
+    };
+  });
+
+  const cancel = slot.querySelector('[data-cancel]');
+  if (cancel) cancel.onclick = () => cancelSeg();
+}
+
+/* 馆方清单：有就用、没有就算了 —— 它是补充来源，不是默认来源。
+   只在打开某一段时才请求，不再进一行查一次（25 本就是 25 个请求）。 */
+async function refreshCatalogCands(kind) {
+  const b = rows[cur];
+  if (!b) return;
+  const side = (cellId.match(/^\d+[AB]/) || [null])[0];
+  const q = new URLSearchParams({ call_no: joinCall(seg) || b.call_no || '' });
+  if (side) q.set('side', side);
+  let d = null;
+  try { d = await (await fetch('/api/v1/catalog/suggest?' + q)).json(); }
+  catch (e) { return; }
+  if (!d || d.detail || segEditing !== kind) return;   // 面板已关 / 已换段
+  const extra = (d.items || []).map(it => {
+    const v = parseStr(it.call_no || '')[kind];
+    return v ? { v: v, why: `馆方清单里差一点（${it.call_no}）`, src: 'catalog' } : null;
+  }).filter(Boolean);
+  if (!extra.length) return;
+
+  const box = $('segbox');
+  const typed = box ? box.value : null;
+  renderSegEditor(candsFor(kind).concat(extra));
+  const nb = $('segbox');
+  if (nb && typed !== null) { nb.value = typed; applySegText(typed); }
+}
+
+/* 记下这一段"这次会话改成了什么"，后面给同段候选用 */
+function recordSession(after, before) {
+  if (!after) return;
+  ['cls', 'cut', 'vol'].forEach(k => {
+    const a = String(after[k] || '').trim();
+    const b = String((before && before[k]) || '').trim();
+    if (!a || a === b) return;
+    const m = segSession[k];
+    m.set(a, (m.get(a) || 0) + 1);
+  });
 }
 
 /* ── 定位：优先用引擎给的四边形；没有才退回旧的"竖线 + 经验黄框" ──
@@ -611,6 +1125,9 @@ function positionMarkers() {
   }
   const b = rows[cur];
   const k = g.w / IMG_W;
+  // 补录的书没有坐标（x 只是"排最后"的占位）。**照片上什么都不动**：
+  // 框、箭头、放大镜都停在上一次的位置，不按这个假 x 去指别人那本。
+  if (b && b.source === 'manual') return;
   const bb = drawPolygons(g);
   if (bb) {
     // 有轮廓：整格描线 + 当前这本高亮 + 索书号放大面板
@@ -640,8 +1157,7 @@ function focus(i, scroll) {
   if (!rows.length) return;
   cur = Math.max(0, Math.min(rows.length - 1, i));
   positionMarkers();
-  renderList();
-  loadCands();
+  renderList();          // renderList 会重置 seg / 关掉编辑面板
   if (scroll) {
     const el = $('rows').querySelectorAll('.r')[cur];
     if (el) el.scrollIntoView({ block: 'nearest' });
@@ -694,7 +1210,7 @@ function updateStat() {
   const isEmpty = !!(data && data.cell && data.cell.empty);
 
   $('stat').textContent =
-    `${rows.length} 本 · 待看 ${todo} · 已确认 ${seen} · 已改号 ${fixed} · 待去架子 ${shelf}` +
+    `${rows.length} 本 · 待看 ${todo} · 已确认 ${seen} · 已改号 ${fixed} · 需要现场核查 ${shelf}` +
     (scanning ? ' · 识别中（自动刷新）' : '') +
     (st === 'unshot' ? ' · 本轮没拍过' : '') +
     (zeroBooks && !done && st !== 'unshot' ? ' · 一本都没读到' : '');
@@ -713,7 +1229,7 @@ function updateStat() {
   $('btn-undo-cell').textContent = isEmpty ? '撤销「空架」' : '撤销「看完」';
 }
 
-/* 下一个要看的：从当前行向后找第一本「有问题或待去架子」的，绕一圈 */
+/* 下一个要看的：从当前行向后找第一本「有问题或需要现场核查」的，绕一圈 */
 function nextTodo(from) {
   const n = rows.length;
   for (let j = 1; j <= n; j++) {
@@ -729,15 +1245,252 @@ $('btn-next').onclick = () => {
   focus(i, true);
 };
 
+/* 导出：把标了「需要现场核查」的书拼成一份清单，复制到剪贴板。
+   **不发文件、不下载** —— 现场用法是粘到微信 / 记事本 / 表格里带走。
+   注意：浏览器只在"安全上下文"（https、localhost、127.0.0.1）给剪贴板 API；
+   手机通过电脑 IP（http://192.168…）打开时 navigator.clipboard 是 undefined ——
+   那就不能静默失败，得把清单摊出来让人自己全选复制。 */
 $('btn-shelf').onclick = () => {
   const list = rows.filter(b => b.actionType === 'unreadable');
-  if (!list.length) return toast('还没有标「待去架子」的行（按 R 标记）');
+  if (!list.length) return toast('还没有标「需要现场核查」的行（按 R 标记）');
   const text = list.map((b, i) =>
-    `${i + 1}. ${fullNo(b) || '（无号）'}  ${b.title || ''}`).join(NL);
-  navigator.clipboard.writeText(text).then(
-    () => toast(`已复制 ${list.length} 条去架子清单`),
-    () => toast(text));
+    `${i + 1}. ${fullNo(b) || '（无号）'}  ${displayTitle(b)}`).join(NL);
+  const ok = () => toast(`已复制 ${list.length} 条核查清单`);
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(ok, () => showChecklist(text));
+  } else {
+    showChecklist(text);
+  }
 };
+
+/* 补录一本漏读的书。
+   为什么要有：识图只会**少读**（书贴太紧、书标被挡住、分割漏掉），不会多读。
+   入口只收索书号 —— 书名照旧由后端按索书号从馆藏清单反查，和识别出来的书同一套口径。 */
+function curScanId() {
+  return scanId || (data && data.cell && data.cell.scan_id) || 0;
+}
+
+/* 补录的候选：补录的书没有坐标，所以不按"位置"找邻居，按**号码**找缺口 ——
+   架上的号是连号的，漏掉一本往往就在号里留一个洞。
+   界面只显示号码（理由放 title，口径和改号面板一致，理由正文写进 B-笔记）。
+   宁缺毋滥：没缺口就不硬凑，只保留"最后一本往后加一号"这一条。 */
+function addCands(kind, g) {
+  const out = [];
+  const seen = new Set();
+  const push = (v, why) => {
+    const t = String(v == null ? '' : v).trim();
+    if (!t || seen.has(t)) return;
+    seen.add(t); out.push({ v: t, why: why || '' });
+  };
+  const cls = (g.cls || '').trim();
+  const same = rows.filter(x => { const p = parseCall(x); return !cls || p.cls === cls; });
+  const numOf = v => { const m = String(v).match(/(\d+)/); return m ? parseInt(m[1], 10) : null; };
+  const headOf = v => String(v).replace(/\d.*$/, '');      // Z456A → Z
+
+  if (kind === 'cls') {
+    const cnt = new Map();
+    rows.forEach(x => { const c = parseCall(x).cls; if (c) cnt.set(c, (cnt.get(c) || 0) + 1); });
+    [...cnt.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3)
+      .forEach(([v, n]) => push(v, `同格 ${n}/${rows.length} 本是这个类号`));
+    return out;
+  }
+
+  if (kind === 'cut') {
+    const groups = new Set();
+    same.forEach(x => { const p = parseCall(x); if (p.cut) groups.add(p.cut); });
+    const items = [...groups].map(v => ({ v, k: numOf(v) }))
+      .filter(i => i.k !== null).sort((a, b) => a.k - b.k);
+    // 相邻两本的号之间空出来的位置。**先给缺口最小的**：漏掉一本通常只留一个
+    // 差 2 的洞；差十几的空档更可能是这批书本来就没买，提示它反而更误导。
+    const gaps = [];
+    for (let i = 0; i < items.length - 1; i++) {
+      const a = items[i], b = items[i + 1], d = b.k - a.k;
+      if (d >= 2) gaps.push({ a, b, d });
+    }
+    gaps.sort((x, y) => (x.d - y.d) || (x.a.k - y.a.k));
+    for (const { a, b, d } of gaps.slice(0, 2)) {
+      if (d === 2) push(headOf(a.v) + (a.k + 1), `${a.v} 和 ${b.v} 之间只缺一个号`);
+      else {
+        push(headOf(a.v) + (a.k + 1), `${a.v} 和 ${b.v} 之间空着`);
+        push(headOf(b.v) + (b.k - 1), `${a.v} 和 ${b.v} 之间空着`);
+      }
+    }
+    if (!gaps.length && items.length) {
+      const last = items[items.length - 1];
+      push(headOf(last.v) + (last.k + 1), `同格最大的是 ${last.v}，往后再加一号`);
+    }
+    return out.slice(0, 4);
+  }
+
+  if (kind === 'vol') {
+    const cut = (g.cut || '').trim();
+    if (!cut) return out;
+    const vs = [...new Set(same.map(parseCall).filter(p => p.cut === cut)
+      .map(p => numOf(p.vol || '')).filter(n => n !== null))].sort((a, b) => a - b);
+    if (!vs.length) return out;
+    for (let i = 0; i < vs.length - 1; i++) {
+      if (vs[i + 1] - vs[i] === 2) {
+        push(`(${vs[i] + 1})`, `同一个号下已有 (${vs[i]})、(${vs[i + 1]})，中间缺这一卷`);
+      }
+    }
+    const last = vs[vs.length - 1];
+    push(`(${last + 1})`, `同一个号下最大的是 (${last})，往后一卷`);
+    return out.slice(0, 3);
+  }
+  return out;
+}
+
+/* 补录一本漏读的书：分段填（分类号 / 种次号 / 卷次），每段都能点候选。
+   为什么要分段：整串输入时人得自己拼斜杠和括号，还容易把卷次并进种次号；
+   候选只按"号"推，不按位置（补录的书没有坐标）。 */
+function showAddBook() {
+  const sid = curScanId();
+  if (!sid) return toast('这一格还没有识别结果，先拍一张再补录');
+  const old = $('addbook');
+  if (old) old.remove();
+  const box = document.createElement('div');
+  box.id = 'addbook';
+  box.style.cssText = 'position:fixed;inset:0;z-index:61;background:rgba(17,19,24,.42);' +
+    'display:flex;align-items:center;justify-content:center;padding:16px';
+  box.innerHTML =
+    '<div style="background:#fff;border-radius:10px;width:min(520px,100%);padding:16px">' +
+      '<div style="font-size:14px;font-weight:600;margin-bottom:4px">补一本书</div>' +
+      '<div style="font-size:12.5px;color:var(--hint);line-height:1.6;margin-bottom:10px">' +
+        '识别漏读时用。号可以照着书标打，也可以点下面的候选；<br>' +
+        '补录的书状态是「已改号」，补错了可以删。</div>' +
+      '<div class="ab-row">' +
+        '<input id="ab-cls" class="segbox" placeholder="分类号" autocomplete="off">' +
+        '<span class="ab-sep">/</span>' +
+        '<input id="ab-cut" class="segbox" placeholder="种次号" autocomplete="off">' +
+        '<input id="ab-vol" class="segbox vol" placeholder="卷次" autocomplete="off">' +
+      '</div>' +
+      '<div class="ab-cands" id="ab-cands"></div>' +
+      '<div class="ab-warn" id="ab-warn"></div>' +
+      '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">' +
+        '<button class="sbtn" data-ab="cancel">取消</button>' +
+        '<button class="sbtn pri" data-ab="ok">补录</button></div>' +
+    '</div>';
+  document.body.appendChild(box);
+
+  const I = { cls: box.querySelector('#ab-cls'), cut: box.querySelector('#ab-cut'),
+              vol: box.querySelector('#ab-vol') };
+  const candBox = box.querySelector('#ab-cands');
+  const warnEl = box.querySelector('#ab-warn');
+  let kind = 'cls';
+  const getG = () => ({ cls: I.cls.value.trim().toUpperCase(),
+                        cut: I.cut.value.trim().toUpperCase(),
+                        vol: I.vol.value.trim() });
+  // 同号的已经在了：补录是给"漏读"用的，漏读的书不会已经躺在列表里，
+  // 所以这多半是重复操作（或本来就该用改号）。边填边提示，别等到提交才说。
+  const sameBooks = g => {
+    if (!g.cls || !g.cut) return [];
+    return rows.filter(b => {
+      const p = parseCall(b);
+      return String(p.cls || '').toUpperCase() === g.cls &&
+             String(p.cut || '').toUpperCase() === g.cut &&
+             normVol(p.vol || '') === normVol(g.vol || '');
+    });
+  };
+  const renderCands = () => {
+    const g = getG();
+    const list = addCands(kind, g);
+    candBox.innerHTML = list.length
+      ? list.map(c => `<button class="cand" data-ab-cand="${esc(c.v)}" title="${esc(c.why)}">` +
+                      `<b>${esc(c.v)}</b></button>`).join('')
+      : `<span class="sedit-none">这一段没有可靠候选 —— 直接照着书标打</span>`;
+    const same = sameBooks(g);
+    warnEl.textContent = same.length
+      ? `这一格已经有 ${same.length} 本 ${joinCall(g)}（第 ${
+          same.map(b => rows.indexOf(b) + 1).join('、')} 本）—— 再补就是重复`
+      : '';
+  };
+  const focusSeg = k => {
+    kind = k;
+    I[k].focus();
+    renderCands();
+  };
+  ['cls', 'cut', 'vol'].forEach(k => {
+    I[k].addEventListener('focus', () => { kind = k; renderCands(); });
+    I[k].addEventListener('input', () => { kind = k; renderCands(); });
+    I[k].addEventListener('keydown', e => {
+      e.stopPropagation();               // 别让全局快捷键（空格/方向键）插进来
+      if (e.key === 'Enter') submit();
+      if (e.key === 'Escape') close();
+    });
+  });
+  candBox.addEventListener('click', e => {
+    const b = e.target.closest('[data-ab-cand]');
+    if (!b) return;
+    I[kind].value = b.getAttribute('data-ab-cand');
+    // 填完这一段就跳到下一段：分类号 → 种次号 → 卷次（卷次可留空）
+    if (kind === 'cls') focusSeg('cut');
+    else if (kind === 'cut') focusSeg('vol');
+    else renderCands();
+  });
+
+  const close = () => box.remove();
+  const submit = async () => {
+    const g = getG();
+    if (!g.cls) return focusSeg('cls');
+    if (!g.cut) return focusSeg('cut');
+    const v = joinCall(g);
+    // 同号已经在了：先问一句，别悄悄多出一本（界面上也一直在提示，这里再兜一道）
+    const same = sameBooks(g);
+    if (same.length) {
+      const at = same.map(b => rows.indexOf(b) + 1).join('、');
+      if (!window.confirm(`这一格已经有 ${same.length} 本 ${v}（第 ${at} 本）。\n` +
+                          '漏读的书不会已经在列表里 —— 确认还要再补一本？')) return;
+    }
+    const r = await APIV.addBook(sid, v);
+    if (r.error) return toast(r.error.message);
+    close();
+    await load();
+    // 补完直接跳到新加的那一行：列表末尾离屏幕可能很远，不跳过去等于"补了个看不见的"。
+    const oid = r.book && r.book.obs_id;
+    const i = oid ? rows.findIndex(b => b.book_id === `s${sid}o${oid}`) : -1;
+    if (i >= 0) {
+      focus(i, true);
+      const t = displayTitle(rows[i]);
+      toast(t ? `已补录：${v}（${t}）`
+              : `已补录：${v}（馆藏清单里没查到这个号的书名）`);
+    } else {
+      toast('已补录：' + v);
+    }
+  };
+  box.querySelector('[data-ab="cancel"]').onclick = close;
+  box.querySelector('[data-ab="ok"]').onclick = submit;
+  box.onclick = e => { if (e.target === box) close(); };
+  focusSeg('cls');                       // 打开就落在分类号，候选已经列好
+}
+
+$('btn-addbook').onclick = showAddBook;
+
+/* 兜底：把清单摊在一个可以全选复制的地方（不是 toast —— 那个 2.6 秒就没了、还换不了行）。 */
+function showChecklist(text) {
+  const old = $('cklist');
+  if (old) old.remove();
+  const box = document.createElement('div');
+  box.id = 'cklist';
+  box.style.cssText = 'position:fixed;inset:0;z-index:60;background:rgba(17,19,24,.42);' +
+    'display:flex;align-items:center;justify-content:center;padding:16px';
+  box.innerHTML =
+    '<div style="background:#fff;border-radius:10px;width:min(520px,100%);max-height:80vh;' +
+      'display:flex;flex-direction:column;box-shadow:0 18px 50px rgba(0,0,0,.22)">' +
+      '<div style="padding:12px 14px;border-bottom:1px solid var(--line);font-size:13px;color:var(--ink-2)">' +
+        '这台设备不能直接写剪贴板 —— 下面全选后复制（Ctrl+C / 长按复制）</div>' +
+      '<textarea readonly style="flex:1;min-height:220px;margin:0;padding:12px 14px;border:0;' +
+        'font-family:ui-monospace,Consolas,monospace;font-size:13px;line-height:1.6;resize:none">' +
+        text.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</textarea>' +
+      '<div style="display:flex;gap:8px;justify-content:flex-end;padding:10px 14px;border-top:1px solid var(--line)">' +
+        '<button class="sbtn" data-ck="close">关闭</button></div>' +
+    '</div>';
+  document.body.appendChild(box);
+  const ta = box.querySelector('textarea');
+  ta.focus();
+  ta.select();
+  box.querySelector('[data-ck="close"]').onclick = () => box.remove();
+  box.onclick = e => { if (e.target === box) box.remove(); };
+}
 
 $('btn-done').onclick = async () => {
   if (data && data.cell.state === 'processing') return toast('还在后台识别，等一会儿');
@@ -755,12 +1508,17 @@ $('btn-done').onclick = async () => {
 $('btn-undo-cell').onclick = async () => {
   const r = await APIV.setCellStatus(cellId, 'pending', roundId);
   if (r.error) return toast(r.error.message);
-  toast('已撤销「看完」，这一格回到待处理');
+  toast('已撤销「看完」，这一格回到待确认');
   await load();
 };
 
 /* ── 键盘（与 compare.html 相同）── */
 document.addEventListener('keydown', e => {
+  // 正在改某一段时先不响应全局快捷键（否则空格会顺手把这本书标成"对"）
+  if (segEditing) {
+    if (e.key === 'Escape') { e.preventDefault(); cancelSeg(); }
+    return;
+  }
   if (e.target.tagName === 'INPUT') return;
   if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); focus(cur + 1, true); }
   else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); focus(cur - 1, true); }

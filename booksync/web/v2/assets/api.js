@@ -11,9 +11,31 @@
  *   · 错架判定 verdict     —— 我们只做面级范围校验，没有逐本判错架，一律 ok
  *   · 删除（deleted）      —— actions 表没有"这条记录不成立"这个动作，点了会提示暂不支持
  *   · 书级/格级备注 note   —— 没有落点，同理
- *   · 手动补录 addBook     —— observations 是引擎产物，人工条目没有位置
+ * 手动补录 addBook 已落地：写进 observations 一条 `source='manual'` 的读数（见文件末尾）。
  * 这四项要真做，得先改表结构（走 docs/refactor/02 的评审）。
  */
+
+/* 书名的显示口径：清单查到的优先（那是书上真正印的名字），没有就用识别原文。
+ * 这是**纯函数**，不改任何状态，三处页面共用，免得各写一遍又各错一遍。 */
+function displayTitle(b) {
+  if (!b) return '';
+  if (b.title_from_catalog && b.title_catalog) return b.title_catalog;
+  return b.title || '';
+}
+/* 悬停说明：把"识别原文"和"清单题名"都摆出来，谁也别替谁撒谎。 */
+function titleTip(b) {
+  if (!b) return '';
+  const ocr = b.title || '', cat = b.title_catalog || '';
+  if (!cat) return ocr;
+  if (b.title_from_catalog) {
+    return (ocr && ocr !== cat) ? `清单：${cat}｜识别原文：${ocr}` : cat;
+  }
+  if (ocr === cat) return cat;          // 本来就一样，没什么可解释的
+  return `清单里这个索书号是《${cat}》，没自动替换 —— 可能是一套书的不同卷`;
+}
+
+window.displayTitle = displayTitle;
+window.titleTip = titleTip;
 
 window.API = (() => {
   const MODE = 'http';          // 'mock' | 'http'
@@ -252,6 +274,16 @@ window.API = (() => {
         volume: r.corrected_call_no ? '' : (r.volume || ''),
         ocr_call_no: r.call_no || '',
         title: r.title || '',
+        // 题名反查：后端按索书号去馆藏清单里查到的书名。
+        // `title_from_catalog` 为 true 才能直接显示 —— 否则只当提示（同一索书号下是一套书的不同卷时，
+        // 清单只有其中一卷的名字，照抄会把整排标成同一本）。
+        title_catalog: r.title_catalog || '',
+        title_from_catalog: !!r.title_from_catalog,
+        // 'ocr' = 引擎读的；'manual' = 人补录的。**只有 manual 能删**。
+        // 注意别在这儿再写一个 source 键 —— 对象字面量里后写的会盖掉前面的，
+        // 之前就有一行 `source: r.orphan ? 'orphan' : 'ocr'` 把补录标记吃掉了。
+        source: r.source || 'ocr',
+        orphan: !!r.orphan,
         status: needsReview ? 'pending' : 'done',
         complete: !!r.complete,
         needsReview,
@@ -261,7 +293,6 @@ window.API = (() => {
           r.cls_conf == null ? 1 : r.cls_conf,
           r.cutter_conf == null ? 1 : r.cutter_conf),
         crop_url: null,             // 后端不产裁剪图，页面会退化成按 seq 均分
-        source: r.orphan ? 'orphan' : 'ocr',
         x: r.x,
         w: null,
         // 这本书在原图上的四边形（4 点，原图像素）。spine 引擎给；
@@ -557,14 +588,37 @@ window.API = (() => {
   }
 
   // ══════════════════════════════════════════════════════════
-  // 9. 手动补录 —— 没有落点
-  //    observations 是"引擎读到的原文，只追加不改"，人工补一条进去会把
-  //    "读数"和"人工结论"混在一张表里，将来算召回率就分不清了。
+  // 9. 手动补录 —— 漏读的书
+  //    observations 原先只装引擎读到的原文。人补的书还是落在这张表里，
+  //    靠 `source` 列区分（`ocr` / `manual`）：不另建表，因为它要参与本数
+  //    统计、要能改号、要出现在同一份列表里；分开存反而到处要 union。
+  //    `source` 同时是**能否删除的凭据** —— 只有 manual 能删。
   // ══════════════════════════════════════════════════════════
-  async function addBook(cellId, roundId, { call_no, title = '', status = 'pending' }) {
-    if (MODE === 'mock') return mockAddBook(cellId, roundId, { call_no, title, status });
-    return toError('手动补录暂未开放：需要给人工条目一个正式的落点（改表，走评审）',
-                   'NOT_SUPPORTED');
+  /* 补录一本漏读的书。
+   * 落点是 observations 里一条 `source='manual'` 的读数 —— 不是另建一张表：
+   * 它要参与本数统计、要能改号、要出现在同一张表里，才能和识别出来的书一样被对待。
+   * 后端会顺手记一条 correct，所以状态显示「已改号」（号是人给的，这是事实）。 */
+  async function addBook(scanId, callNo) {
+    if (MODE === 'mock') return toError('演示模式不支持补录', 'NOT_SUPPORTED');
+    const v = String(callNo || '').trim().toUpperCase();
+    if (!v) return toError('索书号不能为空', 'BAD_CALL_NO');
+    if (!/^[A-Z]{1,2}\d/.test(v)) {
+      return toError('索书号要以类号开头，例如 I247.57/Z318', 'BAD_CALL_NO');
+    }
+    const r = await req(`/scans/${scanId}/books`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ call_no: v, operator: '复核' }) });
+    if (r && r.httpError) return r;
+    return { book: r };
+  }
+
+  /* 删掉补录的书。识别出来的书后端会拒绝（400）——
+   * 界面上也不给按钮，但真正的门在服务层，不靠界面藏。 */
+  async function deleteBook(scanId, obsId) {
+    if (MODE === 'mock') return toError('演示模式不支持删除', 'NOT_SUPPORTED');
+    const r = await req(`/scans/${scanId}/books/${obsId}`, { method: 'DELETE' });
+    if (r && r.httpError) return r;
+    return { ok: true };
   }
 
   // ══════════════════════════════════════════════════════════
@@ -729,7 +783,7 @@ window.API = (() => {
     getFieldChecks, fieldAction, undoFieldAction,
     getRounds, getGrid, getCell, getScan, getCellActions, getSides, getSideDetail,
     updateBook, setBookStatus, setCellStatus, markUnreadable, markEmpty, createCapture,
-    updateCellNote, addBook, resetMock,
+    updateCellNote, addBook, deleteBook, resetMock,
     currentSide, setSide,
   };
 })();
