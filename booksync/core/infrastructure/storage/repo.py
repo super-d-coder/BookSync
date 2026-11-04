@@ -253,14 +253,20 @@ class SqliteScanRepository:
         return (row["source"] or "ocr") if row else None
 
     def delete_observation(self, obs_id: int) -> bool:
-        # 只删 source='manual'；SQL 里再写一遍条件，防止调用方绕过服务层判断。
-        # 先删处置（actions.obs_id 有外键），再删读数。
+        # 只删 source='manual'。**判断必须放在事务里的第一句**：
+        # 旧写法先 `DELETE actions` 再按 source 删读数 —— 遇到 ocr 行时读数删 0 行、
+        # 事务却照常提交，结果"处置没了、读数还在"，正好毁掉"这本书被读到过"的证据
+        # （实测 before actions=1/obs=1 → after actions=0/obs=1）。服务层先查过 source，
+        # 所以正常路径碰不到；但这条 SQL 是最后一道门，门本身不能有洞。
+        # 删除顺序仍是 actions → observations：`actions.obs_id` 有外键指过来。
         with self.conn.transaction() as c:
+            row = c.execute(
+                "SELECT source FROM observations WHERE obs_id=?", (obs_id,)).fetchone()
+            if row is None or (row["source"] or "ocr") != "manual":
+                return False            # 一个字节都不动
             c.execute("DELETE FROM actions WHERE obs_id=?", (obs_id,))
-            cur = c.execute(
-                "DELETE FROM observations WHERE obs_id=? AND source='manual'",
-                (obs_id,))
-            return cur.rowcount > 0
+            c.execute("DELETE FROM observations WHERE obs_id=?", (obs_id,))
+        return True
 
     def next_x(self, scan_id: int) -> float:
         row = self.conn.execute(

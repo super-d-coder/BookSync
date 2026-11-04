@@ -18,11 +18,42 @@
 | `...\booksync\core\domain\stocktake\model\title_text.py`（新增） | 索书号归一 / 卷次抽取 / 题名相似度（纯函数，两边共用） |
 | `...\tools\title_backfill.py`（新增） | 反查体检脚本：覆盖率、纠正了哪些、哪些只敢当提示 |
 
-**没碰**：后端（`booksync/core/**`）、`assets/api.js`、`web/m.html`、`recognizer/**`、`schema.sql`、别人的文件。
-`git diff --name-status main..HEAD` 只有 **6 个文件**：三个页面 + `data/truth/25A-2-2.json` + 本文件 + `B-笔记.md`。
-`setup.bat` 曾被改过（不是我这两张卡里的事），**已还原**。
-**工作区里现在有 4 个不属于我的改动**（`AGENTS.md`、`HANDOFF.md`、`data/book/25A6-2.jpg`、`docs/team/A-手填格号与现场核查.md`），
-我一个都没碰、也没提交（`git log main..HEAD --name-only` 里没有它们）。
+**11-03 首版（6 个文件）**：`review.html`、`pc.html`、`side.html`、
+`data/truth/25A-2-2.json`、`B-笔记.md`、本文件。
+
+**11-04 追加（17 个文件）** —— 题名反查（§7）和补录/删除（§8）两块功能的落点。
+这些**多数不在任务卡给我的文件清单里**，逐条列在下面，合并时按这张表看：
+
+| 文件 | 改了什么 |
+|---|---|
+| `booksync/core/infrastructure/db/schema.sql` | `observations` 加一列 `source TEXT NOT NULL DEFAULT 'ocr'`（**唯一一处表结构变更**，理由已补进 `docs/refactor/02`） |
+| `booksync/core/infrastructure/db/connection.py` | `_migrate_observations_source()`：老库自动补列 |
+| `booksync/core/infrastructure/storage/repo.py` | `add_observation` / `observation_source` / `delete_observation` / `next_x` |
+| `booksync/core/infrastructure/reference/title_index.py` | **新增**：题名反查索引（读「馆藏33781」，刻意不走 `XlsxCatalog`） |
+| `booksync/core/domain/stocktake/adapter/port.py` | `IScanRepository` 加 4 个方法；新增 `ITitleLookupPort` |
+| `booksync/core/domain/stocktake/model/entity.py` | `Observation.source`，默认 `'ocr'` |
+| `booksync/core/domain/stocktake/model/title_text.py` | **新增**：索书号归一 / 卷次抽取 / 题名相似（纯函数） |
+| `booksync/core/domain/stocktake/service/manual_book_service.py` | **新增**：补录 / 删除的业务规则 |
+| `booksync/core/app/container.py` | 装配 `TitleIndex` + `ManualBookService` |
+| `booksync/core/app/main.py` | 传参 + 启动时打印题名索引规模 |
+| `booksync/core/app/settings.py` | `TITLE_XLSX`（默认 `data/reference/4层I类馆藏33781册.xlsx`，可用 `BOOKSYNC_TITLE_XLSX` 换源） |
+| `booksync/core/api/schemas.py` | `ManualBookIn/Out`、`ReadingOut` 加 `title_catalog` / `title_from_catalog` / `source` |
+| `booksync/core/trigger/http/scan_controller.py` | `POST /scans/{id}/books`、`DELETE /scans/{id}/books/{obs_id}`；`detail_out` 带题名与 source |
+| `booksync/core/trigger/http/query_controller.py` | `GET /cells/{code}` 也走带题名的 `detail_out` |
+| `booksync/web/v2/assets/api.js` | `addBook` / `deleteBook`、`mapCell` 透传 `source`、`displayTitle` / `titleTip` |
+| `booksync/web/v2/detail.html` | 书名显示走 `displayTitle()`（清单优先、否则识别原文） |
+| `tools/title_backfill.py` | **新增**：反查体检脚本 |
+
+**没碰**：`web/m.html`、`recognizer/**`、`setup.bat`（曾被别人改过，已还原）。
+
+> ⚠️ **修订（2026-11-04）：本节原来写的是「没碰后端 / `api.js` / `schema.sql`，
+> diff 只有 6 个文件」—— 那句话在 §7、§8 两块功能落地后就不成立了。**
+> 实际 `git diff --name-status main...HEAD` 是 **23 个文件**（上面两组之和）。
+> 合并时请按上面这张表逐项看，不要按 11-03 那版判断。
+>
+> 合并当时工作区里有 5 个**不属于我**的未提交改动（`AGENTS.md`、`HANDOFF.md`、
+> `recognizer/spine/__init__.py`、`recognizer/spine/read.py`、`requirements.txt`），
+> 是负责人 11-04 那轮 onnxruntime 后端的，我一个都没碰、也没提交。
 
 ---
 

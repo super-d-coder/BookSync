@@ -16,6 +16,7 @@
 2. 这个索书号在表里**只有一个题名** —— 才用（多卷书只入藏一卷时就是这种）。
 3. 其余（一号多名、又没卷次可对）返回 None：界面继续用识别原文，绝不猜。
 """
+import logging
 import re
 from pathlib import Path
 from typing import Dict, Optional, Set, Tuple
@@ -75,32 +76,42 @@ class TitleIndex:
         by_base: Dict[str, Set[str]] = {}
         bad: Set[Tuple[str, str]] = set()
 
-        if self.path.exists():
-            from python_calamine import CalamineWorkbook
+        try:
+            if self.path.exists():
+                from python_calamine import CalamineWorkbook
 
-            wb = CalamineWorkbook.from_path(str(self.path))
-            rows = wb.get_sheet_by_name(wb.sheet_names[0]).to_python()
-            head = [str(c).strip() if c is not None else "" for c in rows[0]]
-            idx = {h: i for i, h in enumerate(head)}
-            i_call, i_title = idx.get("索书号"), idx.get("题名")
-            if i_call is None or i_title is None:
-                raise RuntimeError(
-                    f"{self.path.name} 缺少『索书号』或『题名』列，实际表头：{head[:12]}")
+                wb = CalamineWorkbook.from_path(str(self.path))
+                rows = wb.get_sheet_by_name(wb.sheet_names[0]).to_python()
+                head = [str(c).strip() if c is not None else "" for c in rows[0]]
+                idx = {h: i for i, h in enumerate(head)}
+                i_call, i_title = idx.get("索书号"), idx.get("题名")
+                if i_call is None or i_title is None:
+                    raise RuntimeError(
+                        f"{self.path.name} 缺少『索书号』或『题名』列，实际表头：{head[:12]}")
 
-            for r in rows[1:]:
-                if i_call >= len(r) or i_title >= len(r):
-                    continue
-                base, vol = split_call(r[i_call])
-                title = _SPACES.sub(" ", str(r[i_title] or "").strip())
-                if not base or not title:
-                    continue
-                by_base.setdefault(base, set()).add(title)
-                key = (base, vol)
-                old = exact.get(key)
-                if old is None:
-                    exact[key] = title
-                elif old != title:
-                    bad.add(key)          # 同一个（号,卷）两个题名：不猜
+                for r in rows[1:]:
+                    if i_call >= len(r) or i_title >= len(r):
+                        continue
+                    base, vol = split_call(r[i_call])
+                    title = _SPACES.sub(" ", str(r[i_title] or "").strip())
+                    if not base or not title:
+                        continue
+                    by_base.setdefault(base, set()).add(title)
+                    key = (base, vol)
+                    old = exact.get(key)
+                    if old is None:
+                        exact[key] = title
+                    elif old != title:
+                        bad.add(key)          # 同一个（号,卷）两个题名：不猜
+        except Exception as e:                # noqa: BLE001
+            # 表坏了 / 换了版本 / 拷错文件：**降级，不许把复核页整页拖成 500**。
+            # 置空而不是留着 None —— 留着 None 会让每个请求都重新读一次、再抛一次
+            # （实测坏文件：stats() 抛、title_of() 抛、第二次调用照旧抛）。
+            # 调用方拿到的都是 None，界面继续显示识别原文，和 main.py 启动日志的承诺一致。
+            logging.getLogger("booksync").warning(
+                "题名索引建不起来（书名只能用识别结果）：%s", e)
+            self._exact, self._bare, self._ambiguous = {}, {}, set()
+            return
 
         for k in bad:
             exact.pop(k, None)
