@@ -49,11 +49,12 @@ def create_app(container: Container = None, start_worker: bool = None) -> FastAP
 
     app.include_router(scan_controller.build_router(
         query=c.query_service, scan_service=c.scan_service,
-        files=c.files, locations=c.locations))
+        files=c.files, locations=c.locations, titles=c.titles,
+        manual=c.manual_service))
     app.include_router(query_controller.build_router(
         query=c.query_service, scans=c.scans,
         locations=c.locations, engine=settings.ENGINE,
-        reconcile=c.reconcile_service))
+        reconcile=c.reconcile_service, titles=c.titles))
     app.include_router(action_controller.build_router(
         actions=c.action_service, scans=c.scans, locations=c.locations))
 
@@ -62,6 +63,10 @@ def create_app(container: Container = None, start_worker: bool = None) -> FastAP
         c.catalog.all_sides()
     except Exception as e:                      # noqa: BLE001
         log.warning("馆方清单读取失败（对账会显示「无馆方数据」）：%s", e)
+    try:
+        log.info("题名索引就绪：%s", c.titles.stats())
+    except Exception as e:                      # noqa: BLE001
+        log.warning("题名索引建不起来（书名只能用识别结果）：%s", e)
 
     @app.get("/api", include_in_schema=False)
     def api_index() -> dict:

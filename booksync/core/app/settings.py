@@ -29,6 +29,16 @@ CATALOG_XLSX = Path(os.environ.get(
 
 没有这份文件时系统照样跑，只是所有面显示"无馆方数据" —— 只能记录，不能判对错。"""
 
+TITLE_XLSX = Path(os.environ.get(
+    "BOOKSYNC_TITLE_XLSX",
+    PROJECT_ROOT / "data" / "reference" / "4层I类馆藏33781册.xlsx"))
+"""题名反查用的清单。**故意和对账用的那份不同**：
+
+    对账要的是"这一面应该有哪些书" → 必须用「在馆」33547 册（借出的不该算缺）；
+    反查要的是"这个索书号叫什么名字" → 用「馆藏」33781 册（含借出，覆盖更全）。
+
+两份表相差 234 册（=借出数），对账口径不能混。"""
+
 ENGINE = os.environ.get("BOOKSYNC_ENGINE", "spine")
 """识别引擎。两个实现都实现了同一个 `IRecognizerPort`，业务层不需要知道换过：
 

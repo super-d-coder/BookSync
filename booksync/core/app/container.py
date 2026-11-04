@@ -12,18 +12,21 @@ from typing import Optional
 
 from ..domain.stocktake.adapter.port import (IBarcodeReaderPort, ICatalogPort,
                                              IFileStoragePort, ILocationRepository,
-                                             IRecognizerPort, IScanRepository)
+                                             IRecognizerPort, IScanRepository,
+                                             ITitleLookupPort)
 from ..domain.stocktake.model.valobj import SubmitPolicy
 from ..domain.stocktake.service.reading_service import ReadingService
 from ..domain.stocktake.service.action_service import ActionService
 from ..domain.stocktake.service.query_service import QueryService
 from ..domain.stocktake.service.reconcile_service import ReconcileService
+from ..domain.stocktake.service.manual_book_service import ManualBookService
 from ..domain.stocktake.service.scan_service import ScanService
 from ..infrastructure.db.connection import connect, init_schema
 from ..infrastructure.recognizer.barcode import ZxingBarcodeReader
 from ..infrastructure.recognizer.paddle import PaddleRecognizer
 from ..infrastructure.recognizer.spine import SpineRecognizer
 from ..infrastructure.reference.catalog_xlsx import XlsxCatalog
+from ..infrastructure.reference.title_index import TitleIndex
 from ..infrastructure.seed.positions import ensure_seeded
 from ..infrastructure.storage.repo import (LocalFileStorage,
                                           SqliteLocationRepository,
@@ -45,7 +48,9 @@ class Container:
     reading_service: ReadingService
     query_service: QueryService
     action_service: ActionService
+    manual_service: ManualBookService
     catalog: ICatalogPort
+    titles: ITitleLookupPort
     reconcile_service: ReconcileService
 
 
@@ -84,6 +89,9 @@ def build(db_path: Optional[Path] = None,
             "假引擎等测试需要时再加，别用假数据跑真流程）")
 
     catalog = XlsxCatalog(settings.CATALOG_XLSX)
+    # 题名反查**故意用另一份表**：对账要「在馆」33547（借出的不算缺），
+    # 查书名要「馆藏」33781（含借出，覆盖更全）。两份表差 234 册 = 借出数。
+    titles = TitleIndex(settings.TITLE_XLSX)
 
     policy = policy or SubmitPolicy(min_barcode_px=settings.MIN_BARCODE_PX)
 
@@ -97,7 +105,10 @@ def build(db_path: Optional[Path] = None,
                                       locations=locations, catalog=catalog),
         query_service=QueryService(scans=scans, locations=locations),
         action_service=ActionService(scans=scans),
+        manual_service=ManualBookService(scans=scans, titles=titles,
+                                         actions=ActionService(scans=scans)),
         catalog=catalog,
+        titles=titles,
         reconcile_service=ReconcileService(scans=scans, locations=locations,
                                           catalog=catalog),
     )

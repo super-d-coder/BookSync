@@ -8,12 +8,16 @@ from typing import Optional
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 
-from ...api.schemas import (ReadingOut, RejectReasonOut, RescueIn, ScanDetailOut,
+from ...api.schemas import (ManualBookIn, ManualBookOut, ReadingOut,
+                            RejectReasonOut, RescueIn, ScanDetailOut,
                             ScanListOut, ScanOut, SubmitOut)
 from ...domain.stocktake.adapter.port import (IFileStoragePort,
-                                              ILocationRepository)
+                                              ILocationRepository,
+                                              ITitleLookupPort)
+from ...domain.stocktake.model.title_text import split_call, title_similar
 from ...domain.stocktake.model.view import ScanDetailView, ScanView
 from ...domain.stocktake.service.query_service import QueryService
+from ...domain.stocktake.service.manual_book_service import ManualBookService
 from ...domain.stocktake.service.scan_service import ScanService
 from ...types.exception import (DuplicateImageError, InvalidInputError,
                                 NotFoundError)
@@ -37,7 +41,8 @@ def _out(v: ScanView) -> ScanOut:
     )
 
 
-def detail_out(v: ScanDetailView) -> ScanDetailOut:
+def detail_out(v: ScanDetailView,
+               titles: Optional[ITitleLookupPort] = None) -> ScanDetailOut:
     # 没拍过的格：没有 scan，但页面照样要能打开（人要看一眼才知道是不是空的）。
     # 这里给一个完整的空形状，`status='unshot'` + 可选的 `cell_empty`。
     if v.scan is None:
@@ -62,9 +67,18 @@ def detail_out(v: ScanDetailView) -> ScanDetailOut:
     readings = []
     for o in v.readings:
         a = v.action_types.get(o.obs_id or 0)
+        # 题名反查：人改过的号优先（改号就是人确认过的正确索书号），查不到就留空。
+        call_for_title = v.corrections.get(o.obs_id or 0) or o.call_no
+        cat_title = titles.title_of(call_for_title, o.volume_raw) if titles else None
+        # 题名索引已经按（索书号 + 卷次）精确对齐（表里有 42 卷《剑来》就是 42 条），
+        # 所以只要"像同一本"（或识别压根没读出书名）就用；不像则只作提示。
+        use_catalog = bool(cat_title) and (
+            not (o.title_raw or "").strip() or title_similar(o.title_raw, cat_title))
         readings.append(ReadingOut(
             obs_id=o.obs_id or 0, x=o.x, call_no=o.call_no,
             cls=o.cls_raw, cutter=o.cutter_raw, title=o.title_raw,
+            title_catalog=cat_title, title_from_catalog=use_catalog,
+            source=o.source or 'ocr',
             volume=o.volume_raw,
             complete=o.is_complete, cls_conf=o.cls_conf, cutter_conf=o.cutter_conf,
             alternatives=list(o.alternatives),
@@ -86,10 +100,43 @@ def detail_out(v: ScanDetailView) -> ScanDetailOut:
 
 
 def build_router(*, query: QueryService, scan_service: ScanService,
-                 files: IFileStoragePort, locations: ILocationRepository) -> APIRouter:
+                 files: IFileStoragePort, locations: ILocationRepository,
+                 titles: Optional[ITitleLookupPort] = None,
+                 manual: Optional[ManualBookService] = None) -> APIRouter:
     r = APIRouter(prefix="/api/v1", tags=["scans"])
 
     # ── 列表 ────────────────────────────────────────────────
+
+    # ── 人工补录 / 删除 ──────────────────────────────────────
+    #
+    # 识图只会**少读**，所以复核页要能补一本；补错了要能删。
+    # 但**只有补录的能删** —— 这条规矩住在 service 里（SQL 里也再写一遍），
+    # 不是靠界面把按钮藏起来。
+
+    @r.post("/scans/{scan_id}/books", response_model=ManualBookOut,
+            summary="补录一本书（识别漏读）")
+    def add_book(scan_id: int, body: ManualBookIn) -> ManualBookOut:
+        if manual is None:
+            raise HTTPException(503, "补录功能没装配")
+        try:
+            obs_id = manual.add(scan_id, body.call_no, body.operator)
+        except NotFoundError as e:
+            raise HTTPException(404, str(e))
+        except InvalidInputError as e:
+            raise HTTPException(400, str(e))
+        return ManualBookOut(obs_id=obs_id, call_no=body.call_no.strip().upper())
+
+    @r.delete("/scans/{scan_id}/books/{obs_id}", summary="删掉补录的书（识别出来的删不了）")
+    def delete_book(scan_id: int, obs_id: int) -> dict:
+        if manual is None:
+            raise HTTPException(503, "删除功能没装配")
+        try:
+            manual.remove(scan_id, obs_id)
+        except NotFoundError as e:
+            raise HTTPException(404, str(e))
+        except InvalidInputError as e:
+            raise HTTPException(400, str(e))
+        return {"ok": True, "obs_id": obs_id}
 
     @r.get("/scans", response_model=ScanListOut, summary="扫描列表（一行 = 一次拍摄）")
     def list_scans(
@@ -111,7 +158,7 @@ def build_router(*, query: QueryService, scan_service: ScanService,
         v = query.scan_detail(scan_id)
         if v is None:
             raise HTTPException(404, f"scan_id={scan_id} 不存在")
-        return detail_out(v)
+        return detail_out(v, titles)
 
     # ── 原图 ────────────────────────────────────────────────
 

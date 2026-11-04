@@ -21,6 +21,10 @@
   .num { font-variant-numeric: tabular-nums; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
   .num.zero { color: var(--ink-3); }
   .num.bad { color: var(--red); }
+  /* 「没有馆方数据」不能用数字样式（那是"算出来是 0"的样子），换成中文字 */
+  .num.na { color: var(--ink-3); font-family: inherit; font-size: 12.5px; }
+  /* 真的 0：清点完了、一条不缺。跟"还没算"必须长得不一样 */
+  .num.ok { color: var(--green); }
   tbody tr { cursor: pointer; }
   .errbox { margin: 16px 0; padding: 14px 16px; border-radius: var(--r-md);
             background: var(--red-bg); color: #991b1b; font-size: 13.5px; }
@@ -95,9 +99,9 @@
           <th style="width:70px">楼层</th>
           <th>格（已清点 / 总数）</th>
           <th style="width:96px">已复核</th>
-          <th style="width:96px">馆方种</th>
+          <th style="width:96px" title="馆方清单里这一面有多少种；没有清单显示 —">馆方种</th>
           <th style="width:96px">读到种</th>
-          <th style="width:70px">差</th>
+          <th style="width:70px" title="只有这一面清点完才算差；没清完显示「未清完」">差</th>
           <th style="width:130px">状态</th>
           <th style="width:66px"></th>
         </tr>
@@ -175,6 +179,28 @@ function filtered() {
   return arr;
 }
 
+/* 「差」这一列必须能一眼分成三种，以前全挤成一个「—」：
+     没有馆方清单        → 无清单（清点完了也对不了账，这一列永远算不出来）
+     有清单、还没清完    → 未清完（含一格都没拍的：0/60 也是没清完）
+     清完了且有清单      → 0（一条不缺）/ 红数字
+   先判 has_catalog："没清单"更根本 —— 这种面就算拍完 48 格，这一列也出不来数字。
+   状态用后端给的 s.state（= 接口的 status），不在这儿重算 cells_done>=cells_total。
+   注意：卡只要求分清这三种，所以"一格没拍"不再单独造词（页面上已有的
+   「状态」列会写「没拍」）。 */
+function diffCell(s) {
+  if (!s.has_catalog) {
+    return '<span class="num na" title="这一面没有馆方清单，对不了账（拍完也算不出差）">无清单</span>';
+  }
+  if (s.state !== 'reconciled') {
+    return '<span class="num na" title="还没清点完（' + (s.cells_done || 0) + '/' + (s.cells_total || 0) +
+           ' 格），差还不能算">未清完</span>';
+  }
+  if (s.diff > 0) {
+    return '<span class="num bad" title="清点完了，比馆方清单少 ' + s.diff + ' 种">' + s.diff + '</span>';
+  }
+  return '<span class="num ok" title="清点完了，这一面一条不缺">0</span>';
+}
+
 function render() {
   const t = (state.data && state.data.totals) || {};
   $('sCell').innerHTML = (t.cells_done || 0) + '<small> / ' + (t.cells_total || 0) + '</small>';
@@ -182,7 +208,13 @@ function render() {
   // 「能对账」是错的：no_catalog 那一类恰恰是**没有馆方数据、对不了账**的面。
   const able = (t.sides_reconciled || 0);
   $('sSide').innerHTML = able + '<small> / ' + (t.sides_total || 0) + '</small>';
-  $('sDiff').textContent = (t.diff_total || 0);
+  // 全库差只有在至少一面清点完时才有意义。否则写 0 就是在说"一条不缺"——
+  // 而事实是"一面都还没算过"。这两种必须区分。
+  const recon = t.sides_reconciled || 0;
+  $('sDiff').textContent = recon ? (t.diff_total || 0) : '—';
+  $('sDiff').title = recon
+    ? '已对完账的 ' + recon + ' 个面合计差 ' + (t.diff_total || 0) + ' 种'
+    : '还没有任何一面清点完，全库差算不出来';
 
   const all = (state.data && state.data.sides) || [];
   const nums = {
@@ -211,10 +243,11 @@ function render() {
         '<span class="bar ' + (pct >= 100 ? '' : 'part') + '"><i style="width:' + pct + '%"></i></span>' +
       '</div></td>' +
       '<td><span class="num ' + (rev ? '' : 'zero') + '">' + rev + '</span></td>' +
-      '<td><span class="num ' + (s.catalog_titles ? '' : 'zero') + '">' +
-        (s.has_catalog ? s.catalog_titles : '—') + '</span></td>' +
+      '<td>' + (s.has_catalog
+        ? '<span class="num ' + (s.catalog_titles ? '' : 'zero') + '">' + s.catalog_titles + '</span>'
+        : '<span class="num na" title="这一面没有馆方清单，对不了账">—</span>') + '</td>' +
       '<td><span class="num ' + (s.read_titles ? '' : 'zero') + '">' + s.read_titles + '</span></td>' +
-      '<td><span class="num ' + (s.diff > 0 ? 'bad' : 'zero') + '">' + (s.diff || '—') + '</span></td>' +
+      '<td>' + diffCell(s) + '</td>' +
       '<td><span class="side-state ' + s.state + '"><i class="dot"></i>' + esc(s.state_label) + '</span></td>' +
       '<td><button class="link" data-go="' + esc(s.side_code) + '">进入</button></td>' +
     '</tr>';

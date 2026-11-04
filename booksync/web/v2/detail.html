@@ -314,8 +314,12 @@
 </div>
 
 <script src="data/mock.js?v=20261028e"></script>
-<script src="assets/api.js?v=20261028e"></script>
+<script src="assets/api.js?v=20261104a"></script>
 <script>
+/* 书名可能带引号（《“…”》），塞进 title 属性前必须转义；正文里原样输出，
+   和这个页面其它字段的处理方式一致（它本来就不做 HTML 转义）。 */
+const attr = v => String(v == null ? '' : v)
+  .replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 const QS = new URLSearchParams(location.search);
 const cellId = QS.get('cell') || '34B-5-2';
 const roundId = QS.get('round') || null;
@@ -414,7 +418,7 @@ function renderRows(books) {
           <span class="val">${b.call_no || '—'}</span>${flags.join('')}
         </td>
         <td class="editable" data-edit="title">
-          <span class="val">${b.title || '—'}</span>${b.source === 'manual' ? '<span class="tag manual">手动</span>' : ''}
+          <span class="val" title="${attr(titleTip(b))}">${displayTitle(b) || '—'}</span>${b.source === 'manual' ? '<span class="tag manual">手动</span>' : ''}
         </td>
         <td><button class="pill ${b.status}" data-status-btn>${SLABEL[b.status]}</button></td>
         <td class="note editable" data-edit="note">

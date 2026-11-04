@@ -176,6 +176,25 @@ class IScanRepository(Protocol):
     def observations_of(self, scan_id: int) -> Tuple[Observation, ...]:
         ...
 
+    def add_observation(self, scan_id: int, x: float,
+                        cls: Optional[str], cutter: Optional[str],
+                        volume: Optional[str], title: Optional[str],
+                        source: str = "manual") -> int:
+        """插一条读数，返回 obs_id。**人工补录专用**（source='manual'）。"""
+        ...
+
+    def observation_source(self, obs_id: int) -> Optional[str]:
+        """`ocr` / `manual`；没有这条读数返回 None。决定这条能不能删。"""
+        ...
+
+    def delete_observation(self, obs_id: int) -> bool:
+        """删一条**人工补录**的读数（连带它的处置）。ocr 读数一律删不掉。"""
+        ...
+
+    def next_x(self, scan_id: int) -> float:
+        """这个 scan 里现有读数的最大 x + 1 —— 补录的书排在最后。"""
+        ...
+
     def done_cells_by_side(self, round_id: int) -> dict:
         """本轮每个面**拍完**了几格。一次查完，别逐面查。"""
         ...
@@ -292,4 +311,24 @@ class IScanRepository(Protocol):
     def reviewed_scan_ids(self, scan_ids: Sequence[int]) -> set:
         """这一批 scan 里，哪些已经有**整格级**有效处置（= 人看完了）。
         批量查，避免列表页逐行查库。"""
+        ...
+
+
+class ITitleLookupPort(Protocol):
+    """按索书号从馆藏清单反查题名。
+
+    识别出来的书名经常缺字、错字（`旱越` / `嫌疑`）；索书号读全了就能查到真名。
+    **查不到就返回 None** —— 调用方保留识别原文，不许拿相近的号凑一个题名出来。
+    """
+
+    def title_of(self, call_no: Optional[str]) -> Optional[str]:
+        """`I247.57/Z318` → `夏雪`；没有这一种、或一号多名 → None。"""
+        ...
+
+    def title_of_parts(self, cls: Optional[str], cutter: Optional[str]) -> Optional[str]:
+        """分类号和种次号分开给的时候用（识别结果就是分开存的）。"""
+        ...
+
+    def stats(self) -> dict:
+        """索引规模，日志/自检用：{'titles': 13318, 'ambiguous': 1, 'sides': 26}。"""
         ...
