@@ -14,7 +14,7 @@ from ...api.schemas import (FragmentOut, ManualBookIn, ManualBookOut, ReadingOut
 from ...domain.stocktake.adapter.port import (IFileStoragePort,
                                               ILocationRepository,
                                               ITitleLookupPort)
-from ...domain.stocktake.model.title_text import split_call, title_similar
+from ...domain.stocktake.model.title_text import split_call
 from ...domain.stocktake.model.view import ScanDetailView, ScanView
 from ...domain.stocktake.service.query_service import QueryService
 from ...domain.stocktake.service.manual_book_service import ManualBookService
@@ -69,22 +69,33 @@ def detail_out(v: ScanDetailView,
     readings = []
     for o in v.readings:
         a = v.action_types.get(o.obs_id or 0)
-        # 题名反查：人改过的号优先（改号就是人确认过的正确索书号），查不到就留空。
+        # 题名反查：人改过的号优先（改号就是人确认过的正确索书号）。
+        # **书名列只出清单题名**，识别原文只在悬停里作对照。
         call_for_title = v.corrections.get(o.obs_id or 0) or o.call_no
-        cat_title = titles.title_of(call_for_title, o.volume_raw) if titles else None
-        # 兜底：号对上了、但那个号底下是一套多卷书（清单里好几个题名），
-        # 这时 title_of 按规矩返回 None（不猜是哪一卷）。以前界面就一片空白，
-        # 人会以为"清单里没有这本书"。这里把候选摆出来，让人对照书标自己认。
+        cat_title = None
+        if titles is not None:
+            # ①（号 + 卷次）精确 → ② 这个号只有一个题名 → ③ 号内多题名按书名匹配
+            #   （含"书脊尾部卷号"的补救），都不上就取号内第一个 —— 绝不跨号。
+            picked = titles.title_pick(call_for_title, o.volume_raw, o.title_raw) or (None, False)
+            cat_title = picked[0]
+            # ④ 号不全（没读到种次号）：同类号 + 同卷次里挑最像的
+            if not cat_title and not o.cutter_raw:
+                g = titles.title_guess(o.cls_raw, o.volume_raw, o.title_raw)
+                if g:
+                    cat_title = g[0]
+            # ⑤ 连卷次都没有：只剩分类号，就在这一类里挑（碎片是杂字就不给）
+            if not cat_title and o.cls_raw:
+                g2 = titles.title_by_class(o.cls_raw, o.title_raw)
+                if g2:
+                    cat_title = g2[0]
+        # 多卷候选留着（界面上仍可摆出来给人对照）
         variants: tuple = ()
-        if not cat_title and titles is not None:
+        if titles is not None:
             try:
                 variants = tuple(titles.variants(call_for_title) or ())
             except (AttributeError, TypeError):   # 实现没这个方法就当作没有
                 variants = ()
-        # 题名索引已经按（索书号 + 卷次）精确对齐（表里有 42 卷《剑来》就是 42 条），
-        # 所以只要"像同一本"（或识别压根没读出书名）就用；不像则只作提示。
-        use_catalog = bool(cat_title) and (
-            not (o.title_raw or "").strip() or title_similar(o.title_raw, cat_title))
+        use_catalog = bool(cat_title)
         readings.append(ReadingOut(
             obs_id=o.obs_id or 0, x=o.x, call_no=o.call_no,
             cls=o.cls_raw, cutter=o.cutter_raw, title=o.title_raw,

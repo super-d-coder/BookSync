@@ -19,11 +19,9 @@
  * 这是**纯函数**，不改任何状态，三处页面共用，免得各写一遍又各错一遍。 */
 function displayTitle(b) {
   if (!b) return '';
-  if (b.title_from_catalog && b.title_catalog) return b.title_catalog;
-  if (b.title) return b.title;
-  // 索书号对上了，但那是一套多卷书（清单里好几个题名）、卷次又没读到 ——
-  // `title_of` 按"不猜"的规矩返回 null。这时至少把第一卷 + 卷数摆出来：
-  // 留空白等于说"清单里没有这本"，那是假话（实测 I247.59/L520 底下有 5 卷）。
+  // 书名列**只出清单题名**（识别原文留在 titleTip 里对照）；
+  // 反查连号都对不上时，才退到"这个号的候选第一卷"。
+  if (b.title_catalog) return b.title_catalog;
   const vs = b.title_variants || [];
   if (vs.length) return vs[0] + (vs.length > 1 ? `（共 ${vs.length} 卷）` : '');
   return '';

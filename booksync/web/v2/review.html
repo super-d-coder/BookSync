@@ -25,6 +25,14 @@
   header a { color:var(--blue); text-decoration:none; }
   .kbd { border:1px solid var(--line); border-radius:4px; padding:0 5px;
          font-size:11px; color:var(--hint); font-family:ui-monospace,monospace; }
+  /* 放大镜开关。替掉原来那个「放大索书号」勾选框 —— 自动面板已经一直在，
+     勾选框没有意义；这里换成手动放大镜的开关。 */
+  header .loupbtn { display:inline-flex; align-items:center; gap:5px; margin-left:6px;
+                    padding:2px 8px; border:1px solid var(--line); border-radius:5px;
+                    background:#fff; color:var(--muted); font-size:12px; cursor:pointer; }
+  header .loupbtn:hover { border-color:var(--blue); color:var(--blue); }
+  header .loupbtn.on { border-color:var(--warn); background:var(--warn-soft); color:var(--warn); }
+  header .loupbtn.on .kbd { border-color:rgba(178,107,0,.35); color:var(--warn); }
 
   .stage { flex:1 1 58%; min-height:0; position:relative; background:#f0f1f3;
            display:flex; align-items:center; justify-content:center; overflow:hidden;
@@ -99,6 +107,44 @@
                  font-size:11px; color:#ffd166; }
   .lensmark { position:absolute; top:0; bottom:0; left:50%; transform:translateX(-50%);
               border-left:2px solid #ffd166; border-right:2px solid #ffd166; }
+
+  /* ── 手动放大镜（自由 / 固定）──
+     为什么要它：识图只会**漏读**（书贴太紧、书标被挡、分割漏掉）。漏掉的那本
+     能用「＋补一本」补，但号得人眼从照片上读 —— 而整图里书标只有几个像素高。
+     自动放大面板只照"已识别的那一本"，管不到漏掉的书，所以这里给一个
+     能跟着鼠标走、也能钉在原地的透镜。 */
+  .loupe { position:absolute; z-index:8; display:flex; flex-direction:column;
+           border:2px solid #f0b429; border-radius:8px; overflow:hidden;
+           background:#0b0f14; box-shadow:0 12px 28px rgba(0,0,0,.45);
+           pointer-events:none; }
+  /* 固定后换个颜色：一眼看出"它现在不跟鼠标了" */
+  .loupe.pinned { border-color:#5b9cff;
+                  box-shadow:0 14px 32px rgba(0,0,0,.5), 0 0 0 1px rgba(91,156,255,.45); }
+  .loupe-body { position:relative; flex:1 1 auto; overflow:hidden; background:#0b0f14; }
+  /* 转 -90°：这一批照片里书标上的索书号都是竖着印的（和上面自动面板同一个理由），
+     不转正的话放大出来还是横躺的，等于没帮上忙。 */
+  .loupe-img { position:absolute; left:50%; top:50%;
+               transform:translate(-50%,-50%) rotate(-90deg);
+               background-repeat:no-repeat; background-color:#0b0f14; }
+  .loupe-bar { flex:0 0 26px; display:flex; align-items:center; gap:6px; padding:0 7px;
+               background:rgba(10,14,20,.95); border-top:1px solid rgba(240,180,41,.3);
+               font-size:11px; line-height:1; color:#f0b429; white-space:nowrap; }
+  /* 只有固定状态标题条才收事件：自由状态下它要让开，点下去要落到底图上 */
+  .loupe.pinned .loupe-bar { border-top-color:rgba(91,156,255,.4); color:#cfe0ff;
+                             pointer-events:auto; cursor:pointer; }
+  .loupe-bar .z { font-weight:700; font-variant-numeric:tabular-nums; }
+  .loupe-bar .hint { color:#94a3b8; overflow:hidden; text-overflow:ellipsis; }
+  .loupe-bar .x { display:none; margin-left:auto; padding:0 3px; border:0; background:none;
+                  color:#94a3b8; font-size:14px; line-height:1; cursor:pointer; }
+  .loupe.pinned .loupe-bar .x { display:block; }
+  .loupe-bar .x:hover { color:#fff; }
+  /* 透镜贴到舞台边时焦点就不在中心了，用这个小十字在原图上标出"放大的到底是哪一点" */
+  .loupe-tip { position:absolute; z-index:7; width:15px; height:15px; margin:-7px 0 0 -7px;
+               pointer-events:none; display:none; }
+  .loupe-tip::before, .loupe-tip::after { content:''; position:absolute; background:#f0b429;
+               box-shadow:0 0 0 1px rgba(0,0,0,.5); }
+  .loupe-tip::before { left:7px; top:0; width:1px; height:15px; }
+  .loupe-tip::after  { top:7px; left:0; height:1px; width:15px; }
 
   .grid { flex:1 1 42%; border-top:1px solid var(--line); background:#fff;
           display:flex; flex-direction:column; min-height:0;
@@ -267,9 +313,8 @@
   <span class="kbd">R</span> 需要现场核查
   <span class="kbd">U</span> 撤销
   <span class="kbd">n</span> 下一本要看的
-  <label style="margin-left:8px;color:var(--hint);font-size:12px">
-    <input type="checkbox" id="lensOn" checked> 放大索书号
-  </label>
+  <button class="loupbtn" id="loupeBtn"
+          title="手动放大镜：移到照片上就放大，单击固定；滚轮改倍率（快捷键 Z）">放大镜 <span class="kbd">Z</span></button>
   <a href="/v2/side.html" id="back">返回面页</a>
 </header>
 
@@ -296,6 +341,15 @@
     </div>
   </div>
   <div class="lens" id="lens"><div class="lensmark" id="lensmark"></div></div>
+  <div class="loupe-tip" id="loupeTip"></div>
+  <div class="loupe" id="loupe" hidden>
+    <div class="loupe-body" id="loupeBody"><div class="loupe-img" id="loupeImg"></div></div>
+    <div class="loupe-bar" id="loupeBar">
+      <span class="z" id="loupeZoom">3.5×</span>
+      <span class="hint" id="loupeHint">单击固定 · 滚轮缩放</span>
+      <button class="x" id="loupeClose" title="关闭放大镜（Esc）">×</button>
+    </div>
+  </div>
 </div>
 
 <div class="grid">
@@ -317,7 +371,7 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="assets/api.js?v=20261104a"></script>
+<script src="assets/api.js?v=20261105a"></script>
 <script>
 const APIV = window.API;
 const QS = new URLSearchParams(location.search);
@@ -333,6 +387,11 @@ let lensOn = true, addMode = false, pollTimer = null;
    关掉补录就回到逐本核对（面板回到当前这一本）。
    **没有"自由/锁定"这个模式开关了** —— 主人原话：定位由机器负责，
    人就没必要自己拿鼠标定位，那这个模式也就不需要了。 */
+
+/* 手动放大镜的状态。焦点存**归一化坐标**（0~1）而不是像素 ——
+   窗口一变，图片的显示宽度就变了，存像素会指到别的书上去。 */
+let loupeOn = false, loupePinned = false, loupeZ = 3.5;
+let loupeU = 0.5, loupeV = 0.5, loupeHas = false;
 
 const $ = id => document.getElementById(id);
 const NL = String.fromCharCode(10);
@@ -1366,7 +1425,8 @@ function hideDetail() { $('detail').hidden = true; }
 
 function showDetail(g, box) {
   const stage = $('stage'), panel = $('detail');
-  if (!lensOn || !url) { hideDetail(); return; }
+  // 手动放大镜开着的时候不再叠自动面板：两层放大糊在一起，谁看谁都不清楚
+  if (!url || loupeOn) { hideDetail(); return; }
   const k = g.w / IMG_W;
   const bw = Math.max(6, (box.x1 - box.x0) * k);
   const bh = Math.max(6, (box.y1 - box.y0) * k);
@@ -1418,6 +1478,8 @@ function showDetail(g, box) {
 function showLensFallback(px, py, g) {
   const lens = $('lens'), stage = $('stage');
   if (!lensOn) { lens.style.display = 'none'; return; }
+  // 开了手动放大镜就用那个，别同时冒两个透镜
+  if (loupeOn) { lens.style.display = 'none'; return; }
   hideDetail();                 // 方形透镜出现时，旋转面板必须让开（不然两层叠着）
   const cx = g.left + px, cy = g.top + py;
   const L = Math.max(0, Math.min(stage.clientWidth - LENS, cx - LENS / 2));
@@ -1510,7 +1572,10 @@ function focus(i, scroll) {
 }
 
 // 窗口大小一变，图片的显示矩形就变了 —— 多边形和透镜必须跟着重算
-window.addEventListener('resize', () => { if (rows.length) positionMarkers(); });
+window.addEventListener('resize', () => {
+  if (rows.length) positionMarkers();
+  if (loupeOn && loupeHas) loupePaint();   // 焦点是归一化坐标，重算不会指偏
+});
 
 function draw(keepId) {
   const i = rows.findIndex(b => b.book_id === keepId);
@@ -1529,7 +1594,7 @@ function bindLens() {
     // 有框的书（含补录估出来的）：面板固定在书旁边，不跟鼠标（跟鼠标就成了"一屏三本"）
     const b = rows[cur];
     if (outlineOf(b, cur)) return;
-    if (!img.complete || !img.naturalWidth || !lensOn) return;
+    if (!img.complete || !img.naturalWidth || !lensOn || loupeOn) return;
     const g = imgRect(), sb = stage.getBoundingClientRect();
     const px = e.clientX - sb.left - g.left, py = e.clientY - sb.top - g.top;
     if (px < 0 || px > g.w || py < 0 || py > g.h) { $('lens').style.display = 'none'; return; }
@@ -1541,6 +1606,154 @@ function bindLens() {
     $('lens').style.display = 'none';
     if (rows.length) focus(cur, false);
   });
+}
+
+/* ── 手动放大镜 ──
+   自由：透镜跟着鼠标走，放大的就是鼠标底下那一点。
+   固定：单击把焦点钉住 —— 之后鼠标要移开去开「＋补一本」、去点表格、去打字，
+         透镜不动，号还在眼前。钉住后再点图上别处就是挪钉子；点透镜标题条解开。
+   为什么不做"透镜罩在放大点上"：舞台 overflow:hidden，靠边的书会被压到边上，
+   焦点就不在透镜中心了 —— 所以焦点和透镜分开算，贴边时用十字标出真正放大的点。 */
+const LOUPE_BAR = 26;
+
+function loupeSize() {
+  const st = $('stage');
+  const s = Math.round(Math.max(200, Math.min(340, Math.min(st.clientWidth, st.clientHeight) * 0.46)));
+  return { w: s, h: s };
+}
+
+function loupePoint() {
+  const g = imgRect();
+  return { x: loupeU * g.w, y: loupeV * g.h, g };
+}
+
+function loupePaint() {
+  const el = $('loupe'), body = $('loupeBody'), img = $('loupeImg'), st = $('stage');
+  if (!loupeHas || !url) { el.hidden = true; return; }
+  const { x: px, y: py, g } = loupePoint();
+  if (!g.w || !g.h) { el.hidden = true; return; }
+
+  const { w, h } = loupeSize(), TH = h + LOUPE_BAR;
+  el.style.width = w + 'px';
+  el.style.height = TH + 'px';
+  body.style.width = w + 'px';
+  body.style.height = h + 'px';
+
+  // 透镜尽量以焦点为中心，贴到舞台边就贴边（焦点随后就不在中心了）
+  const fx = g.left + px, fy = g.top + py;
+  const left = Math.max(4, Math.min(st.clientWidth - w - 4, fx - w / 2));
+  const top = Math.max(4, Math.min(st.clientHeight - TH - 4, fy - TH / 2));
+  el.style.left = left + 'px';
+  el.style.top = top + 'px';
+
+  // 焦点在透镜里的落点 (sx,sy)，然后反推背景偏移：
+  // 不转的时候图片点落在 (px*z+bx, py*z+by)；转了 -90° 之后，元素里的 (ex,ey)
+  // 会跑到外面 (ey, s-ex)，所以两条公式不一样。这里 s 是正方形边长。
+  const sx = fx - left, sy = fy - top, s = w;
+  img.style.width = s + 'px';
+  img.style.height = s + 'px';
+  img.style.backgroundImage = `url(${url})`;
+  img.style.backgroundSize = `${g.w * loupeZ}px ${g.h * loupeZ}px`;
+  img.style.backgroundPosition =
+    `${((s - sy) - px * loupeZ).toFixed(1)}px ${(sx - py * loupeZ).toFixed(1)}px`;
+  $('loupeZoom').textContent = loupeZ.toFixed(1) + '×';
+
+  // 焦点被挤到透镜外（贴边）时，在原图上点一个十字，说清放大的是哪一点
+  const tip = $('loupeTip');
+  const off = Math.abs(sx - w / 2) > 1.5 || Math.abs(sy - h / 2) > 1.5;
+  tip.style.display = off ? 'block' : 'none';
+  tip.style.left = fx + 'px';
+  tip.style.top = fy + 'px';
+  el.hidden = false;
+}
+
+/* 把焦点挪到 (clientX, clientY) 指的照片位置。指在照片外就不动。 */
+function loupeAt(clientX, clientY) {
+  const st = $('stage'), sb = st.getBoundingClientRect(), g = imgRect();
+  if (!g.w) return false;
+  const px = clientX - sb.left - g.left, py = clientY - sb.top - g.top;
+  if (px < 0 || py < 0 || px > g.w || py > g.h) return false;
+  loupeU = Math.min(1, px / g.w);
+  loupeV = Math.min(1, py / g.h);
+  loupeHas = true;
+  loupePaint();
+  return true;
+}
+
+function loupeHide() {
+  if (loupePinned) return;
+  loupeHas = false;
+  $('loupe').hidden = true;
+  $('loupeTip').style.display = 'none';
+}
+
+function loupePin(v) {
+  loupePinned = v;
+  $('loupe').classList.toggle('pinned', v);
+  $('loupeHint').textContent = v ? '已固定 · 点图换位置' : '单击固定 · 滚轮缩放';
+}
+
+function loupeClose() {
+  loupeOn = false; loupeHas = false;
+  loupePin(false);
+  $('loupe').hidden = true;
+  $('loupeTip').style.display = 'none';
+  $('loupeBtn').classList.remove('on');
+  if (rows.length) positionMarkers();   // 自动放大面板跟着回来
+}
+
+function loupeToggle() {
+  if (loupeOn) { loupeClose(); return; }
+  loupeOn = true;
+  loupePin(false);
+  $('loupeBtn').classList.add('on');
+  hideDetail();                          // 两层放大别叠在一起
+  if (rows.length) positionMarkers();    // 让降级黄框也让位
+  toast('放大镜：移到照片上就放大，单击固定；滚轮改倍率（Esc 关）');
+}
+
+function bindLoupe() {
+  const st = $('stage'), el = $('loupe');
+
+  st.addEventListener('mousemove', e => {
+    if (!loupeOn || loupePinned) return;
+    if (!loupeAt(e.clientX, e.clientY)) loupeHide();
+  });
+  st.addEventListener('mouseleave', () => { if (!loupePinned) loupeHide(); });
+
+  // 点照片 = 钉住；已经钉住了就是挪钉子
+  st.addEventListener('click', e => {
+    if (!loupeOn || e.target.closest('.loupe')) return;
+    if (!loupeAt(e.clientX, e.clientY)) return;
+    if (!loupePinned) {
+      loupePin(true);
+      toast('已固定在这个位置 —— 可以去补录、去点表格，透镜不动（Esc 关）');
+    }
+  });
+
+  // 滚轮改倍率：只在放大镜开着时吃掉滚动，平时不影响页面
+  st.addEventListener('wheel', e => {
+    if (!loupeOn || el.hidden) return;
+    e.preventDefault();
+    loupeZ = Math.max(2, Math.min(10, Math.round((loupeZ + (e.deltaY < 0 ? 0.5 : -0.5)) * 10) / 10));
+    loupePaint();
+  }, { passive: false });
+
+  // 固定状态下点标题条 = 解开固定（重新跟鼠标）
+  $('loupeBar').addEventListener('click', e => {
+    if (e.target.closest('.x') || !loupePinned) return;
+    loupePin(false);
+    toast('已解开固定，透镜重新跟着鼠标');
+  });
+  $('loupeClose').addEventListener('click', e => { e.stopPropagation(); loupeClose(); });
+  $('loupeBtn').addEventListener('click', loupeToggle);
+
+  // 手机没有"悬停"：手指按哪儿就放大哪儿，抬手即固定（不然一松手就看不见了）
+  st.addEventListener('touchstart', e => {
+    if (!loupeOn || !e.touches.length) return;
+    const t = e.touches[0];
+    if (loupeAt(t.clientX, t.clientY) && !loupePinned) loupePin(true);
+  }, { passive: true });
 }
 
 /* ── 统计 / 下一个要看的 / 导出 / 看完 ── */
@@ -1910,13 +2123,9 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); act('shelf'); }
   else if (e.key === 'u' || e.key === 'U') { e.preventDefault(); act('undo'); }
   else if (e.key === 'n') { e.preventDefault(); $('btn-next').click(); }
+  else if (e.key === 'z' || e.key === 'Z') { e.preventDefault(); loupeToggle(); }
+  else if (e.key === 'Escape' && loupeOn) { e.preventDefault(); loupeClose(); }
 });
-
-$('lensOn').onchange = e => {
-  lensOn = e.target.checked;
-  if (!lensOn) { $('lens').style.display = 'none'; hideDetail(); }
-  else positionMarkers();
-};
 
 let toastTimer;
 function toast(msg) {
@@ -1933,6 +2142,7 @@ function esc(s) {
 
 /* ── 起：光标默认停在第一本要看的书上 ── */
 bindLens();
+bindLoupe();
 load().then(() => {
   const i = rows.findIndex(isTodo);
   if (i > 0) { cur = i; focus(i, true); }

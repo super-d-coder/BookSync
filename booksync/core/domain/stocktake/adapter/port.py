@@ -474,6 +474,25 @@ class ITitleLookupPort(Protocol):
         """
         ...
 
+    def title_pick(self, call_no: Optional[str], volume: Optional[str] = None,
+                   hint: Optional[str] = None) -> Optional[Tuple[str, bool]]:
+        """书名列只出清单题名：①（号,卷）精确 → ② 号内唯一 → ③ 号内按书名匹配。
+
+        返回 `(题名, 是否匹配出来的)`。**识别原文永远不顶替书名**，它只作对照。
+        三级都不成时**仍在这个号内取一个**，绝不跨到同类的别的书。
+        """
+        ...
+
+    def title_guess(self, cls: Optional[str], volume: Optional[str],
+                    hint: Optional[str]) -> Optional[Tuple[str, str, float]]:
+        """没读到种次号时：同类号 + 同卷次里按书名挑最像的一本。返回 (题名, 号, 相似度)。"""
+        ...
+
+    def title_by_class(self, cls: Optional[str], hint: Optional[str]
+                       ) -> Optional[Tuple[str, str, float]]:
+        """只剩分类号时：在这一类的题名里按书名挑一个（碎片是杂字就不给）。"""
+        ...
+
     def stats(self) -> dict:
         """索引规模，日志/自检用：{'titles': 13318, 'ambiguous': 1, 'sides': 26}。"""
         ...

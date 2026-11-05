@@ -24,6 +24,46 @@ from typing import Dict, Optional, Set, Tuple
 from ...domain.stocktake.model.title_text import norm_vol, split_call
 
 _SPACES = re.compile(r"\s+")
+# 比书名时先去掉标点空白：`庆余年.II.人在京都` → `庆余年II人在京都`
+_PUNCT = set(" \t\r\n·,，.。:：;；!！?？\"'“”‘’()（）[]【】<>《》-/\\_—…")
+
+GUESS_FLOOR = 0.2
+"""推断题名的地板：碎片与题名至少要有这个相似度。
+
+实测：书脊碎片与任何题名零重合的（`XE`、`2A`、`19/1:34`），硬配等于随机给一本书；
+而《庆余年》那种"作者+书名"粘连的碎片在 0.27~0.38。
+"""
+
+
+def _compact(s) -> str:
+    return "".join(ch for ch in str(s or "") if ch not in _PUNCT).upper()
+
+
+def _author_core(author: str) -> str:
+    """`猫腻著` → `猫腻`：去掉责任者末尾的著作方式。"""
+    a = _compact(author)
+    for suf in ("编著", "主编", "著", "编", "译", "等"):
+        if a.endswith(suf):
+            return a[: -len(suf)]
+    return a
+
+
+def _is_subseq(short: str, long: str) -> bool:
+    """short 的字符按顺序出现在 long 里（不要求连续）—— 认丢字的书脊。"""
+    it = iter(long)
+    return all(ch in it for ch in short)
+
+
+def _plausible_hint(hint: str) -> bool:
+    """这串碎片有没有资格配书名：至少 2 个汉字，或够长。
+
+    `2A`、`XE` 这种是书脊杂字，拿去配任何题名都是随机中一个（实测 `2A` → 《小酒馆.2》）。
+    """
+    t = str(hint or "").strip()
+    if not t:
+        return False
+    cjk = sum(1 for ch in t if "\u4e00" <= ch <= "\u9fff")
+    return cjk >= 2 or len(t) >= 4
 
 
 def _vol_no(vols) -> int:
@@ -51,6 +91,10 @@ class TitleIndex:
         self._bare: Optional[Dict[str, str]] = None
         self._ambiguous: Set[Tuple[str, str]] = set()
         self._multi: Optional[Dict[str, Tuple[str, ...]]] = None
+        # 推断用的索引：题名压平、作者名一起存好（一类两千多条，不能每次重算）
+        self._by_base_titles: Dict[str, Set[str]] = {}
+        self._by_cls: Dict[str, Set[Tuple[str, str, str, str]]] = {}
+        self._by_cls_vol: Dict[Tuple[str, str], Set[Tuple[str, str, str, str]]] = {}
 
     # ── 对外 ──
 
@@ -88,6 +132,140 @@ class TitleIndex:
             return None
         return self.title_of(f"{cls}/{cutter}", volume)
 
+    # ── 推断题名（书名列只出清单题名，识别原文只作对照） ──
+
+    def title_exact(self, call_no, volume=None) -> Optional[str]:
+        """只认（索书号 + 卷次）精确命中；没有卷次不算。"""
+        base, vol_in_call = split_call(call_no)
+        if not base:
+            return None
+        vol = norm_vol(volume) or vol_in_call
+        if not vol:
+            return None
+        self._load()
+        return self._exact.get((base, vol))
+
+    def title_pick(self, call_no, volume=None, hint=None):
+        """书名列只出清单题名：唯一直查、多个用识别原文匹配。
+
+        三级：①（号,卷）精确命中 → 直接用；② 这个号只有一个题名 → 直接用；
+        ③ 多个题名 → 先看识别原文尾部卷号（「魔幻侦探系列2」→ (2)），再比书名，
+        都比不上就取号内第一个（同架位的另一种叫法）—— **绝不下沉到按分类号**。
+        返回 `(题名, 是否匹配出来的)`。
+        """
+        base, vol_in_call = split_call(call_no)
+        if not base:
+            return None, False
+        vol = norm_vol(volume) or vol_in_call
+        self._load()
+        if vol:
+            hit = self._exact.get((base, vol))
+            if hit:
+                return hit, False
+        titles = self._by_base_titles.get(base)
+        if not titles:
+            return None, False
+        if len(titles) == 1:
+            return next(iter(titles)), False
+        # ① 书脊尾巴常带卷号，而卷次那一列是空的 —— 能对上 (N) 就直接用
+        m = re.search(r"[系列第]?\s*(\d{1,2})\s*$", str(hint or ""))
+        if m:
+            hit = self._exact.get((base, "(%d)" % int(m.group(1))))
+            if hit:
+                return hit, False
+        # ② 按识别原文挑最像的一个
+        a = _compact(hint or "")
+        if a:
+            import difflib
+            best, best_r = None, 0.0
+            for t in titles:
+                b = _compact(t)
+                if not b:
+                    continue
+                r = 1.0 if (a in b or b in a) else difflib.SequenceMatcher(None, a, b).ratio()
+                if r > best_r:
+                    best, best_r = t, r
+            if best and best_r >= 0.5:
+                return best, True
+        # ③ 都不像：仍在这个号里选一个
+        return sorted(titles)[0], False
+
+    def title_guess(self, cls, volume, hint):
+        """同类号 + 同卷次的候选里，按书名碎片挑最像的一本（没读到种次号时用）。"""
+        if not cls or not volume or not _plausible_hint(hint):
+            return None
+        key = (str(cls).strip().upper(), norm_vol(volume))
+        self._load()
+        cands = self._by_cls_vol.get(key) or ()
+        if not cands:
+            return None
+        import difflib
+        a = _compact(hint)
+        scored = []
+        for base, title, b, core in cands:
+            if not b:
+                continue
+            r = 1.0 if (a in b or b in a) else difflib.SequenceMatcher(None, a, b).ratio()
+            if core and a.startswith(core) and len(a) > len(core):
+                rest = a[len(core):]
+                for p in ("编著", "著", "编", "译"):
+                    if rest.startswith(p) and len(rest) > len(p):
+                        rest = rest[len(p):]
+                        break
+                if rest in b or b in rest:
+                    r = max(r, 1.0)
+                elif len(rest) >= 2 and _is_subseq(rest, b):
+                    r = max(r, 0.9)
+                else:
+                    r = max(r, difflib.SequenceMatcher(None, rest, b).ratio())
+            scored.append((r, title, base))
+        if not scored:
+            return None
+        scored.sort(key=lambda x: -x[0])
+        best = scored[0]
+        if best[0] < GUESS_FLOOR:
+            return None
+        return best[1], best[2], round(best[0], 2)
+
+    def title_by_class(self, cls, hint):
+        """只剩分类号时（种次号、卷次都没读到）：在这一类的题名里按书名挑一个。
+
+        一类可能有两千多个题名，所以地板同样 0.2；碎片是杂字（`2A`/`XE`）就不给。
+        """
+        if not cls or not _plausible_hint(hint):
+            return None
+        self._load()
+        cands = self._by_cls.get(str(cls).strip().upper()) or ()
+        if not cands:
+            return None
+        import difflib
+        a = _compact(hint)
+        scored = []
+        for base, title, b, core in cands:
+            if not b:
+                continue
+            r = 1.0 if (a in b or b in a) else difflib.SequenceMatcher(None, a, b).ratio()
+            if core and a.startswith(core) and len(a) > len(core):
+                rest = a[len(core):]
+                for p in ("编著", "著", "编", "译"):
+                    if rest.startswith(p) and len(rest) > len(p):
+                        rest = rest[len(p):]
+                        break
+                if rest in b or b in rest:
+                    r = max(r, 1.0)
+                elif len(rest) >= 2 and _is_subseq(rest, b):
+                    r = max(r, 0.9)
+                else:
+                    r = max(r, difflib.SequenceMatcher(None, rest, b).ratio())
+            scored.append((r, title, base))
+        if not scored:
+            return None
+        scored.sort(key=lambda x: -x[0])
+        best = scored[0]
+        if best[0] < GUESS_FLOOR:
+            return None
+        return best[1], best[2], round(best[0], 2)
+
     def stats(self) -> dict:
         self._load()
         return {
@@ -105,6 +283,9 @@ class TitleIndex:
         exact: Dict[Tuple[str, str], str] = {}
         by_base: Dict[str, Dict[str, Set[str]]] = {}
         bad: Set[Tuple[str, str]] = set()
+        by_cls: Dict[str, Set[Tuple[str, str, str, str]]] = {}
+        by_base_titles: Dict[str, Set[str]] = {}
+        by_cls_vol: Dict[Tuple[str, str], Set[Tuple[str, str, str, str]]] = {}
 
         try:
             if self.path.exists():
@@ -115,6 +296,7 @@ class TitleIndex:
                 head = [str(c).strip() if c is not None else "" for c in rows[0]]
                 idx = {h: i for i, h in enumerate(head)}
                 i_call, i_title = idx.get("索书号"), idx.get("题名")
+                i_author = idx.get("责任者")
                 if i_call is None or i_title is None:
                     raise RuntimeError(
                         f"{self.path.name} 缺少『索书号』或『题名』列，实际表头：{head[:12]}")
@@ -127,6 +309,16 @@ class TitleIndex:
                     if not base or not title:
                         continue
                     by_base.setdefault(base, {}).setdefault(title, set()).add(vol)
+                    # 推断索引：分类号 = 斜杠前那段；作者去掉"著/编/译"
+                    cls = base.split("/", 1)[0]
+                    author = ""
+                    if i_author is not None and i_author < len(r):
+                        author = _SPACES.sub(" ", str(r[i_author] or "").strip())
+                    item = (base, title, _compact(title), _author_core(author))
+                    by_cls.setdefault(cls, set()).add(item)
+                    by_base_titles.setdefault(base, set()).add(title)
+                    if vol:
+                        by_cls_vol.setdefault((cls, vol), set()).add(item)
                     key = (base, vol)
                     old = exact.get(key)
                     if old is None:
@@ -141,6 +333,7 @@ class TitleIndex:
             logging.getLogger("booksync").warning(
                 "题名索引建不起来（书名只能用识别结果）：%s", e)
             self._exact, self._bare, self._ambiguous, self._multi = {}, {}, set(), {}
+            self._by_base_titles, self._by_cls, self._by_cls_vol = {}, {}, {}
             return
 
         for k in bad:
@@ -157,3 +350,6 @@ class TitleIndex:
             b: tuple(sorted(td, key=lambda t: (_vol_no(td[t]), t)))
             for b, td in by_base.items() if len(td) > 1
         }
+        self._by_base_titles = by_base_titles
+        self._by_cls = by_cls
+        self._by_cls_vol = by_cls_vol
