@@ -24,6 +24,16 @@ CELL_CODE_RE = re.compile(r"^\d{1,3}[A-Z]-\d{1,2}-\d{1,2}$")
 
 DEFAULT_ROUND_NAME = "图书馆清点"
 
+MERGE_RATIO = 0.6
+"""判定"两张拍的是同一格"的重合门槛。
+
+分母取两边**较小**的那个集合：两次裁框不同，一次可能多读到一本边上的书，
+用大的当分母会把"同一格"误判成"不同格"，然后白白进一个异常。
+
+60% 是保守取值：真同一格通常 80%+（同一个人重拍）或 95%+（两人拍同一格，
+只是读到/没读到的差别）；不同格之间，因为号段常常相邻，重合一般 < 30%。
+"""
+
 
 class ScanService:
     def __init__(self,
@@ -32,13 +42,16 @@ class ScanService:
                  scans: IScanRepository,
                  barcode: IBarcodeReaderPort,
                  policy: SubmitPolicy = SubmitPolicy(),
-                 round_name: str = DEFAULT_ROUND_NAME):
+                 round_name: str = DEFAULT_ROUND_NAME,
+                 cell_infer=None):
         self.files = files
         self.locations = locations
         self.scans = scans
         self.barcode = barcode
         self.policy = policy
         self.round_name = round_name
+        # 判定"两条读数谁更贴合这一格"用；没装配时退化成"旧的赢"
+        self.cell_infer = cell_infer
 
     # ── 提交 ────────────────────────────────────────────────
 
@@ -146,7 +159,22 @@ class ScanService:
         if not old.is_rejected:
             raise InvalidInputError(
                 f"scan_id={scan_id} 当前状态是 {old.status.value}，只有被拒的才能手输救回")
-        self.scans.requeue(scan_id, cell.cell_id)
+
+        # 分成两种 rejected，处理完全相反：
+        #   · 没读过（拍糊、没码）→ 补格号后**重跑识别**；
+        #   · 已读过（CELL_CONFLICT，格号有争议）→ 读数已经在了，只是不知道算哪一格，
+        #     再跑一遍纯属浪费，而且结果一样。直接改绑 + 恢复 done。
+        if self.scans.observations_of(scan_id):
+            other = self.scans.current_scan_of_cell(old.round_id, cell.cell_id)
+            if other is not None and other.scan_id != scan_id:
+                raise InvalidInputError(
+                    f"{code} 这一格已经有拍摄了（scan {other.scan_id}）—— "
+                    "同一格只能留一条。要么挑另一格，要么先处理那一格。")
+            self.scans.rebind_cell(scan_id, cell.cell_id)
+            self.scans.set_done(scan_id)
+        else:
+            self.scans.requeue(scan_id, cell.cell_id)
+
         got = self.scans.get(scan_id)
         if got is None:
             raise NotFoundError(f"scan_id={scan_id} 不存在")
@@ -195,11 +223,63 @@ class ScanService:
                     f"{'看完了' if concl == 'confirm' else '标成空架'}）。"
                     "先撤销那条结论，再把这本挪走 —— 否则结论会落在空格上。")
         other = self.scans.current_scan_of_cell(old.round_id, cell.cell_id)
-        if other is not None and other.scan_id != scan_id:
-            raise InvalidInputError(
-                f"{code} 这一格已经有拍摄了（scan_id={other.scan_id}，"
-                f"状态 {other.status.value}）。同一格只能留一条，"
-                "要换请先处理那一格（重拍会取代旧的那条）。")
+        # 只有 done / 正在跑的才算"占位"：rejected 的（比如上一次冲突）不挡路，
+        # 否则"把旧的踢去异常、新的顶上来"这一步会被自己刚标的那条挡住。
+        occupied = other is not None and other.scan_id != scan_id and \
+            other.status in (ScanStatus.DONE, ScanStatus.QUEUED, ScanStatus.RUNNING)
+        if occupied:
+            # 目标格已经有拍摄。**先别急着拒**：先看两张拍的是不是同一摞书。
+            # 现场真实情况有三种，处理完全不同：
+            #   ① 两人拍了同一格（或自己重拍）→ 内容重合 → 新的作废，留旧的；
+            #   ② 人拍错了格，系统纠正到正确格，但正确格早有人拍过 → 内容不重合，
+            #      这是**两个不同的格子抢一个位置**，必须人来判，不能自动选一个；
+            #   ③ 系统纠正错了 → 同上，也要人判。
+            # 以前一律报"这一格已经有拍摄了"，人看完只会放弃 —— 数据就卡在那里。
+            rate = self._overlap(scan_id, other.scan_id)
+            if rate >= MERGE_RATIO:
+                reason = RejectReason(
+                    RejectCode.MERGED,
+                    f"{code} 这一格刚拍过，两边读到的书重合 {rate:.0%} —— "
+                    f"是同一格的重复拍摄。这一张不再计入（保留 scan {other.scan_id}）。")
+                self.scans.supersede(scan_id, (reason,))
+                got = self.scans.get(scan_id)
+                if got is None:
+                    raise NotFoundError(f"scan_id={scan_id} 作废后查不到")
+                return replace(got, reject_reasons=(reason,))
+
+            # 内容不同 = 两张在抢同一个位置。**别默认旧的赢** —— 比一比谁更贴合
+            # 这一格的区间（负责人 2026-11-05："比较谁更符合这个格子，
+            # 不符合的一方进异常"）。旧的可能本来就是上一张拍错的。
+            fit_new, fit_old = self._fit_both(scan_id, other.scan_id, code)
+            if (fit_new is not None and fit_new >= 0.6
+                    and fit_new > (fit_old or 0) + 0.15
+                    and not self.scans.actions_of_scan(other.scan_id)):
+                # 新的明显更贴合，而且旧的还没被人复核过（复核过就不能自动作废）
+                old_reason = RejectReason(
+                    RejectCode.CELL_CONFLICT,
+                    f"{code} 这一格被两张拍摄抢着：新的一张 {fit_new:.0%} 的书落在本格区间，"
+                    f"原来那张只有 {(fit_old or 0):.0%} —— 新的更符合，已顶上来。"
+                    f"这是原来那张（scan {other.scan_id}），读数保留、暂不参与对账。")
+                self.scans.reject_conflict(other.scan_id, (old_reason,))
+                self.scans.rebind_cell(scan_id, cell.cell_id)
+                got = self.scans.get(scan_id)
+                if got is None:
+                    raise NotFoundError(f"scan_id={scan_id} 换位后查不到")
+                return replace(got, cell_code=code)
+
+            reason = RejectReason(
+                RejectCode.CELL_CONFLICT,
+                f"系统认为这张属于 {code}，但 {code} 已经拍过（scan {other.scan_id}），"
+                + (f"两者落在本格区间的比例是 {fit_new:.0%} / {(fit_old or 0):.0%}，"
+                   if fit_new is not None else "两者落在本格区间的比例比不出来，")
+                + "分不出谁更符合 —— 至少有一张绑错了格。"
+                "这张已暂存为「异常」，读数保留、暂不参与对账；"
+                "请在管理端给它指定正确格号。")
+            self.scans.reject_conflict(scan_id, (reason,))
+            got = self.scans.get(scan_id)
+            if got is None:
+                raise NotFoundError(f"scan_id={scan_id} 标异常后查不到")
+            return replace(got, reject_reasons=(reason,))
 
         self.scans.rebind_cell(scan_id, cell.cell_id)
         got = self.scans.get(scan_id)
@@ -208,6 +288,33 @@ class ScanService:
         return replace(got, cell_code=code)
 
     # ── 内部 ────────────────────────────────────────────────
+
+    def _fit_both(self, scan_id: int, other_id: int, cell_code: str):
+        """两条拍摄各自"有多贴合这一格"（0~1）。没装反推服务时返回 (None, None)。"""
+        if self.cell_infer is None:
+            return (None, None)
+        side = str(cell_code).split("-", 1)[0]
+        try:
+            return (self.cell_infer.fit(scan_id, cell_code, side),
+                    self.cell_infer.fit(other_id, cell_code, side))
+        except Exception:                    # noqa: BLE001 - 比不出来就当分不清
+            return (None, None)
+
+    def _overlap(self, scan_id: int, other_id: int) -> float:
+        """两条拍摄读到的索书号重合度（0~1），用来判断是不是同一格。
+
+        只算「分类号 + 种次号都读到」的书：残号（只有分类号的）在相邻格之间
+        大量重复（同一批 `I247.59` 会跨好几格），拿它比会把两个不同的格判成一样。
+        """
+        def calls(sid: int) -> set:
+            return {(o.cls_raw, o.cutter_raw)
+                    for o in self.scans.observations_of(sid)
+                    if o.cls_raw and o.cutter_raw}
+
+        a, b = calls(scan_id), calls(other_id)
+        if not a or not b:
+            return 0.0
+        return len(a & b) / min(len(a), len(b))
 
     def _ensure_round(self) -> int:
         rnd = self.scans.current_round()

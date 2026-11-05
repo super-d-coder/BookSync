@@ -64,6 +64,12 @@ class ScanWorker:
     # ── 循环 ──
 
     def run_forever(self) -> None:
+        # 进程刚起来 = 上一个 worker 已经死了，把卡在 running 的全捡回来。
+        # 不能用 reclaim_stale：它只回收 10 分钟前的，断电重启那条要干等 10 分钟
+        # （现场表现为"一直识别中，怎么重拍都不动"）。
+        n = self.scans.reclaim_all_running()
+        if n:
+            log.warning("启动时回收了 %d 条上次没跑完的任务", n)
         self.reclaim_stale()
         log.info("worker 启动")
         n_idle = 0

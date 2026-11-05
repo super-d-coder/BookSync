@@ -13,7 +13,7 @@
 """
 from typing import Optional, Protocol, Sequence, Tuple
 
-from ..model.entity import Action, Cell, Observation, Round, Scan
+from ..model.entity import (Action, Cell, Observation, RejectReason, Round, Scan)
 from ..model.valobj import (BarcodeHit, CellSnapshot, RecognizedCell, SideCatalog,
                             SideReading)
 
@@ -103,6 +103,16 @@ class ICellRangePort(Protocol):
         只返回**区间可信**的格：馆方表里第 1 层写 `------`（没登记）、
         还有小数点录丢的（`I247.5` 写成 `I2475.`），后者不剔会把全馆的号
         都吃进去。剔除规则住在实现方，业务层拿到的就是可用的区间。
+        """
+        ...
+
+    def blank_of_side(self, side_code: str) -> set:
+        """这一面**馆方登记为空**的格号集合（表里写 `------`）。
+
+        和"录错被剔"不是一回事：负责人 2026-11-05 现场确认过，I 类这些格
+        **确实没有书**（都是每列最上面那一行）。所以拍摄端可以直接标灰、
+        跳过不拍 —— 6417 格里能少拍 700 多格。
+        **不许把录错的格算进来**：那种格有书，只是区间不可信，标成空会让人漏拍。
         """
         ...
 
@@ -208,6 +218,29 @@ class IScanRepository(Protocol):
         """手输格位码救回：rejected -> queued，并补上 cell_id。"""
         ...
 
+    def supersede(self, scan_id: int, reasons: Sequence[RejectReason] = ()) -> None:
+        """把一条拍摄直接作废（同格重复拍、内容一致时用）。
+
+        留旧的那条：旧的可能已经被人复核过，新的还没人看。
+        """
+        ...
+
+    def reject_conflict(self, scan_id: int,
+                        reasons: Sequence[RejectReason]) -> None:
+        """标成「格号有争议」，**保留 cell_id**。
+
+        和 `reject` 的区别只有这一条：`reject` 会清空格号（图不能用，属于哪格没意义），
+        冲突的图是好的，只是位置不确定 —— 清空之后面页的「异常」里就找不到它了。
+        """
+        ...
+
+    def set_done(self, scan_id: int) -> None:
+        """把一条 rejected 恢复成 done（读数本来就在，只是格号刚由人定下来）。
+
+        调用方必须确认目标格没有别的 done —— 部分唯一索引会拒绝。
+        """
+        ...
+
     def field_candidates(self, round_id: int, side: Optional[str] = None) -> Tuple[dict, ...]:
         """本轮有现场核查历史的书，含有效动作事实；按阅读链排序。"""
         ...
@@ -280,6 +313,21 @@ class IScanRepository(Protocol):
         一次查完，不要逐格查 —— 一面 60 格，逐格就是 60 次往返。"""
         ...
 
+    def export_readings(self, round_id: int,
+                        side_code: Optional[str] = None) -> Tuple[dict, ...]:
+        """导出用的**逐本**读数：全库或一个面，一本一行，**不去重**。
+
+        和 `readings_of_side` 的区别是用途：
+          · 那个是给对账算种的（要合并复本、要人工改号后的值）；
+          · 这个是给人拿去架上核对的清单 —— 复本必须留成多行，
+            去掉就等于把"这一格有 3 本一样的书"改写成"有 1 本"。
+
+        每行至少要有：面 / 格 / 列 / 行 / x / 分类号 / 种次号 / 卷次 / 书名 /
+        来源（ocr|manual）/ 人工改号后的号 / 最近一条有效处置 / scan_id /
+        拍摄时间 / 操作人。
+        """
+        ...
+
     def cells_of_side(self, round_id: int, stack_no: int,
                       side_code: str) -> Tuple[CellSnapshot, ...]:
         """一面上**全部格**在本轮的现状（含没拍的格）。
@@ -347,6 +395,17 @@ class IScanRepository(Protocol):
     def reclaim_stale(self, before: str) -> int:
         """把 running 且 locked_at 早于 before 的回收成 queued，返回条数。
         worker 崩了之后靠它把任务捡回来，不然就永远卡在 running。"""
+        ...
+
+    def reclaim_all_running(self) -> int:
+        """把**所有** running 重置成 queued。**只许在进程启动时调**。
+
+        为什么需要它：`reclaim_stale` 只回收 10 分钟前的（怕误抢还活着的任务），
+        但断电/关窗口重启时，那条正在跑的任务是 1 分钟前的 —— 要等满 10 分钟
+        才自己回来。现场看到的就是"一直卡在识别中，重拍也不动"。
+        单机单 worker，进程刚起来就说明上一个 worker 已经死了，不存在
+        "它还活着"的可能，所以这时全量回收是安全的。
+        """
         ...
 
     def queue_depth(self) -> int:

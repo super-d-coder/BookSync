@@ -105,6 +105,21 @@ class FakeScanRepo:
         s = self.get(scan_id)
         self._scans[self._scans.index(s)] = Scan(**{**s.__dict__, "cell_id": cell_id})
 
+    def _swap(self, scan_id, **kw):
+        s = self.get(scan_id)
+        self._scans[self._scans.index(s)] = Scan(**{**s.__dict__, **kw})
+
+    def supersede(self, scan_id, reasons=()):
+        self._swap(scan_id, status=ScanStatus.SUPERSEDED,
+                   reject_reasons=tuple(reasons))
+
+    def reject_conflict(self, scan_id, reasons):
+        self._swap(scan_id, status=ScanStatus.REJECTED,
+                   reject_reasons=tuple(reasons))
+
+    def set_done(self, scan_id):
+        self._swap(scan_id, status=ScanStatus.DONE, reject_reasons=())
+
     # ILocationRepository 里 QueryService 会用到的一个
     def cell_by_id(self, cell_id):
         return self._cell if self._cell and self._cell.cell_id == cell_id else None
@@ -441,17 +456,38 @@ def test_rebind_blocked_when_old_cell_already_has_a_conclusion():
         raise AssertionError("原格有结论还让改绑")
 
 
-def test_rebind_blocked_when_target_cell_already_has_a_scan():
-    """目标格已经有拍摄 → 拒绝。同轮同格只许一条 done，硬塞会把两份读数混在一起。"""
-    repo = FakeScanRepo(_scan(cell_id=3082))
+def test_rebind_to_taken_cell_marks_conflict_instead_of_blocking():
+    """目标格已经有拍摄、两边内容对不上 → 标「异常」，不是报错卡死。
+
+    为什么不再抛异常（2026-11-05 改）：两张拍的是**不同**的书却抢同一格，
+    说明至少一张绑错了。以前一律报"这一格已经有拍摄了"，人看完只能放弃，
+    数据就烂在那里。现在保留读数、标 CELL_CONFLICT、留着原格号，
+    让它出现在面页「异常」里，等人回管理端指定格号。
+    """
+    from booksync.core.domain.stocktake.model.enums import RejectCode
+    repo = FakeScanRepo(_scan(cell_id=3082),
+                        [_obs(1, "I247.57", "Z301")])
     repo._scans.append(_scan(scan_id=9, cell_id=3083))
+    repo._obs += [_obs(2, "I561.45", "M100", scan_id=9)]   # 完全不重合
     svc = _rebinder(repo, [_cell(3082, "25A-2-3"), _cell(3083, "25A-2-4")])
-    try:
-        svc.rebind_cell(7, "25A-2-4")
-    except InvalidInputError as e:
-        assert "已经有拍摄" in e.message, e.message
-    else:
-        raise AssertionError("目标格有拍摄还让改绑")
+    got = svc.rebind_cell(7, "25A-2-4")
+    assert got.status is ScanStatus.REJECTED, got.status
+    assert got.reject_reasons[0].code is RejectCode.CELL_CONFLICT
+    assert got.cell_id == 3082        # 位置留着，人才找得到它
+
+
+def test_rebind_to_taken_cell_merges_when_content_matches():
+    """目标格已经有拍摄、两边内容高度重合 → 同一格的重复拍，新的直接作废。"""
+    from booksync.core.domain.stocktake.model.enums import RejectCode
+    a = [_obs(i, "I247.57", "Z3%02d" % i) for i in range(1, 11)]
+    repo = FakeScanRepo(_scan(cell_id=3082), a)
+    repo._scans.append(_scan(scan_id=9, cell_id=3083))
+    b = [_obs(100 + i, "I247.57", "Z3%02d" % i, scan_id=9) for i in range(1, 10)]
+    repo._obs += b                              # 9/10 重合 = 90%
+    svc = _rebinder(repo, [_cell(3082, "25A-2-3"), _cell(3083, "25A-2-4")])
+    got = svc.rebind_cell(7, "25A-2-4")
+    assert got.status is ScanStatus.SUPERSEDED, got.status
+    assert got.reject_reasons[0].code is RejectCode.MERGED
 
 
 def test_rebind_blocked_while_still_recognizing():

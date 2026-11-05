@@ -76,6 +76,14 @@ class Scan:
     error: Optional[str] = None
     elapsed_ms: Optional[int] = None
 
+    manual_cell_id: Optional[int] = None
+    """**人标的那个格号，永不覆盖。**
+
+    2026-11-05 起格号以识别结果为准（`cell_id` 会被自动改），
+    这一位只回答"当时人是按哪一格拍的"：用来追溯"机器认错"还是"人点错"，
+    也是自动改格失败时的回退位置。
+    """
+
     @property
     def is_rejected(self) -> bool:
         return self.status is ScanStatus.REJECTED

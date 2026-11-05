@@ -343,6 +343,10 @@ class GridOut(BaseModel):
     side_code: str
     stats: GridStatsOut
     cells: List[GridCellOut]
+    no_book: List[str] = Field(
+        default_factory=list,
+        description="馆方表登记为「空」的格号（**确实没有书**，不用拍）。"
+                    "拍摄端把这几格标灰并跳过；空列表=这一面没有格级数据或没有空格")
 
 
 class FieldCheckItemOut(BaseModel):

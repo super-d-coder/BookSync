@@ -66,6 +66,25 @@ def _port_busy(port: int) -> bool:
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
+def _lan_ip() -> str | None:
+    """本机在局域网里的地址。
+
+    不能用 `gethostbyname(gethostname())`：那玩意儿在多网卡/校园网下经常
+    返回 127.0.0.1 或者一个没人能到的地址。这里用一个 UDP "连接"让系统
+    自己挑出口网卡 —— **不发任何包**，断网也能用，只是让内核选出源地址。
+    """
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("223.5.5.5", 80))
+        ip = s.getsockname()[0]
+        return None if ip.startswith("127.") else ip
+    except OSError:
+        return None
+    finally:
+        s.close()
+
+
 def _probe(port: int) -> str:
     """这个端口上是什么：'free' / 'booksync' / 'other'。
 
@@ -152,7 +171,9 @@ def main() -> int:
 
     sys.path.insert(0, str(ROOT))
     if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
+        # line_buffering：被重定向到文件/管道时（双击 bat、后台任务）也能立刻看到
+        # 启动横幅 —— 否则"手机访问 http://..." 这行会卡在缓冲区里，人以为没打出来。
+        sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
 
     import uvicorn
     # 必须用模块里那一个 app，不能再调一次 create_app()：
@@ -161,12 +182,25 @@ def main() -> int:
     # 而且 uvicorn 跑的是第二个，第一个线程永远没人管。
     from booksync.core.app.main import app
 
+    lan = _lan_ip()
     print("=" * 56)
     print("  BookSync 清点")
     print(f"  管理端    http://localhost:{port}")
     print(f"  拍摄端    http://localhost:{port}/m.html")
     print(f"  接口文档  http://localhost:{port}/docs")
-    print("  手机访问  用 ipconfig 查本机 IPv4，换成那个 IP")
+    print("-" * 56)
+    if lan:
+        # 现场第一件事就是这个地址：手机浏览器打开它，返回 {"ok":true} 才算通。
+        print(f"  手机访问  http://{lan}:{port}/m.html")
+        print(f"  连通自检  http://{lan}:{port}/api/v1/health")
+        print("  （校园网/防火墙可能拦：打不开见下面那行）")
+    else:
+        print("  手机访问  用 ipconfig 查本机 IPv4，把上面的 localhost 换成它")
+    print("-" * 56)
+    print("  手机打不开？用管理员命令行放行一次端口（只需一次）：")
+    print(f'    netsh advfirewall firewall add rule name="BookSync {port}" '
+          f"dir=in action=allow protocol=TCP localport={port}")
+    print("  还不行就是校园网做了客户端隔离，改用手机热点让电脑连上。")
     print("=" * 56)
 
     uvicorn.run(app, host="0.0.0.0", port=port, log_level="warning")

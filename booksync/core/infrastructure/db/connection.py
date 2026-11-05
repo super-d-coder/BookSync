@@ -103,7 +103,24 @@ def init_schema(conn: sqlite3.Connection) -> None:
     _migrate_observations_outline(conn)
     _migrate_observations_volume(conn)
     _migrate_observations_source(conn)
+    _migrate_scans_manual_cell(conn)
     conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+    conn.commit()
+
+
+def _migrate_scans_manual_cell(conn: sqlite3.Connection) -> None:
+    """加 `scans.manual_cell_id`：**人标的那个格号，永不覆盖**。
+
+    为什么要有它（2026-11-05）：格号不再由人说了算 —— 识别完按读数重新算。
+    但"人当时标的是哪一格"是事实，必须留痕：否则事后分不清
+    "机器认错了" 还是 "人本来就点错了"，也没法统计系统自动改了多少。
+    """
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(scans)")}
+    if not cols or "manual_cell_id" in cols:
+        return
+    conn.execute("ALTER TABLE scans ADD COLUMN manual_cell_id INTEGER REFERENCES cells(cell_id)")
+    # 老数据：当时绑的就是人标的，回填
+    conn.execute("UPDATE scans SET manual_cell_id = cell_id WHERE manual_cell_id IS NULL")
     conn.commit()
 
 

@@ -58,7 +58,8 @@
     <div class="coderow">
       <label>编号</label>
       <input id="code" placeholder="拍摄格号，如 25A-2-3（无码直接采用）" autocapitalize="characters" autocomplete="off">
-      <span>有码以图中为准</span>
+      <button id="btnEmpty" type="button" title="人眼看到这一格确实没书时用">置空</button>
+      <span>有码以图中为准 · 「置空」是空架结论，拍糊请重拍</span>
     </div>
 
     <div class="records" id="records"></div>
@@ -145,6 +146,14 @@
   .coderow { flex-wrap: wrap; }
   .coderow input { min-width: 0; }
   .coderow span { flex-basis: 100%; color: #9aa1ae; font-size: 12px; }
+  /* 空架不用拍一张照片（主人 2026-10-30 定的），所以这里得有个直接置空的入口。
+     I 类 793 格登记为 `------`，这个按钮会是高频操作。 */
+  .coderow button {
+    flex: none; padding: 7px 11px; border-radius: 7px;
+    border: 1px solid #4b5563; background: #2a2f38; color: #c9d1de;
+    font-size: 13px; white-space: nowrap;
+  }
+  .coderow button:active { background: #3a4150; }
 
   /* 面 + 面内格号：现场最费时的动作是"告诉系统这是哪一格"，不是拍照本身。
      I 类没条码，所以这两行是整个拍摄页最要紧的控件。 */
@@ -156,6 +165,8 @@
                     background: #22262e; color: #e6eaf0; font-size: 14px; }
   .sidehint { flex: none; font-size: 11.5px; color: #7b8291; }
   .sidehint.full { color: #86efac; font-weight: 600; }
+  /* 整面偏位：比单格红圈严重得多，必须占用顶部这条位置 */
+  .sidehint.drift { color: #f87171; font-weight: 700; }
   .cellbar { display: flex; gap: 5px; overflow-x: auto; padding: 7px 12px;
              background: #1a1d23; border-top: 1px solid #262b33;
              -webkit-overflow-scrolling: touch; }
@@ -168,7 +179,17 @@
               border: 1px solid #333a44; background: #22262e; color: #8b93a1;
               font: 12px/1.5 ui-monospace, Consolas, monospace; }
   .cellchip.done { background: #14532d; border-color: #22c55e; color: #bbf7d0; }
+  /* 馆方登记为空的格：**真的没书**（负责人现场看过，都是每列最上面那一行），
+     标灰 + 虚线，`nextUnshot` 会跳过它 —— 一拍就是 60 格，能少拍 1/6。
+     `:not(.done)` 是必须的：如果空格已经被人拍过（说明他拍错了格），
+     那一格要保持绿色，否则看起来像"没拍"，人就漏了。 */
+  .cellchip.nobook:not(.done) { border-style: dashed; color: #6b7280; background: #1a1d23; }
   .cellchip.cur { background: #16a34a; border-color: #22c55e; color: #fff; font-weight: 700; }
+  /* 识别后发现"这一格绑错了"：红圈打在格号条上。
+     为什么不用卡片上的那行字：识别要 5~38 秒，人拍完已经走了，卡片在下面滚动区，
+     根本不会回头翻。格号条一直在视野里，红圈才看得见。 */
+  .cellchip.suspect { box-shadow: inset 0 0 0 2px #f87171; color: #fca5a5; }
+  .cellchip.suspect::after { content: '!'; margin-left: 2px; font-weight: 700; }
   .rec { flex-wrap: wrap; }
   .rec .msg { white-space: normal; min-width: 100px; }
   .rec input { min-width: 0; flex-basis: 100%; box-sizing: border-box; }
@@ -244,6 +265,9 @@ const sideHint = document.getElementById('sideHint');
 const SIDE_KEY = 'booksync_side';
 let sideCells = [];           // 这一面的格：[{cell_code, col, row, state}]
 let curCell = null;           // 当前选中的格号
+let noBook = new Set();       // 馆方登记为空的格号（没书，跳过）
+let guessLog = [];            // 最近几次「当前格 → 反推格」，用来发现**整面偏位**
+let startChecked = false;     // 这一面的起点有没有被校验过
 
 async function bootSide() {
   try {
@@ -309,7 +333,7 @@ function paintHint() {
 async function pickSide(code) {
   localStorage.setItem(SIDE_KEY, code || '');
   if (!code) {
-    sideCells = []; curCell = null;
+    sideCells = []; curCell = null; noBook = new Set();
     cellbar.hidden = true; sideHint.textContent = '';
     codeInput.value = '';
     return;
@@ -320,6 +344,9 @@ async function pickSide(code) {
   catch (e) { sideHint.textContent = '格位读取失败'; return; }
 
   sideCells = (g && g.cells) || [];
+  noBook = new Set((g && g.no_book) || []);
+  guessLog = [];
+  startChecked = false;
   const shot = paintHint();
   cellbar.hidden = sideCells.length === 0;
   renderCellbar();
@@ -327,18 +354,20 @@ async function pickSide(code) {
   // 一面都没拍过时**不自动填**：从哪一格起头是人决定的。
   // 系统猜错会把整面的读数整体绑偏一格，比不填更糟。
   if (shot === 0) {
-    setCell(null);
-    sideHint.textContent = '点一个格';
+    // 一面都没拍过：自动落在**这一面第一个有书的格**上（跳过馆方登记的空格，
+    // 每列第 1 行基本都是空的）。hint 把格号写出来，人一眼能看出是不是这里。
+    const first = sideCells.find(c => !noBook.has(c.cell_code));
+    setCell(first ? first.cell_code : null);
+    sideHint.textContent = first ? '从 ' + first.col + '-' + first.row + ' 开始' : '点一个格';
     sideHint.classList.remove('full');
     return;
-  }
-  // 接着"最近拍的那格"往后走，而不是永远从第一格开始 ——
+  }  // 接着"最近拍的那格"往后走，而不是永远从第一格开始 ——
   // 馆员按顺序拍，刷新页面/换手机之后应该接着刚才的位置。
   const last = sideCells
     .filter(c => c.captured_at)
     .sort((a, b) => String(b.captured_at).localeCompare(String(a.captured_at)))[0];
   const nxt = (last && nextUnshot(last.cell_code))
-           || sideCells.find(c => c.state === 'unshot');
+           || sideCells.find(c => c.state === 'unshot' && !noBook.has(c.cell_code));
   setCell(nxt ? nxt.cell_code : sideCells[sideCells.length - 1].cell_code);
 }
 
@@ -346,12 +375,22 @@ function renderCellbar() {
   cellbar.innerHTML = sideCells.map(c => {
     const cls = ['cellchip'];
     if (c.state !== 'unshot') cls.push('done');
+    if (noBook.has(c.cell_code)) cls.push('nobook');
+    if (c.suspect) cls.push('suspect');
     if (c.cell_code === curCell) cls.push('cur');
     return `<button class="${cls.join(' ')}" data-cell="${esc(c.cell_code)}"` +
-           ` title="${esc(c.cell_code)}">${c.col}-${c.row}</button>`;
+           ` title="${esc(c.cell_code)}${noBook.has(c.cell_code) ? '（馆方登记为空）' : ''}">` +
+           `${c.col}-${c.row}</button>`;
   }).join('');
   cellbar.querySelectorAll('[data-cell]').forEach(b => {
-    b.onclick = () => setCell(b.dataset.cell);
+    b.onclick = () => {
+      // 点空格不选中：既然馆方登记它没书，选中了就只会拍出一张空图，
+      // 而"空"和"拍糊"在数据里必须分开（前者是结论，后者要重拍）。
+      if (noBook.has(b.dataset.cell)) {
+        return toast('这一格馆方登记为空，没有书，不用拍');
+      }
+      setCell(b.dataset.cell);
+    };
   });
 }
 
@@ -371,7 +410,8 @@ function nextUnshot(exclude) {
   const order = i >= 0
     ? sideCells.slice(i + 1).concat(sideCells.slice(0, i))
     : sideCells;
-  return order.find(c => c.state === 'unshot' && c.cell_code !== exclude) || null;
+  return order.find(c => c.state === 'unshot' && c.cell_code !== exclude
+                          && !noBook.has(c.cell_code)) || null;
 }
 
 /* 上传成功就前进：人是"拍完就走"，不能站这儿等 6 秒识别。 */
@@ -407,30 +447,42 @@ async function checkGuess(el, scanId, cellCode) {
     return;
   }
 
-  // ② 这一格自己不在馆方表的可用区间里（`------` 或录错被剔）→ 反推必然指向别人。
-  //    那不是"认错了"，是"这格没登记"，必须说清楚，否则人会把自己填对的格改坏。
-  if (!g.current_in_range) {
-    addGuessTag(el, '这一格馆方表没登记首尾号，认不了格（不影响读数）', '#7b8291');
-    return;
-  }
-
   if (g.agrees) {
     addGuessTag(el, `认格 ✓ ${g.votes}/${g.total} 本落在本格区间`, '#4ade80');
     return;
   }
-  // 一本都没命中：这一面的任何格都装不下这些索书号 —— 多半是**整面选错**了。
-  // 不提示的话，整面的读数会全部绑在错的面上，而且从头到尾没有一句警告。
-  if (!g.cell_code && g.total >= 3) {
+
+  // ② 反推有结论 → **一定要说**，哪怕当前格在馆方表里没登记。
+  //    上一版在这里先判 `current_in_range`，没登记就直接 return —— 结果
+  //    "选 25A-1-1、传 25A-1-2 的图"这种最该报的错被吞掉了（2026-11-05 实测）。
+  //    当前格没登记，恰恰说明它**本来就没法被校验**，读数指向谁才是唯一证据；
+  //    把"这格没数据"当成"这格没问题"，是把最硬的信号扔掉。
+  if (g.cell_code) {
+    markSuspect(g.current_cell_code || cellCode);
+    paintDrift(detectDrift(g.current_cell_code || cellCode, g.cell_code));
+    // 这一面的**第一次校验**如果就对不上，是最危险的时候：起点错了，
+    // 后面按顺序拍下去会整面偏，而且人往往拍到第十格才发现。
+    const firstBad = !startChecked;
+    startChecked = true;
+    const off = !g.current_in_range;      // 当前格没登记 → 反推指向别处 = 强信号
+    addGuessTag(el, `识别结果更像 ${g.cell_code}（${g.votes}/${g.total} 本落在它的区间）` +
+                    (g.confident ? '' : ' · 不太确定，请核对书标') +
+                    (off ? ' · 这一格馆方表没登记，很可能绑错了' : '') +
+                    (firstBad ? ' · 这是本面第一次校验，起点错了后面会整面偏，先核对这一格' : ''),
+                 (off || firstBad) ? '#f87171' : '#fbbf24');
+  } else if (g.total >= 3) {
+    // 一本都没命中：这一面的任何格都装不下这些索书号 —— 多半**整面选错**了。
+    // 不提示的话，整面的读数会全部绑在错的面上，而且从头到尾没有一句警告。
     addGuessTag(el, `这一面没有任何格匹配这些索书号（0/${g.total}）` +
                     ' —— 请核对书架号，可能选错面了', '#f87171');
     return;
+  } else if (!g.current_in_range) {
+    addGuessTag(el, '这一格馆方表没登记首尾号，认不了格（不影响读数）', '#7b8291');
+    return;
+  } else {
+    return;
   }
-  if (!g.cell_code) return;
 
-  addGuessTag(el, `识别结果更像 ${g.cell_code}` +
-                  `（${g.votes}/${g.total} 本落在它的区间）` +
-                  (g.confident ? '' : ' · 不太确定，请核对书标'),
-               '#fbbf24');
   const b = document.createElement('button');
   b.textContent = `改到 ${g.cell_code}`;
   b.style.cssText = 'flex-basis:100%;min-height:42px;margin:6px 0 2px;' +
@@ -442,9 +494,16 @@ async function checkGuess(el, scanId, cellCode) {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ cell_code: g.cell_code }),
       });
-      toast(`已改到 ${r.cell_code}，点「记录」看新的读数`);
       b.remove();
-      addGuessTag(el, `已改到 ${r.cell_code}`, '#86efac');
+      // 三种结果都不是"改成了"，分开说 —— 现场看不出来差别就会以为系统坏了
+      if (r.status === 'superseded') {
+        addGuessTag(el, '这一格刚拍过、内容一致，这张已忽略（旧的留用）', '#7b8291');
+      } else if (r.status === 'rejected') {
+        addGuessTag(el, '和这一格已有的书对不上 —— 已存为「异常」，回电脑端指定格号', '#f87171');
+      } else {
+        toast(`已改到 ${r.cell_code}，点「记录」看新的读数`);
+        addGuessTag(el, `已改到 ${r.cell_code}`, '#86efac');
+      }
       // 面内状态变了（原格空出来、新格被占），重新拉一遍
       if (sideSel.value) await pickSide(sideSel.value);
     } catch (e) {
@@ -453,6 +512,38 @@ async function checkGuess(el, scanId, cellCode) {
     }
   };
   el.appendChild(b);
+}
+
+/* 面级偏移检测：如果最近三格的"反推结果"都指向同一个方向，说明整面拍偏了。
+   单格错了可以逐个改；整面偏一格是系统性的，必须一次性让人知道 ——
+   否则 60 格全部绑错，每格点一次改，那个工作量没人受得了。
+   返回偏移量（格数），没偏就 null。 */
+function detectDrift(cur, guess) {
+  const idx = code => sideCells.findIndex(c => c.cell_code === code);
+  const d = idx(guess) - idx(cur);
+  guessLog.push({ cur, guess, d });
+  if (guessLog.length > 6) guessLog.shift();
+  if (!d) return null;
+  const last = guessLog.slice(-3);
+  if (last.length < 3 || !last.every(x => x.d === d)) return null;
+  return d;
+}
+
+function paintDrift(d) {
+  if (!d) return;
+  sideHint.textContent = `偏 ${d > 0 ? '+' : ''}${d} 格`;
+  sideHint.classList.add('drift');
+  sideHint.title = `连续三格的反推结果都指向${d > 0 ? '后' : '前'} ${Math.abs(d)} 格 —— `
+                 + '大概率整面拍偏了。先停下核对起点，别继续拍。';
+}
+
+/* 在格号条上给这一格打个红圈 —— 人不用回头看卡片。 */
+function markSuspect(code) {
+  const c = sideCells.find(x => x.cell_code === code);
+  if (!c) return;
+  c.suspect = true;
+  renderCellbar();
+  paintHint();
 }
 
 function addGuessTag(el, txt, color) {
@@ -468,6 +559,32 @@ function addGuessTag(el, txt, color) {
 }
 
 sideSel.onchange = () => pickSide(sideSel.value);
+
+/* 「置空」：人眼看到这一格确实没书。
+   空架不要求拍照（2026-10-30 定），所以不能逼人先拍一张再选"读到 0 本"——
+   那样"真空架"和"拍糊了"又混在一起了。I 类有 793 格登记为 `------`，
+   这个按钮会是高频操作，所以放在编号旁边、一步到位。 */
+document.getElementById('btnEmpty').onclick = async () => {
+  const code = (codeInput.value || '').trim().toUpperCase();
+  if (!code) return toast('先在格号条里点一个格');
+  if (!confirm(`确认 ${code} 这一格没有书？\n\n`
+             + '这是「空架」结论，会记成一条可核对的事实。\n'
+             + '拍糊了不算空 —— 那种请重拍。')) return;
+  try {
+    await api(`/cells/${encodeURIComponent(code)}/empty`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ operator: localStorage.getItem('operator') || '' }),
+    });
+    toast(`${code} 已记为空架`);
+    const c = sideCells.find(x => x.cell_code === code);
+    if (c) c.state = 'processed';
+    const nxt = nextUnshot(code);
+    if (nxt) setCell(nxt.cell_code);
+    paintHint();
+  } catch (e) {
+    toast(e.message);
+  }
+};
 
 /* 默认框：左右几乎到底（1%），上下各留 8%。
    依据是 4 张原始样张实测（1/3/4/5.jpg，4624×3468）：
@@ -649,7 +766,8 @@ async function upload() {
   }
 
   if (r.status === 'queued') {
-    fillRecord(card, { code: r.cell_code || '—', ok: true, msg: '已收下，后台识别中',
+    fillRecord(card, { code: r.cell_code || '—', ok: true,
+                       msg: '已收下，读完会核对格号（不对就标红）',
                        scan: r.scan_id, cell: r.cell_code });
     watchScan(card, r.scan_id, r.cell_code);   // 读完自动变成"读到 N 本"
     // 人拍完就走，下一格马上顶上 —— 不等识别（5~8 秒）

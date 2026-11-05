@@ -95,6 +95,7 @@ CREATE TABLE IF NOT EXISTS scans (
   scan_id        INTEGER PRIMARY KEY,
   round_id       INTEGER NOT NULL REFERENCES rounds(round_id),
   cell_id        INTEGER REFERENCES cells(cell_id),
+  manual_cell_id INTEGER REFERENCES cells(cell_id),
   operator       TEXT,                     -- 谁拍的；拍摄质量能追到人
   captured_at    TEXT NOT NULL,
   image_path     TEXT NOT NULL,

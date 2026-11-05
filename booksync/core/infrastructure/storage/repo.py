@@ -132,12 +132,12 @@ class SqliteScanRepository:
     def create(self, scan: Scan) -> int:
         try:
             cur = self.conn.execute(
-                "INSERT INTO scans(round_id, cell_id, operator, captured_at,"
-                " image_path, image_sha256, status, reject_reasons)"
-                " VALUES(?,?,?,?,?,?,?,?)",
-                (scan.round_id, scan.cell_id, scan.operator, scan.captured_at,
-                 scan.image_path, scan.image_sha256, scan.status.value,
-                 self._reasons_json(scan.reject_reasons)))
+                "INSERT INTO scans(round_id, cell_id, manual_cell_id, operator,"
+                " captured_at, image_path, image_sha256, status, reject_reasons)"
+                " VALUES(?,?,?,?,?,?,?,?,?)",
+                (scan.round_id, scan.cell_id, scan.cell_id, scan.operator,
+                 scan.captured_at, scan.image_path, scan.image_sha256,
+                 scan.status.value, self._reasons_json(scan.reject_reasons)))
             self.conn.commit()
         except sqlite3.IntegrityError as e:
             # 唯一约束（同轮同图）要翻成业务异常，别把英文 SQL 报错丢给前端。
@@ -217,6 +217,41 @@ class SqliteScanRepository:
         self.conn.execute(
             "UPDATE scans SET status='queued', cell_id=?, reject_reasons=NULL"
             " WHERE scan_id=?", (cell_id, scan_id))
+        self.conn.commit()
+
+    def supersede(self, scan_id: int, reasons: Sequence[RejectReason] = ()) -> None:
+        """把一条拍摄直接作废（同格被拍了两次、内容一致时用）。
+
+        和 `finish` 里"旧 done 退位"是同一件事，只是这次退位的是**新的**那条：
+        内容一致就没必要重算一遍，留旧的（旧的可能已经被人复核过）。
+        """
+        self.conn.execute(
+            "UPDATE scans SET status='superseded', reject_reasons=? WHERE scan_id=?",
+            (self._reasons_json(reasons), scan_id))
+        self.conn.commit()
+
+    def reject_conflict(self, scan_id: int, reasons: Sequence[RejectReason]) -> None:
+        """标成「格号有争议」—— **保留 cell_id**（`reject` 会把它清空）。
+
+        为什么不复用 `reject`：清空格号之后，这条扫描就不属于任何面了，
+        面页的「异常」里看不到，人回电脑前根本找不到它。冲突的图是好的，
+        缺的只是"它到底属于哪一格"，所以位置先留着，等人在管理端改。
+        """
+        self.conn.execute(
+            "UPDATE scans SET status='rejected', reject_reasons=? WHERE scan_id=?",
+            (self._reasons_json(reasons), scan_id))
+        self.conn.commit()
+
+    def set_done(self, scan_id: int) -> None:
+        """把一条 rejected 的拍摄恢复成 done。
+
+        只给一种情况用：读数本来就在（`CELL_CONFLICT`），人刚在管理端指定了格号。
+        这时候重跑识别毫无意义 —— 图没变、结果也不会变。
+        调用方必须已经确认过目标格没有别的 done，否则部分唯一索引会拒。
+        """
+        self.conn.execute(
+            "UPDATE scans SET status='done', reject_reasons=NULL WHERE scan_id=?",
+            (scan_id,))
         self.conn.commit()
 
     def field_candidates(self, round_id: int, side: Optional[str] = None) -> Tuple[dict, ...]:
@@ -486,6 +521,53 @@ class SqliteScanRepository:
             cell_code=str(r["cell_code"]), cls=r["cls_raw"], cutter=r["cutter_raw"],
             action=(str(r["act_type"]) if r["act_type"] is not None else None),
             corrected=r["corrected"]) for r in rows)
+
+    def export_readings(self, round_id: int, side_code=None):
+        """导出用的逐本读数：一本一行，**不去重、不合并复本**。
+
+        为什么不去重：同一格有复本（同索书号多本）是正常的，合并就等于
+        把"这格有 3 本一样的书"改写成"有 1 本"。这张表是给人拿去架上核对的，
+        不是做种数统计 —— 种数统计走 `readings_of_side`。
+        """
+        rows = self.conn.execute(
+            "SELECT k.stack_no || sd.code AS side_code,"
+            "       c.code AS cell_code, c.col_no, c.row_no,"
+            "       o.obs_id, o.scan_id, o.x,"
+            "       o.cls_raw, o.cutter_raw, o.volume_raw, o.title_raw, o.source,"
+            "       s.status AS scan_status, s.captured_at, s.operator,"
+            "       a3.corrected_call_no AS corrected,"
+            "       a.type AS act_type"
+            " FROM observations o"
+            " JOIN scans s ON s.scan_id = o.scan_id"
+            " JOIN cells c ON c.cell_id = s.cell_id"
+            " JOIN sides sd ON sd.side_id = c.side_id"
+            " JOIN stacks k ON k.stack_id = sd.stack_id"
+            " LEFT JOIN actions a ON a.action_id = ("
+            "   SELECT a2.action_id FROM actions a2"
+            "   WHERE a2.obs_id = o.obs_id AND a2.type <> 'revoke'"
+            "     AND NOT EXISTS (SELECT 1 FROM actions r"
+            "                     WHERE r.type = 'revoke' AND r.revokes = a2.action_id)"
+            "   ORDER BY a2.action_id DESC LIMIT 1)"
+            " LEFT JOIN actions a3 ON a3.action_id = ("
+            "   SELECT a4.action_id FROM actions a4"
+            "   WHERE a4.obs_id = o.obs_id AND a4.type IN ('correct','wrong_shelf')"
+            "     AND a4.corrected_call_no IS NOT NULL"
+            "     AND NOT EXISTS (SELECT 1 FROM actions r2"
+            "                     WHERE r2.type = 'revoke' AND r2.revokes = a4.action_id)"
+            "   ORDER BY a4.action_id DESC LIMIT 1)"
+            " WHERE s.round_id = ?"
+            # 正常读完的 + **格号有争议但读数已经在的**（CELL_CONFLICT）。
+            # 后者是负责人 2026-11-05 定的口径："只要读到了就算一本书" ——
+            # 它暂时不参与对账（不知道算哪一格），但清单里必须看得见，
+            # 否则人回电脑前不知道还有几张没安置。
+            # superseded 不算：那是被重拍顶掉的旧结果，导出去就是重复计数。
+            "   AND (s.status = 'done'"
+            "        OR (s.status = 'rejected' AND EXISTS ("
+            "              SELECT 1 FROM observations o2 WHERE o2.scan_id = s.scan_id)))"
+            "   AND (? IS NULL OR k.stack_no || sd.code = ?)"
+            " ORDER BY k.stack_no, sd.code, c.col_no, c.row_no, o.x, o.obs_id",
+            (round_id, side_code, side_code))
+        return tuple(dict(r) for r in rows)
 
     def list_scans(self, round_id=None, status=None,
                    limit: int = 50, offset: int = 0):
@@ -775,6 +857,18 @@ class SqliteScanRepository:
         self.conn.commit()
         return cur.rowcount or 0
 
+    def reclaim_all_running(self) -> int:
+        """把全部 running 拍回 queued。**只在进程启动时调**（见 port 里的说明）。
+
+        现场最典型的场景：拍到一半关了窗口 / 笔记本没电，重启之后那条
+        一直显示"识别中"，等 10 分钟才动 —— 人会以为坏了，反复重拍，
+        又制造出一堆 superseded。
+        """
+        cur = self.conn.execute(
+            "UPDATE scans SET status='queued', locked_at=NULL WHERE status='running'")
+        self.conn.commit()
+        return cur.rowcount or 0
+
     def queue_depth(self) -> int:
         return int(self.conn.execute(
             "SELECT COUNT(*) FROM scans WHERE status='queued'").fetchone()[0])
@@ -935,6 +1029,7 @@ class SqliteScanRepository:
             operator=row["operator"], attempts=int(row["attempts"] or 0),
             reject_reasons=tuple(reasons), error=row["error"],
             elapsed_ms=row["elapsed_ms"],
+            manual_cell_id=(row["manual_cell_id"] if "manual_cell_id" in keys else None),
         )
 
 

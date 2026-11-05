@@ -28,6 +28,18 @@ class RejectCode(str, Enum):
     CELL_NOT_FOUND = "CELL_NOT_FOUND"      # 码解出来了，但 cells 表里没有这个格位
     IMAGE_UNREADABLE = "IMAGE_UNREADABLE"  # 图打不开 / 不是图片
 
+    CELL_CONFLICT = "CELL_CONFLICT"
+    """识别完了，但**格号有争议**：系统认为它属于 A，而 A 已经有人拍过，
+    两边的书又对不上（内容重合 < 60%）。读数已经落库，只是不知道该算哪一格。
+
+    和上面几个不是一类：那些是"这张图不能用"，这个是"图很好、位置不确定"。
+    会保留 cell_id，让它出现在面页的「异常」里，等人回管理端给个格号。
+    """
+
+    MERGED = "MERGED"
+    """同一格被拍了两次，内容高度重合 —— 新的那条直接作废（superseded）。
+    不是错误，是"这张不用再算一遍"。"""
+
 
 class ActionType(str, Enum):
     """人工处置。与 schema.sql 的 actions.type CHECK 一一对应。

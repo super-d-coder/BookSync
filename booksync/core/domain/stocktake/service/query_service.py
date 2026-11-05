@@ -244,6 +244,45 @@ class QueryService:
             "superseded": counts.get("superseded", 0),
         }
 
+    # ── 导出 ────────────────────────────────────────────────
+
+    def export_rows(self, round_id: int,
+                    side_code: Optional[str] = None) -> list:
+        """识别清单：一本一行，给 CSV 导出。
+
+        **不做任何去重**：复本是真实存在的，同一格两本 `I247.57/Z318`
+        就是两本书。去掉一本，人拿着表去架子上核对就会以为少了一本。
+
+        `seq` 是格内序号（按 x 从左到右），不是全表行号 —— 现场是"这一格
+        第 3 本"，不是"第 1287 行"。
+        """
+        raw = self.scans.export_readings(round_id, side_code)
+        out, last_cell, seq = [], None, 0
+        for r in raw:
+            code = str(r["cell_code"])
+            if code != last_cell:
+                last_cell, seq = code, 0
+            seq += 1
+            cls = (r.get("cls_raw") or "").strip()
+            cut = (r.get("cutter_raw") or "").strip()
+            out.append({
+                "side_code": str(r["side_code"]),
+                "cell_code": code,
+                "col": int(r["col_no"]), "row": int(r["row_no"]), "seq": seq,
+                "call_no": f"{cls}/{cut}" if cut else cls,
+                "cls": cls, "cutter": cut,
+                "volume": (r.get("volume_raw") or "").strip(),
+                "title": (r.get("title_raw") or "").strip(),
+                "source": str(r.get("source") or "ocr"),
+                "scan_status": str(r.get("scan_status") or "done"),
+                "corrected": (r.get("corrected") or "").strip(),
+                "action": str(r.get("act_type") or ""),
+                "scan_id": int(r["scan_id"]),
+                "captured_at": str(r.get("captured_at") or ""),
+                "operator": str(r.get("operator") or ""),
+            })
+        return out
+
     # ── 内部 ────────────────────────────────────────────────
 
     @staticmethod

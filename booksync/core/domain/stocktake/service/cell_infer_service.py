@@ -49,6 +49,26 @@ class CellInferService:
         best, n = top[0]
         return CellGuess(cell_code=best, votes=n, total=len(calls), candidates=top)
 
+    def fit(self, scan_id: int, cell_code: str, side_code: str) -> float:
+        """这条拍摄的读数**有多大比例落在这一个格**的区间里（0~1）。
+
+        和 `infer` 的区别：`infer` 回答"它最像哪一格"；这个回答"它像不像**这一格**"。
+        用在两个格抢同一个位置的时候 —— 谁的读数更贴合这条区间，谁留下。
+        只算分类号+种次号都读到的书，残号在相邻格之间重复太多，没有区分度。
+        """
+        cells = self.ranges.ranges_of_side(side_code)
+        rng = cells.get(str(cell_code or "").strip().upper())
+        if not rng:
+            return 0.0
+        lo, hi = rng
+        obs = self.scans.observations_of(scan_id)
+        calls = [f"{o.cls_raw}/{o.cutter_raw}"
+                 for o in obs if o.source == "ocr" and o.cls_raw and o.cutter_raw]
+        if not calls:
+            return 0.0
+        hit = sum(1 for c in calls if in_range(c, lo, hi))
+        return hit / len(calls)
+
     def guess_for_scan(self, scan_id: int, side_code: str) -> CellGuess:
         """直接拿一次拍摄的读数去推。
 

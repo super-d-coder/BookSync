@@ -98,14 +98,25 @@ def build(db_path: Optional[Path] = None,
 
     policy = policy or SubmitPolicy(min_barcode_px=settings.MIN_BARCODE_PX)
 
+    # 索书号反推格号：I 类没贴条码，这是唯一能替掉手输格的路径。
+    # 表缺了它自己会退化（ranges_of_side 返回空 → 永远"认不出"，不报错）。
+    # 先于 ScanService 构造：改格撞车时要拿它比"谁更贴合这一格"。
+    cell_infer = CellInferService(ranges=XlsxCellRanges(settings.CELL_RANGES_XLSX),
+                                  scans=scans)
+    scan_service = ScanService(files=files, locations=locations,
+                               scans=scans, barcode=barcode, policy=policy,
+                               cell_infer=cell_infer)
+
     return Container(
         conn=conn, files=files, locations=locations, scans=scans,
         barcode=barcode, recognizer=recognizer,
-        scan_service=ScanService(files=files, locations=locations,
-                                 scans=scans, barcode=barcode, policy=policy),
+        scan_service=scan_service,
+        # 读完以后以读数为准重新定格（负责人 2026-11-05 定）：
+        # 人标的格号只当兜底，算出来的才算数。
         reading_service=ReadingService(files=files, scans=scans,
                                       recognizer=recognizer,
-                                      locations=locations, catalog=catalog),
+                                      locations=locations, catalog=catalog,
+                                      cell_infer=cell_infer, binder=scan_service),
         query_service=QueryService(scans=scans, locations=locations),
         action_service=ActionService(scans=scans),
         manual_service=ManualBookService(scans=scans, titles=titles,
@@ -114,8 +125,5 @@ def build(db_path: Optional[Path] = None,
         titles=titles,
         reconcile_service=ReconcileService(scans=scans, locations=locations,
                                           catalog=catalog),
-        # 索书号反推格号：I 类没贴条码，这是唯一能替掉手输格的路径。
-        # 表缺了它自己会退化（ranges_of_side 返回空 → 永远"认不出"，不报错）。
-        cell_infer=CellInferService(ranges=XlsxCellRanges(settings.CELL_RANGES_XLSX),
-                                    scans=scans),
+        cell_infer=cell_infer,
     )

@@ -31,6 +31,12 @@ MAX_CELL_SPAN = 5.0
 """首尾分类号的最大合理跨度。正常格 < 1，录错的 > 100。"""
 
 
+def _dash(raw) -> bool:
+    """这一端写的是 `------`（馆方用它表示"这一格没有书"）。"""
+    s = str(raw or "").strip()
+    return bool(s) and set(s) == {"-"}
+
+
 def _usable(raw) -> bool:
     s = str(raw or "").strip()
     return bool(s) and set(s) != {"-"}
@@ -55,12 +61,35 @@ class XlsxCellRanges:
     def __init__(self, xlsx: Path):
         self.path = Path(xlsx)
         self._by_side: Optional[Dict[str, Dict[str, Tuple[str, str]]]] = None
+        self._blank: Dict[str, set] = {}
+        """面 → **登记为空**的格号集合（表里写 `------`）。
+
+        负责人 2026-11-05 现场确认：I 类这些格**确实没有书**，不是"没登记"。
+        所以拍摄端可以把它们标灰、并跳过 —— 少拍 793 格。
+        **注意别把"录错被剔的格"混进来**：那种格是有书的，只是区间不可信，
+        标成空格会让人漏拍。
+        """
         self._dropped = 0
 
     # ── 对外 ──
 
     def ranges_of_side(self, side_code: str) -> Dict[str, Tuple[str, str]]:
         return dict(self._load().get(str(side_code or "").strip().upper(), {}))
+
+    def blank_of_side(self, side_code: str) -> set:
+        """这一面**馆方登记为空**的格号（没书，不用拍）。
+
+        返回空集合有两种含义，调用方要自己分清：这一面没这份数据，或者
+        这一面没有空格 —— 用 `has_data(side)` 区分。
+        """
+        self._load()
+        return set(self._blank.get(str(side_code or "").strip().upper(), set()))
+
+    def has_data(self, side_code: str) -> bool:
+        """这一面在馆方表里到底有没有记录（有区间或有空格都算有）。"""
+        self._load()
+        code = str(side_code or "").strip().upper()
+        return bool(self._by_side.get(code) or self._blank.get(code))
 
     @property
     def source(self) -> str:
@@ -99,10 +128,15 @@ class XlsxCellRanges:
                     total += 1
                     lo = str(row[i + 1] or "").strip()
                     hi = str(row[i + 2] or "").strip()
+                    side = code.split("-", 1)[0]
+                    # 两端都是 `------` = **这一格没有书**（负责人现场看过），
+                    # 和"录错被剔"必须分开：前者不用拍，后者有书只是区间不可信。
+                    if _dash(lo) and _dash(hi):
+                        self._blank.setdefault(side, set()).add(code)
+                        continue
                     if not _sane(lo, hi):
                         dropped += 1
                         continue
-                    side = code.split("-", 1)[0]
                     out.setdefault(side, {})[code] = (lo, hi)
         self._by_side = out
         self._dropped = dropped

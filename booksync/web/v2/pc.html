@@ -58,6 +58,7 @@
       <span>全部面</span>
     </div>
     <span class="spacer"></span>
+    <a class="btn" id="btnExport" href="#" title="本轮读到的所有书，一本一行（含复本），拿去架上核对">导出识别清单</a>
     <a class="btn" href="/m.html">去拍摄</a>
   </div>
 
@@ -299,6 +300,16 @@ function enter(side) {
   location.href = 'side.html?side=' + encodeURIComponent(side) +
                   '&round=' + encodeURIComponent(state.round);
 }
+
+/* 导出识别清单：读到的**每一本**都算一行，包括读不全的、有疑点的。
+   不去重 —— 复本是真实存在的，去掉就变成"少一本"。
+   让浏览器自己下载（后端带 Content-Disposition），不占页面内存。 */
+$('btnExport').onclick = (e) => {
+  e.preventDefault();
+  if (!state.round) return alert('还没有轮次');
+  location.href = '/api/v1/export/readings.csv?round_id='
+    + encodeURIComponent(state.round);
+};
 
 /* ── 筛选 ── */
 $('chips').addEventListener('click', e => {

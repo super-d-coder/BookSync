@@ -97,6 +97,7 @@
       <span id="crumbSide">—</span>
     </div>
     <span class="spacer"></span>
+    <a class="btn" id="btnExportSide" href="#" title="这一面读到的所有书，一本一行（含复本）">导出这一面</a>
     <a class="btn" href="/m.html">去拍摄</a>
   </div>
 
@@ -218,6 +219,16 @@ function fmtTime(iso) {
 
 let state = { filter: 'all', q: '', cells: [], stats: null, sig: '' };
 let loading = false, pollTimer = null;
+
+/* 导出这一面：和全库导出同一个接口，带 side 参数。
+   用途是把这一面的读数打印出来，抱着纸去架上逐本对。 */
+$('btnExportSide').onclick = (e) => {
+  e.preventDefault();
+  if (!sideCode) return;
+  const q = new URLSearchParams({ side: sideCode });
+  if (roundId) q.set('round_id', roundId);
+  location.href = '/api/v1/export/readings.csv?' + q.toString();
+};
 
 async function boot() {
   // 没有面号就回面列表，别停在一句错误上（老链接、手敲地址都会走到这里）
