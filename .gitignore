@@ -22,6 +22,9 @@ data/runtime/
 # 敏感配置：含真实 API key，绝不提交（只提交 *.example.json）
 api_config.json
 
+# 打包给别人用的压缩包：临时产物，随时可以重新打，不入库
+/booksync.zip
+
 # 系统与编辑器
 Thumbs.db
 .DS_Store

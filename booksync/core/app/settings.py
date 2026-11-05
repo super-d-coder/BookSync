@@ -39,6 +39,14 @@ TITLE_XLSX = Path(os.environ.get(
 
 两份表相差 234 册（=借出数），对账口径不能混。"""
 
+CELL_RANGES_XLSX = Path(os.environ.get(
+    "BOOKSYNC_CELL_RANGES",
+    PROJECT_ROOT / "data" / "reference" / "3.4阅览室图书每列索书号--条形号.xlsx"))
+"""格级「首本索书号 → 尾本索书号」表。**拿读数反推格号用**（2026-11-05 加）。
+
+I 类书架全部没贴一维码，格号不能靠条码；这张表让"读完一格的书"能反查它在哪一格。
+没有这份文件时系统照样拍、照样读，只是认格要手输 —— 不报错、不阻塞。"""
+
 ENGINE = os.environ.get("BOOKSYNC_ENGINE", "spine")
 """识别引擎。两个实现都实现了同一个 `IRecognizerPort`，业务层不需要知道换过：
 

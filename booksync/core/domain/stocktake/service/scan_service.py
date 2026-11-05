@@ -43,9 +43,16 @@ class ScanService:
     # ── 提交 ────────────────────────────────────────────────
 
     def submit(self, image: bytes, operator: Optional[str] = None,
-               manual_code: Optional[str] = None) -> Scan:
+               manual_code: Optional[str] = None,
+               side_code: Optional[str] = None) -> Scan:
         """存图 + 校验 + 建记录。不管能不能用，**都会入库**——
-        被拒的图要留下来统计打回率，不然永远不知道是谁拍糊了。"""
+        被拒的图要留下来统计打回率，不然永远不知道是谁拍糊了。
+
+        `side_code`（如 `25A`）= 界面顶部选的那个面。**这不是装饰**：
+        I 类没贴条码，格号全靠"面 + 格号"给，所以必须在这里挡一次
+        "格号不属于这个面"。只靠前端的下拉是挡不住的 —— 手打、脚本、
+        旧页面都能绕过去，而绑错的后果是读数落到别人的格子里。
+        """
         manual = None
         code = (manual_code or "").strip().upper()
         if code:
@@ -98,6 +105,15 @@ class ScanService:
                 RejectCode.MULTI_BARCODE,
                 f"图中条码 {cell.code} 与手填 {manual.code} 不一致；默认采用图中码，请确认或选手填码。"),)
 
+        # 格号必须属于界面选的那个面。不满足时**直接拒收、不入库** ——
+        # 这不是"图拍得不好"（那要留证据统计打回率），是"请求参数自相矛盾"，
+        # 存下来也没有任何意义。I 类没条码，这一道是格号唯一的硬约束。
+        side = (side_code or "").strip().upper()
+        if side and cell_code and cell_code.split("-", 1)[0] != side:
+            raise InvalidInputError(
+                f"这张照片的格号是 {cell_code}，但当前选的是 {side} 面 —— 面选错了。"
+                f"换成 {cell_code.split('-', 1)[0]} 面，或点那一面里正确的格。")
+
         status = ScanStatus.REJECTED if reasons else ScanStatus.QUEUED
         scan = Scan(
             scan_id=None, round_id=round_id,
@@ -134,6 +150,61 @@ class ScanService:
         got = self.scans.get(scan_id)
         if got is None:
             raise NotFoundError(f"scan_id={scan_id} 不存在")
+        return replace(got, cell_code=code)
+
+    # ── 改正：把已经读过的拍摄挪到另一格 ──────────────────
+
+    def rebind_cell(self, scan_id: int, cell_code: str) -> Scan:
+        """把一条拍摄改绑到另一格。**用于"识别结果说明它不是这一格"**。
+
+        为什么需要它（2026-11-05）：I 类书架全部没贴一维码，拍摄页只能先按
+        "面内顺序"猜一个格号；识别读出来的索书号才是真凭据。猜错了不改，
+        这一格的读数就落在别人头上 —— 比"格号空着"更糟，因为没人会再查。
+
+        四道门，缺一不可：
+          1. 正在识别的不许改 —— worker 可能正在写，改了会和它抢；
+          2. 原格已经有整格结论（看完 / 空架）→ 不许改，先撤销。
+             那条结论是针对原格的，拍摄一走它就悬空，等于悄悄丢了一个事实；
+          3. 目标格已经有拍摄 → 不许改。同轮同格只许一条 done，
+             硬塞会被数据库拒；让人先处理那一格，别把两条读数混在一起；
+          4. 目标格必须真实存在（cells 是全集，查不到就是码写错了）。
+
+        读数（observations）和处置（actions）都只挂 scan，所以自动跟着走 ——
+        不动它们是对的：书确实被读到过，换个格不改变这件事。
+        """
+        code = (cell_code or "").strip().upper()
+        if not CELL_CODE_RE.match(code):
+            raise InvalidInputError(f"格位码格式不对：{cell_code}（应形如 34B-5-2）")
+        cell = self.locations.cell_by_code(code)
+        if cell is None:
+            raise NotFoundError(f"系统里没有 {code} 这一格")
+
+        old = self.scans.get(scan_id)
+        if old is None:
+            raise NotFoundError(f"scan_id={scan_id} 不存在")
+        if old.cell_id == cell.cell_id:
+            return old
+        if old.status in (ScanStatus.QUEUED, ScanStatus.RUNNING):
+            raise InvalidInputError(
+                f"这条还在识别（{old.status.value}），读完再改格号")
+        if old.cell_id is not None:
+            concl = self.scans.cell_conclusion(old.round_id, old.cell_id)
+            if concl:
+                raise InvalidInputError(
+                    f"{old.cell_code or '原格'} 已经有整格结论（"
+                    f"{'看完了' if concl == 'confirm' else '标成空架'}）。"
+                    "先撤销那条结论，再把这本挪走 —— 否则结论会落在空格上。")
+        other = self.scans.current_scan_of_cell(old.round_id, cell.cell_id)
+        if other is not None and other.scan_id != scan_id:
+            raise InvalidInputError(
+                f"{code} 这一格已经有拍摄了（scan_id={other.scan_id}，"
+                f"状态 {other.status.value}）。同一格只能留一条，"
+                "要换请先处理那一格（重拍会取代旧的那条）。")
+
+        self.scans.rebind_cell(scan_id, cell.cell_id)
+        got = self.scans.get(scan_id)
+        if got is None:
+            raise NotFoundError(f"scan_id={scan_id} 改动后查不到")
         return replace(got, cell_code=code)
 
     # ── 内部 ────────────────────────────────────────────────

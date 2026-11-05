@@ -129,7 +129,8 @@ def build_router(*, query: QueryService, scan_service: ScanService,
         if manual is None:
             raise HTTPException(503, "补录功能没装配")
         try:
-            obs_id = manual.add(scan_id, body.call_no, body.operator)
+            obs_id = manual.add(scan_id, body.call_no, body.operator,
+                                after_obs_id=body.after_obs_id)
         except NotFoundError as e:
             raise HTTPException(404, str(e))
         except InvalidInputError as e:
@@ -194,12 +195,16 @@ def build_router(*, query: QueryService, scan_service: ScanService,
         image: UploadFile = File(..., description="原始照片"),
         operator: Optional[str] = Form(None, description="谁拍的"),
         manual_code: Optional[str] = Form(None, description="无码时采用的格位码"),
+        side_code: Optional[str] = Form(None, description="界面选的当前面（如 25A）。"
+                                                          "给了就校验格号属不属于它"),
     ) -> SubmitOut:
         raw = await image.read()
         if not raw:
             raise HTTPException(400, "上传的文件是空的")
         try:
-            scan = scan_service.submit(raw, operator=operator, manual_code=manual_code)
+            scan = scan_service.submit(raw, operator=operator,
+                                       manual_code=manual_code,
+                                       side_code=side_code)
         except InvalidInputError as e:
             raise HTTPException(e.http_status, e.message)
         except DuplicateImageError as e:
@@ -221,10 +226,24 @@ def build_router(*, query: QueryService, scan_service: ScanService,
     # ── 手输救回 ────────────────────────────────────────────
 
     @r.patch("/scans/{scan_id}/cell", response_model=SubmitOut,
-             summary="被拒的图手输格位码救回")
+             summary="改这条拍摄的格号（被拒的救回 / 已读完的改绑）")
     def rescue_cell(scan_id: int, body: RescueIn) -> SubmitOut:
+        """一个入口两种含义，按当前状态分流：
+
+          · `rejected`（解不出条码被拒）→ **救回**：绑定格号后重新进队列；
+          · 其它（已经读完）→ **改绑**：识别反推说它是另一格时用。
+
+        分成两个接口也行，但前端只有一个"改格号"按钮 —— 让人先判断
+        "这张是被拒的还是读过的"是多余的负担，状态机本来就该自己分流。
+        """
+        old = scan_service.scans.get(scan_id)
+        if old is None:
+            raise HTTPException(404, f"scan_id={scan_id} 不存在")
         try:
-            scan = scan_service.rescue_with_code(scan_id, body.cell_code)
+            if old.is_rejected:
+                scan = scan_service.rescue_with_code(scan_id, body.cell_code)
+            else:
+                scan = scan_service.rebind_cell(scan_id, body.cell_code)
         except NotFoundError as e:
             raise HTTPException(e.http_status, e.message)
         except InvalidInputError as e:

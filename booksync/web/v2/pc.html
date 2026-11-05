@@ -13,8 +13,10 @@
   .side-state .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
   .side-state.unshot { color: var(--ink-3); }
   .side-state.partial { color: var(--amber); }
+  /* 「拍完」就是绿，不管有没有馆方清单 —— 清点进度和对账能力是两件事。
+     无清单的信息放在文字里（"已拍完 · 无清单"），不要用颜色去表示。 */
   .side-state.reconciled { color: var(--green); }
-  .side-state.no_catalog { color: #6366f1; }
+  .side-state.no_catalog { color: var(--green); }
   .bar { width: 96px; height: 6px; border-radius: 3px; background: #eef1f5; overflow: hidden; }
   .bar i { display: block; height: 100%; background: var(--green); }
   .bar.part i { background: var(--amber); }
@@ -69,12 +71,20 @@
       <div class="v" id="sRev">—</div>
     </div>
     <div>
-      <div class="k">已对完账的面</div>
+      <div class="k">已拍完的面</div>
       <div class="v" id="sSide">—</div>
     </div>
     <div>
       <div class="k">全库差（种）</div>
       <div class="v" id="sDiff">—</div>
+    </div>
+    <div>
+      <div class="k" title="本轮引擎读到的本数（读到就算，不管读没读全）。补录的书不算 —— 那是人加的">本轮读到（本）</div>
+      <div class="v" id="sRead">—</div>
+    </div>
+    <div>
+      <div class="k" title="读全 且 没被人工改号 且 没标「读不出」，占引擎读到的总本数。人一改号这个数就掉 —— 它检查的是识别，不是对账">识别率</div>
+      <div class="v" id="sRate">—</div>
     </div>
   </div>
 
@@ -146,6 +156,14 @@ async function boot() {
   state.round = (want && state.rounds.some(r => r.round_id === want))
     ? want : pickRound(state.rounds);
   await load();
+
+  // 统计要跟着人工复核走：人在复核页改一个号，「识别率」就该往下掉。
+  // 以前这一页**根本不刷新**，只能按 F5 才看得到新数字（2026-11-05 补）。
+  // 60 秒一次就够 —— 页面之间跳转会自己刷新，这里只是兜住"开着不动"的情况。
+  setInterval(() => {
+    if (document.hidden) return;         // 标签页在后台时不跑，省一次查询
+    load();
+  }, 60000);
 }
 
 function pickRound(list) {
@@ -201,13 +219,20 @@ function diffCell(s) {
   return '<span class="num ok" title="清点完了，这一面一条不缺">0</span>';
 }
 
+/* 面状态由 `api.js` 的 getSides 翻译好：`state`（unshot/partial/reconciled/
+   no_catalog）+ `state_label`（中文）。**页面只消费，不再自己拼字段** ——
+   2026-11-05 曾在这里改成直接读 `s.status`，结果整列变空白：
+   接口确实有 `status`，但 api.js 已经把这一层收走了，映射结果里没有 status。 */
+
 function render() {
   const t = (state.data && state.data.totals) || {};
   $('sCell').innerHTML = (t.cells_done || 0) + '<small> / ' + (t.cells_total || 0) + '</small>';
   $('sRev').innerHTML = (t.cells_reviewed || 0) + '<small> / ' + (t.cells_done || 0) + ' 已拍</small>';
-  // 「能对账」是错的：no_catalog 那一类恰恰是**没有馆方数据、对不了账**的面。
-  const able = (t.sides_reconciled || 0);
-  $('sSide').innerHTML = able + '<small> / ' + (t.sides_total || 0) + '</small>';
+  // 「已拍完的面」= 清完了的面：有清单的叫 reconciled、没清单的叫 no_catalog。
+  // 两个都要算 —— 拍完就是拍完，有没有馆方清单是**另一件事**（决定能不能对账）。
+  // 以前这里只数 reconciled，于是"48 格全拍完但没有清单"的面显示 0/130。
+  const shotAll = (t.sides_reconciled || 0) + (t.sides_no_catalog || 0);
+  $('sSide').innerHTML = shotAll + '<small> / ' + (t.sides_total || 0) + '</small>';
   // 全库差只有在至少一面清点完时才有意义。否则写 0 就是在说"一条不缺"——
   // 而事实是"一面都还没算过"。这两种必须区分。
   const recon = t.sides_reconciled || 0;
@@ -215,6 +240,18 @@ function render() {
   $('sDiff').title = recon
     ? '已对完账的 ' + recon + ' 个面合计差 ' + (t.diff_total || 0) + ' 种'
     : '还没有任何一面清点完，全库差算不出来';
+
+  // 识别率：分子 = 读全 + 没被人工改号 + 没标「读不出」，分母 = 引擎读到的条数。
+  // 和「全库差」一样，没数据时写「—」不写 0 —— 0% 和"还没开始读"是两件事。
+  $('sRead').innerHTML = (t.read_total || 0) + '<small> 本</small>';
+  const rate = (t.read_rate === undefined ? null : t.read_rate);
+  $('sRate').innerHTML = (rate == null)
+    ? '—'
+    : rate + '<small>% · ' + (t.read_ok || 0) + '/' + (t.read_total || 0) + '</small>';
+  $('sRate').title = (rate == null)
+    ? '这一轮还没读到任何读数，识别率算不出来'
+    : '读到的本数里，读全且没被人工改号、没标「读不出」的占比。'
+      + '人一改号这个数就掉。注意它只看识别，不看到底对不对（那要靠对账）';
 
   const all = (state.data && state.data.sides) || [];
   const nums = {
@@ -298,15 +335,30 @@ function renderDrawer() {
   // 按开始时间倒序：最新一轮在最上面（started_at 是 ISO 串，字典序即时间序）
   const sorted = state.rounds.slice()
     .sort((a, b) => (b.started_at || '').localeCompare(a.started_at || ''));
-  $('drawerBody').innerHTML = sorted.map(r =>
-    '<button class="round-item ' + (r.round_id === state.round ? 'active' : '') +
-        '" data-round="' + esc(r.round_id) + '">' +
-      '<span>' + esc(r.name) +
-        '<span style="display:block;font-size:11px;color:var(--ink-3);margin-top:1px">' +
-          esc(fmtStart(r.started_at)) + '</span>' +
-      '</span>' +
-      '<span class="rmeta">' + (r.status === 'open' ? '进行中' : '已结束') + '</span>' +
-    '</button>').join('') || '<div class="empty">没有巡检轮次</div>';
+  const cur = state.rounds.find(r => r.round_id === state.round);
+  const curOpen = cur && cur.status === 'open';
+
+  // 新建 / 关轮放在最上面；删除是每行右端那个 ×。
+  // 删除只对**空轮次**有效 —— 有拍摄或处置的，后端会回 409 拦住（那是清点证据）。
+  $('drawerBody').innerHTML =
+    '<div style="display:flex;gap:8px;padding-bottom:10px">' +
+      '<button class="btn" id="btnNewRound" style="flex:1">＋ 新建一轮</button>' +
+      (curOpen ? '<button class="btn" id="btnCloseRound">关掉当前轮</button>' : '') +
+    '</div>' +
+    (sorted.map(r =>
+      '<button class="round-item ' + (r.round_id === state.round ? 'active' : '') +
+          '" data-round="' + esc(r.round_id) + '">' +
+        '<span>' + esc(r.name) +
+          '<span style="display:block;font-size:11px;color:var(--ink-3);margin-top:1px">' +
+            esc(fmtStart(r.started_at)) + '</span>' +
+        '</span>' +
+        '<span class="rmeta">' + (r.status === 'open' ? '进行中' : '已结束') +
+          '<span data-del="' + esc(r.round_id) + '" title="删除（只对空轮次有效）" ' +
+                'style="display:inline-block;margin-left:6px;padding:0 4px;border-radius:3px;' +
+                       'cursor:pointer;opacity:.6">×</span>' +
+        '</span>' +
+      '</button>').join('') || '<div class="empty">没有巡检轮次</div>');
+
   $('drawerBody').querySelectorAll('[data-round]').forEach(btn => {
     btn.onclick = async () => {
       state.round = btn.dataset.round;
@@ -314,6 +366,58 @@ function renderDrawer() {
       await load();
     };
   });
+
+  // × 要 stopPropagation：它嵌在 round-item 按钮里，不拦就会顺带切走轮次
+  $('drawerBody').querySelectorAll('[data-del]').forEach(el => {
+    el.onclick = async (e) => {
+      e.stopPropagation();
+      const id = el.dataset.del;
+      const r = state.rounds.find(x => x.round_id === id);
+      if (!confirm(`删除轮次「${r ? r.name : id}」？\n\n只能删空轮次（一条拍摄都没有的那种）。\n有数据的会拒绝 —— 那是清点证据。`)) return;
+      const res = await API.deleteRound(id);
+      if (res.error) return alert(res.error.message);
+      await refreshRounds();
+    };
+  });
+
+  const bn = $('btnNewRound');
+  if (bn) bn.onclick = async () => {
+    const def = '清点 ' + new Date().toISOString().slice(0, 10);
+    const name = prompt('新轮次的名字：', def);
+    if (name === null) return;
+    const nm = name.trim();
+    if (!nm) return alert('名字不能为空');
+    const r = await API.openRound(nm);
+    if (r.error) return alert(r.error.message);
+    await refreshRounds(r.round.round_id);
+  };
+
+  const bc = $('btnCloseRound');
+  if (bc) bc.onclick = async () => {
+    if (!confirm(`关掉「${cur.name}」？\n\n关了之后这一轮不能再拍；历史都留着，随时能切回去看。`)) return;
+    const r = await API.closeRound(state.round);
+    if (r.error) return alert(r.error.message);
+    await refreshRounds();
+  };
+}
+
+/* 轮次列表变了（新建/删除/关轮）之后重新拉一遍 —— 不整页 reload，
+   免得把人正在看的筛选条件冲掉。切到哪一轮由调用方指定。 */
+async function refreshRounds(wantRound) {
+  const rd = await API.getRounds();
+  if (rd.httpError) return alert(rd.error.message);
+  state.rounds = rd.rounds || [];
+  if (wantRound) state.round = wantRound;
+  if (!state.rounds.some(r => r.round_id === state.round)) {
+    state.round = pickRound(state.rounds);
+  }
+  if (!state.rounds.length) {
+    $('drawerBody').innerHTML = '<div class="empty">没有巡检轮次</div>';
+    $('rows').innerHTML = '<tr><td colspan="9"><div class="empty">还没有巡检轮次 —— 建一个</div></td></tr>';
+    $('crumbRound').textContent = '—';
+    return;
+  }
+  await load();
 }
 
 function closeDrawer() {

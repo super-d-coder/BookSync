@@ -54,7 +54,8 @@ def create_app(container: Container = None, start_worker: bool = None) -> FastAP
     app.include_router(query_controller.build_router(
         query=c.query_service, scans=c.scans,
         locations=c.locations, engine=settings.ENGINE,
-        reconcile=c.reconcile_service, titles=c.titles))
+        reconcile=c.reconcile_service, titles=c.titles,
+        cell_infer=c.cell_infer))
     app.include_router(action_controller.build_router(
         actions=c.action_service, scans=c.scans, locations=c.locations))
 

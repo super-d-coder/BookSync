@@ -143,6 +143,37 @@ window.API = (() => {
   }
 
   // ══════════════════════════════════════════════════════════
+  // 1b. 轮次的新建 / 关轮 / 删除
+  //     一轮 = 一次全库清点。同时只能有一个 open。
+  //     删除**只对空轮次**有效：里面但凡有一条拍摄或一条处置，后端就回 409 ——
+  //     那一轮的数据是清点证据，删了就说不清"当时读到了什么、谁改的号"。
+  // ══════════════════════════════════════════════════════════
+  async function openRound(name) {
+    if (MODE === 'mock') return toError('演示模式不支持建轮次', 'NOT_SUPPORTED');
+    const nm = String(name || '').trim();
+    if (!nm) return toError('轮次名字不能为空', 'BAD_NAME');
+    const r = await req('/rounds', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: nm }) });
+    if (r && r.httpError) return r;
+    return { round: r };
+  }
+
+  async function closeRound(roundId) {
+    if (MODE === 'mock') return toError('演示模式不支持关轮', 'NOT_SUPPORTED');
+    const r = await req(`/rounds/${roundId}/close`, { method: 'POST' });
+    if (r && r.httpError) return r;
+    return { round: r };
+  }
+
+  async function deleteRound(roundId) {
+    if (MODE === 'mock') return toError('演示模式不支持删轮次', 'NOT_SUPPORTED');
+    const r = await req(`/rounds/${roundId}`, { method: 'DELETE' });
+    if (r && r.httpError) return r;
+    return { ok: true };
+  }
+
+  // ══════════════════════════════════════════════════════════
   // 2. 格级列表（管理端主视图）
   //    GET /api/v1/grid?side=34B&round_id=&state=&q=&sort=
   //    返回的 cells 用 cell_code，这里翻成界面要的 cell_id
@@ -184,7 +215,12 @@ window.API = (() => {
   //     GET /api/v1/sides/{code} → 这一面缺哪些、多哪些
   // ══════════════════════════════════════════════════════════
   const SIDE_STATUS = {
-    unshot: '没拍', partial: '拍到一半', reconciled: '对完账', no_catalog: '无馆方数据',
+    // 文案只说**清点进度**，不掺对账能力：拍完就是拍完，有没有馆方清单是另一回事
+    // （2026-11-05 负责人：拍完的面要标绿、能一眼看出来）。
+    unshot: '没拍',
+    partial: '拍到一半',
+    reconciled: '已拍完',
+    no_catalog: '已拍完 · 无清单',
   };
 
   async function getSides(roundId) {
@@ -275,6 +311,9 @@ window.API = (() => {
       return {
         // book_id 要能反解出 scan_id + obs_id —— updateBook 只拿到这一个字符串
         book_id: `s${d.scan_id}o${r.obs_id}`,
+        // 单独给一份 obs_id：补录时要告诉后端"插在哪一本之后"（读不全的书在架上有位置，
+        // 一律补到末尾会让核对顺序整体错位）。别让页面去正则拆 book_id —— 拆错了不会报错。
+        obs_id: r.obs_id,
         capture_id: `s${d.scan_id}`,
         seq: i + 1,
         // 人改过号就显示人改的；call_no 永远是引擎原文，不能拿去显示。
@@ -611,8 +650,10 @@ window.API = (() => {
   /* 补录一本漏读的书。
    * 落点是 observations 里一条 `source='manual'` 的读数 —— 不是另建一张表：
    * 它要参与本数统计、要能改号、要出现在同一张表里，才能和识别出来的书一样被对待。
-   * 后端会顺手记一条 correct，所以状态显示「已改号」（号是人给的，这是事实）。 */
-  async function addBook(scanId, callNo) {
+   * 后端会顺手记一条 correct，所以状态显示「已改号」（号是人给的，这是事实）。
+   * `afterObsId` = 插在这本之后（界面当前选中的那本）；不传就排最后。
+   * 漏读的书在架上有真实位置，一律补到末尾会让人核对时顺序整体错位。 */
+  async function addBook(scanId, callNo, afterObsId) {
     if (MODE === 'mock') return toError('演示模式不支持补录', 'NOT_SUPPORTED');
     const v = String(callNo || '').trim().toUpperCase();
     if (!v) return toError('索书号不能为空', 'BAD_CALL_NO');
@@ -621,7 +662,8 @@ window.API = (() => {
     }
     const r = await req(`/scans/${scanId}/books`,
       { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ call_no: v, operator: '复核' }) });
+        body: JSON.stringify({ call_no: v, operator: '复核',
+                               after_obs_id: afterObsId || null }) });
     if (r && r.httpError) return r;
     return { book: r };
   }
@@ -795,7 +837,8 @@ window.API = (() => {
 
   return {
     getFieldChecks, fieldAction, undoFieldAction,
-    getRounds, getGrid, getCell, getScan, getCellActions, getSides, getSideDetail,
+    getRounds, openRound, closeRound, deleteRound,
+    getGrid, getCell, getScan, getCellActions, getSides, getSideDetail,
     updateBook, setBookStatus, setCellStatus, markUnreadable, markEmpty, createCapture,
     updateCellNote, addBook, deleteBook, resetMock,
     currentSide, setSide,

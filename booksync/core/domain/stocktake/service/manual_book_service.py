@@ -36,8 +36,13 @@ class ManualBookService:
     # ── 补录 ──
 
     def add(self, scan_id: int, call_no: str,
-            operator: Optional[str] = None) -> int:
-        """补一本书，返回 obs_id。状态立刻是「已改号」（因为记了一条 correct）。"""
+            operator: Optional[str] = None,
+            after_obs_id: Optional[int] = None) -> int:
+        """补一本书，返回 obs_id。状态立刻是「已改号」（因为记了一条 correct）。
+
+        `after_obs_id` = 插在这本之后（界面当前选中的那本）；不传就排到最后。
+        漏读的书在架上有真实位置，一律补到末尾会让人核对时顺序整体错位。
+        """
         scan = self._require_done(scan_id)
         raw = self._normalize(call_no)
         if not CALL_NO_RE.match(raw):
@@ -55,7 +60,7 @@ class ManualBookService:
         title = self.titles.title_of(base, vol) or ""
 
         obs_id = self.scans.add_observation(
-            scan_id, self.scans.next_x(scan.scan_id or scan_id),
+            scan_id, self.scans.next_x(scan.scan_id or scan_id, after_obs_id),
             cls, cutter, vol or None, title, source=MANUAL)
         # 记一条「改号」：号是人给的，这是事实，不是伪装。
         self.actions.record(scan.scan_id or scan_id, obs_id, ActionType.CORRECT,

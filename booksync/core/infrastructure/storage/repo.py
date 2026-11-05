@@ -18,7 +18,7 @@ from ...domain.stocktake.model.entity import (Action, Cell, Observation,
                                               RejectReason, Round, Scan)
 from ...domain.stocktake.model.enums import ActionType, RejectCode, ScanStatus
 from ...domain.stocktake.model.valobj import CellSnapshot, SideInfo, SideReading
-from ...types.exception import DuplicateImageError
+from ...types.exception import DuplicateImageError, InvalidInputError
 
 
 @contextmanager
@@ -296,11 +296,68 @@ class SqliteScanRepository:
             c.execute("DELETE FROM observations WHERE obs_id=?", (obs_id,))
         return True
 
-    def next_x(self, scan_id: int) -> float:
+    def next_x(self, scan_id: int, after_obs_id: Optional[int] = None) -> float:
+        """补录的书排在哪：给了 after_obs_id 就插在它和下一本**中间**，否则排最后。
+
+        为什么要插中间：漏读的书在架上是**有位置**的（夹在 Z354 和 Z356 之间）。
+        一律补到最后，人核对时顺序全乱 —— 中间那本凭空跑到末尾，
+        后面每一本的相对位置都错一位（2026-11-05 负责人提的）。
+        用中点还有个好处：连续补录两本，第二本会落在第一本后面，不会抢位置。
+        """
+        if after_obs_id:
+            row = self.conn.execute(
+                "SELECT x FROM observations WHERE obs_id=? AND scan_id=?",
+                (after_obs_id, scan_id)).fetchone()
+            if row is not None:
+                x0 = float(row["x"])
+                nxt = self.conn.execute(
+                    "SELECT MIN(x) AS nx FROM observations WHERE scan_id=? AND x>?",
+                    (scan_id, x0)).fetchone()
+                if nxt is not None and nxt["nx"] is not None:
+                    return (x0 + float(nxt["nx"])) / 2.0
+                return x0 + 1.0          # 它本来就是最后一本
         row = self.conn.execute(
             "SELECT COALESCE(MAX(x), 0) AS mx FROM observations WHERE scan_id=?",
             (scan_id,)).fetchone()
         return float(row["mx"]) + 1.0
+
+    def round_read_stats(self, round_id: int) -> dict:
+        """本轮读数统计：{'total': 总条数, 'ok': 识别正确条数}。
+
+        **"识别正确"的定义（负责人 2026-11-05 定）**，四条全满足才算：
+          1. 读全了（分类号 + 种次号都有）—— 只有分类号的残号不算；
+          2. 没被人改过号（`correct` 且未被撤销）—— 改号 = 人核对书标后发现识别错了；
+          3. 没被标「读不出」（`unreadable` 且未撤销）—— 那是"读不出来"，不是"读对了"；
+          4. 是引擎读出来的（`source='ocr'`）—— 补录的书是人加的，不算识别的功劳，
+             也不能进分母。
+
+        这样**人工一改号，ok 就掉、total 不变**，界面上的识别率会当场下降 ——
+        这是它和 `is_complete`（只表示读全）最根本的区别。
+        """
+        row = self.conn.execute(
+            """
+            WITH live AS (          -- 没被撤销的处置
+              SELECT a.action_id, a.obs_id, a.type
+                FROM actions a
+               WHERE NOT EXISTS (SELECT 1 FROM actions r
+                                  WHERE r.type='revoke' AND r.revokes=a.action_id)
+            )
+            SELECT
+              COUNT(*) AS total,
+              COALESCE(SUM(CASE
+                WHEN o.cls_raw IS NOT NULL AND o.cls_raw <> ''
+                 AND o.cutter_raw IS NOT NULL AND o.cutter_raw <> ''
+                 AND NOT EXISTS (SELECT 1 FROM live l
+                                  WHERE l.obs_id=o.obs_id AND l.type='correct')
+                 AND NOT EXISTS (SELECT 1 FROM live l
+                                  WHERE l.obs_id=o.obs_id AND l.type='unreadable')
+                THEN 1 ELSE 0 END), 0) AS ok
+              FROM observations o
+              JOIN scans s ON s.scan_id = o.scan_id
+             WHERE s.round_id = ? AND s.status = 'done' AND o.source = 'ocr'
+            """,
+            (round_id,)).fetchone()
+        return {"total": int(row["total"] or 0), "ok": int(row["ok"] or 0)}
 
     def done_cells_by_side(self, round_id: int) -> dict:
         """本轮每个面有几个格**已经有结论**：{'21A': 12, ...}。一次查完 130 个面。
@@ -483,6 +540,23 @@ class SqliteScanRepository:
             "UPDATE rounds SET status='closed', closed_at=? WHERE round_id=?",
             (at, round_id))
         self.conn.commit()
+
+    def delete_round(self, round_id: int) -> bool:
+        """删一个**空轮次**（一条拍摄、一条处置都没有）。有数据一律不删，返回 False。
+
+        为什么有数据就不许删：删轮次会连带删掉这一轮所有拍摄、读数、改号记录 ——
+        那是清点证据。删掉之后就说不清"当时读到了什么、谁改的号"，
+        复核记录等于白做。有数据只能「关轮」，历史留着。
+        """
+        n_scan = int(self.conn.execute(
+            "SELECT COUNT(*) FROM scans WHERE round_id=?", (round_id,)).fetchone()[0])
+        n_act = int(self.conn.execute(
+            "SELECT COUNT(*) FROM actions WHERE round_id=?", (round_id,)).fetchone()[0])
+        if n_scan or n_act:
+            return False
+        cur = self.conn.execute("DELETE FROM rounds WHERE round_id=?", (round_id,))
+        self.conn.commit()
+        return cur.rowcount > 0
 
     def done_cells(self, round_id: int) -> int:
         """同轮同格只有一条 done（部分唯一索引保证），所以 COUNT(*) 就是格数。"""
@@ -782,6 +856,54 @@ class SqliteScanRepository:
             f"                   WHERE r.type='revoke' AND r.revokes = a.action_id)",
             ids)
         return {int(r["scan_id"]) for r in rows}
+
+    def cell_conclusion(self, round_id: int, cell_id: int) -> Optional[str]:
+        """这一格在本轮有没有**还算数**的整格结论（confirm / empty，未被撤销）。
+
+        ★ 口径必须和 `reviewed_scan_ids` 一致：**只认当前 done 那条拍摄上的结论**。
+        重拍之后旧 scan 变 `superseded`，挂在它上面的「看完了」就不再代表这一格了
+        —— 界面已经回到"待处理"（`reviewed_scan_ids` 只查当前 scan），
+        这里要是还认旧结论，就会出现"界面说没看完、改格却说有结论"的两套口径
+        （2026-11-05 实测踩到：改格被误拦）。
+
+        没拍就置空的结论（`scan_id` 为空）走 `cell_id + round_id`，照样认。
+        """
+        row = self.conn.execute(
+            """
+            SELECT a.type FROM actions a
+             WHERE a.obs_id IS NULL
+               AND a.type IN ('confirm','empty')
+               AND (
+                 (a.scan_id IS NOT NULL AND EXISTS (
+                    SELECT 1 FROM scans s
+                     WHERE s.scan_id=a.scan_id AND s.status='done'
+                       AND s.round_id=? AND s.cell_id=?))
+                 OR (a.scan_id IS NULL AND a.round_id=? AND a.cell_id=?)
+               )
+               AND NOT EXISTS (SELECT 1 FROM actions r
+                                WHERE r.type='revoke' AND r.revokes=a.action_id)
+             ORDER BY a.action_id DESC LIMIT 1
+            """, (round_id, cell_id, round_id, cell_id)).fetchone()
+        return str(row["type"]) if row else None
+
+    def rebind_cell(self, scan_id: int, cell_id: int) -> None:
+        """把一条拍摄改绑到另一格。**只改 `scans.cell_id`**。
+
+        读数只挂 scan、处置只挂 obs/scan，所以它们自动跟着走 —— 这是对的：
+        书确实被读到过、号确实被人改过，换个格不改变这两件事。
+        """
+        try:
+            self.conn.execute("UPDATE scans SET cell_id=? WHERE scan_id=?",
+                              (int(cell_id), int(scan_id)))
+            self.conn.commit()
+        except sqlite3.IntegrityError as e:
+            # 部分唯一索引：同一轮同一格只能有一条 done。service 会先查一遍，
+            # 走到这里说明两个请求同时改到同一格 —— 翻成人话，别抛英文 SQL。
+            if "UNIQUE" in str(e).upper():
+                raise InvalidInputError(
+                    "那一格已经有一条识别完的拍摄了；同一格只能留一条，"
+                    "要换请先重拍那一格") from e
+            raise
 
     # ── 内部 ──
 

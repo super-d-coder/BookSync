@@ -67,10 +67,27 @@
   .detail-img { position:absolute; left:50%; top:50%;
                 transform:translate(-50%,-50%) rotate(-90deg);
                 background-repeat:no-repeat; background-color:#0b0f14; }
-  .detail-cap { flex:0 0 22px; line-height:22px; padding:0 8px;
-                font-size:11.5px; color:#ffd166; background:rgba(10,14,20,.92);
+  .detail-cap { position:relative; flex:0 0 46px; padding:4px 8px 3px;
+                display:flex; flex-direction:column; justify-content:center;
+                background:rgba(10,14,20,.92);
                 border-top:1px solid rgba(255,209,102,.25); }
-  .detail-cap b { font-weight:600; }
+  /* 索书号：放大镜正上方那一行。人眼不用再低头看表格 —— 复核页最高频的动作 */
+  .detail-cap .callrow { display:flex; align-items:center; gap:5px; min-width:0; }
+  .detail-cap b { font-size:17px; line-height:1.15; font-weight:700;
+                  color:#ffd166; letter-spacing:.4px;
+                  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  /* 来源标签：不说清楚，人就不知道这个号是机器读的还是自己改的 */
+  .detail-cap .src { flex:0 0 auto; font-size:9.5px; line-height:1.5; padding:0 4px;
+                     border-radius:3px; letter-spacing:.3px;
+                     background:rgba(125,135,148,.28); color:#c8d0da; }
+  .detail-cap .src.ocr   { background:rgba(96,165,250,.22); color:#bfdbfe; }
+  .detail-cap .src.fixed { background:rgba(251,191,36,.22); color:#fde68a; }
+  .detail-cap .src.manual{ background:rgba(167,139,250,.24); color:#ddd6fe; }
+  .detail-cap .src.shelf { background:rgba(248,113,113,.22); color:#fecaca; }
+  .detail-cap .t { font-size:11.5px; line-height:1.3; color:#c8d0da;
+                   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .detail-cap .zoom { position:absolute; right:5px; top:2px;
+                      font-size:10px; color:#7d8794; }
 
   /* 方形放大镜（compare.html 实测参数：按显示尺寸算倍率，不是原始像素） */
   .lens { position:absolute; width:240px; height:240px; border:2px solid #ffd166;
@@ -178,8 +195,10 @@
   .ab-sep { color:var(--hint); font-family:ui-monospace,Consolas,monospace; }
   .ab-cands { display:flex; gap:6px; flex-wrap:wrap; min-height:34px; margin-top:8px; }
   .ab-warn { font-size:11.5px; line-height:1.5; color:#b45309; margin-top:2px; }
-  /* 13 列正好排满：0-9 . - ⌫ 一行，26 个字母两行 */
-  .sedit-keys { display:grid; grid-template-columns:repeat(13, 1fr); gap:3px;
+  /* 软键盘**只在手机上出现**（2026-11-05 负责人：桌面上有物理键盘，这排按键纯占地方）。
+     窄屏那段 @media 里再加 display:grid 恢复 —— 现场核查是拿手机站着用的，
+     那里没有物理键盘，系统输入法一弹就挡半屏，这排键反而有用。 */
+  .sedit-keys { display:none; grid-template-columns:repeat(13, 1fr); gap:3px;
                 margin-top:7px; max-width:420px; }
   .sedit-keys .key { padding:3px 0; text-align:center; }
   .key { min-width:20px; padding:2px 4px; border:1px solid var(--line); background:#fafbfc;
@@ -216,7 +235,7 @@
     .sedit-cands { gap: 5px; }
     .cand { padding: 6px 10px; }
     .sedit-row { gap: 5px; }
-    .sedit-keys { grid-template-columns: repeat(7, 1fr); gap: 4px; }
+    .sedit-keys { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
     .sedit-keys .key, .sedit-keys .sbtn { min-height: 34px; font-size: 13px; }
     .segslot { height: 0; overflow: visible; }
   }
@@ -254,7 +273,14 @@
   <div class="arrow" id="arrow"><div class="stem"></div><div class="head"></div></div>
   <div class="detail" id="detail" hidden>
     <div class="detail-body"><div class="detail-img" id="detailImg"></div></div>
-    <div class="detail-cap">索书号放大 <b id="detailZoom"></b></div>
+    <div class="detail-cap">
+      <div class="callrow">
+        <span class="src" id="detailSrc">识别</span>
+        <b id="detailCall">—</b>
+      </div>
+      <span class="t" id="detailTitle"></span>
+      <span class="zoom" id="detailZoom"></span>
+    </div>
   </div>
   <div class="lens" id="lens"><div class="lensmark" id="lensmark"></div></div>
 </div>
@@ -800,6 +826,13 @@ function candsFor(kind) {
       push(`(${n + 1})`, `${n} 的下一卷`, 'seq');
       if (n > 1) push(`(${n - 1})`, `${n} 的上一卷`, 'seq');
     }
+    // 前后邻居都没读到卷次、自己也没有 —— 多半是一整套多卷本的起头。
+    // （负责人 2026-11-05："如果上一本无卷次号，可以直接给 (1)，(2)，(3)"）
+    if (!now && L === null && R === null) {
+      for (const v of [1, 2, 3]) {
+        push(`(${v})`, `这一排前后都没读到卷次 —— 先按第 ${v} 卷试`, 'seq');
+      }
+    }
   }
 
   // ③ 本次会话已经改过的同一段（同一个人连着改一串同 prefix 的书，很常见）
@@ -1031,7 +1064,48 @@ function drawPolygons(g) {
 /* ── 索书号放大面板 ──
    只显示当前这一本的**书标带**（下部 ~26%），3~7 倍，紧挨着书放。
    旧放大镜是 2.2 倍、一屏看三本 —— 根本看不清号，这是换掉它的原因。 */
-const PANEL_CAP = 22;
+const PANEL_CAP = 46;
+
+/* 放大镜正上方那一行：当前这本的索书号 + 书名。
+   为什么要它：放大镜在图上、识别结果在下面的表格里，人眼要来回上下看；
+   把号贴在放大镜上方之后，眼睛不动、只按键盘，有问题再低头看表格。
+   `noPhoto` = 这本是补录的，照片上没有位置 —— 必须说出来，否则人以为放大的是它。 */
+function setDetailCap(b, noPhoto) {
+  const call = $('detailCall'), t = $('detailTitle'), src = $('detailSrc');
+  if (!call) return;
+  const setSrc = (txt, cls) => {
+    if (!src) return;
+    src.textContent = txt;
+    src.className = 'src' + (cls ? ' ' + cls : '');
+  };
+  if (!b) { call.textContent = '—'; if (t) t.textContent = ''; setSrc('—', ''); return; }
+  const no = fullNo(b) || '（没读到号）';
+  call.textContent = no;
+
+  // 这个号是从哪来的？不标出来，人分不清"机器读到的"和"自己改过的"——
+  // 而这两件事的可信度完全不同（识图会读错，改号是人核对书标后的结论）。
+  // 顺序和 rowState() 保持一致：补录 > 标了读不出 > 人工改号 > 识别原文。
+  if (b.source === 'manual')              setSrc('补录', 'manual');
+  else if (b.actionType === 'unreadable') setSrc('标了读不出', 'shelf');
+  else if (b.correctedCallNo)             setSrc('人工改号', 'fixed');
+  else                                    setSrc('识别读到', 'ocr');
+
+  if (t) {
+    if (noPhoto) {
+      t.textContent = '补录的书 · 照片上没位置，图停在上一次那本';
+    } else {
+      // 两行必须一眼分清哪行是号、哪行是书名：号是人工核对的对象，
+      // 书名只是帮忙认书的。书名号 + 「书名：」前缀，双保险（数据里书名不带《》）。
+      const tt = displayTitle(b);
+      if (!tt) {
+        t.textContent = '书名：—';
+      } else {
+        t.textContent = /^《.*》$/.test(tt) ? '书名：' + tt : '书名：《' + tt + '》';
+      }
+      t.title = tt || '';        // 太长被截断时，悬停看全
+    }
+  }
+}
 function hideDetail() { $('detail').hidden = true; }
 
 function showDetail(g, box) {
@@ -1080,6 +1154,7 @@ function showDetail(g, box) {
   panel.style.top = top + 'px';
   panel.hidden = false;
   panel.style.display = 'flex';
+  setDetailCap(rows[cur]);
   $('detailZoom').textContent = z.toFixed(1) + '×';
 }
 
@@ -1127,7 +1202,8 @@ function positionMarkers() {
   const k = g.w / IMG_W;
   // 补录的书没有坐标（x 只是"排最后"的占位）。**照片上什么都不动**：
   // 框、箭头、放大镜都停在上一次的位置，不按这个假 x 去指别人那本。
-  if (b && b.source === 'manual') return;
+  // 但放大镜上方那一行必须换成它自己 —— 继续显示上一本别人的号比不显示更糟。
+  if (b && b.source === 'manual') { setDetailCap(b, true); return; }
   const bb = drawPolygons(g);
   if (bb) {
     // 有轮廓：整格描线 + 当前这本高亮 + 索书号放大面板
@@ -1441,7 +1517,10 @@ function showAddBook() {
       if (!window.confirm(`这一格已经有 ${same.length} 本 ${v}（第 ${at} 本）。\n` +
                           '漏读的书不会已经在列表里 —— 确认还要再补一本？')) return;
     }
-    const r = await APIV.addBook(sid, v);
+    // 插在**当前选中的那本之后**：漏读的书在架上有真实位置，一律补到末尾
+    // 会让人核对时顺序整体错位（2026-11-05 负责人提的）。
+    const after = (rows[cur] && rows[cur].obs_id) || null;
+    const r = await APIV.addBook(sid, v, after);
     if (r.error) return toast(r.error.message);
     close();
     await load();

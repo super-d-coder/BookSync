@@ -72,6 +72,10 @@ class ScanListOut(BaseModel):
 class ManualBookIn(BaseModel):
     call_no: str = Field(description="补录的索书号，如 `I247.57/Z318`；可带卷次 `(27)`")
     operator: Optional[str] = None
+    after_obs_id: Optional[int] = Field(
+        None, description="插在哪一本之后（界面当前选中的那本）。"
+                          "不传 = 排到最后。漏读的书在架上有位置，"
+                          "补到末尾会让核对顺序整体错位。")
 
 
 class ManualBookOut(BaseModel):
@@ -363,3 +367,33 @@ class FieldCheckListOut(BaseModel):
     page: int
     page_size: int
     items: List[FieldCheckItemOut]
+
+
+# ══════════════════════════════════════════════════════════
+# 索书号反推格号（I 类没贴条码，2026-11-05）
+# ══════════════════════════════════════════════════════════
+
+class CellGuessCandidateOut(BaseModel):
+    cell_code: str
+    votes: int = Field(description="有多少本书的索书号落在这个格的区间里")
+
+
+class CellGuessOut(BaseModel):
+    """拿一次拍摄的读数反推它属于哪个格。**结果只是建议，不自动改数据。**"""
+
+    side_code: str
+    scan_id: int
+    cell_code: Optional[str] = Field(None, description="最可能的格；认不出是 null")
+    current_cell_code: Optional[str] = Field(None, description="这条拍摄当前绑的格")
+    agrees: bool = Field(False, description="反推结果和当前格一致吗（当前格为空时恒 False）")
+    confident: bool = Field(False, description="够不够格自动认定：≥60% 命中且领先第二名 ≥3 票")
+    votes: int = 0
+    total: int = Field(0, description="参与投票的有号本数（残号/碎片不算）")
+    candidates: List[CellGuessCandidateOut] = Field(default_factory=list,
+                                                    description="按票数排序的前 3 个候选")
+    cells_with_range: int = Field(0, description="这一面馆方表里区间可用的格数。"
+                                                 "=0 说明这张表没有这个面（或全是 ------）")
+    current_in_range: bool = Field(
+        False, description="当前这一格在馆方表里有没有可用区间。"
+                           "**False 时反推结果不可信** —— 分母里根本没有它，"
+                           "推出来的必然是别的格；界面该说「这格没登记」而不是「更像 X」")

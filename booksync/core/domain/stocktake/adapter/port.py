@@ -85,6 +85,33 @@ class ICatalogPort(Protocol):
         ...
 
 
+class ICellRangePort(Protocol):
+    """馆方的「格级首尾索书号」表 —— 拿一串号反查它属于哪个格。
+
+    存在的理由（2026-11-05）：I 类书架**全部没贴一维码**，格号不能靠条码。
+    这张表每格记「首本书的索书号 + 尾本书的索书号」，所以"读到一格的书"
+    就能反过来定位它在哪一格。
+
+    **必须按面取**：全馆 6417 格混在一起查，一个号会命中十几个格
+    （不同面的号段相同），实测 0/6；限定面内 5/6。
+    接口按面切分就是把这个约束写进契约，让调用方不可能用错。
+    """
+
+    def ranges_of_side(self, side_code: str) -> dict:
+        """`'25A'` → `{'25A-2-3': ('I247.5/Z318', 'I247.55/Z905'), ...}`。
+
+        只返回**区间可信**的格：馆方表里第 1 层写 `------`（没登记）、
+        还有小数点录丢的（`I247.5` 写成 `I2475.`），后者不剔会把全馆的号
+        都吃进去。剔除规则住在实现方，业务层拿到的就是可用的区间。
+        """
+        ...
+
+    @property
+    def source(self) -> str:
+        """数据来源文件名（界面上要说清"认的是哪份表"）。"""
+        ...
+
+
 class ILocationRepository(Protocol):
     """格位查询。只读，6417 条是全集。"""
 
@@ -126,6 +153,14 @@ class IScanRepository(Protocol):
 
     def close_round(self, round_id: int, at: str) -> None:
         """关轮。关了之后不能再往里写 scan。"""
+        ...
+
+    def delete_round(self, round_id: int) -> bool:
+        """删一个**空轮次**（无拍摄、无处置）。
+
+        有数据返回 False，不删 —— 那一轮里的拍摄/读数/改号是清点证据，
+        有数据的只能「关轮」。
+        """
         ...
 
     def done_cells(self, round_id: int) -> int:
@@ -195,8 +230,19 @@ class IScanRepository(Protocol):
         """删一条**人工补录**的读数（连带它的处置）。ocr 读数一律删不掉。"""
         ...
 
-    def next_x(self, scan_id: int) -> float:
-        """这个 scan 里现有读数的最大 x + 1 —— 补录的书排在最后。"""
+    def next_x(self, scan_id: int, after_obs_id: Optional[int] = None) -> float:
+        """补录的书排在哪：给了 after_obs_id 就插在它和下一本中间，否则排最后。
+
+        漏读的书在架上有真实位置，一律补到最后会让人核对时顺序全错。
+        """
+        ...
+
+    def round_read_stats(self, round_id: int) -> dict:
+        """本轮读数统计：`{'total': 总条数, 'ok': 识别正确条数}`。
+
+        "识别正确" = 读全 且 没被人工改号 且 没标「读不出」 且 是引擎读的。
+        **人工改号后 ok 会掉** —— 这是它跟 `is_complete`（只表示读全）的区别。
+        """
         ...
 
     def done_cells_by_side(self, round_id: int) -> dict:
@@ -208,6 +254,23 @@ class IScanRepository(Protocol):
 
         跟 done_cells_by_side 是两个数：拍完 ≠ 看过。
         面列表要同时显示，否则"48 格都拍完了"会被当成"这一面做完了"。"""
+        ...
+
+    def cell_conclusion(self, round_id: int, cell_id: int) -> Optional[str]:
+        """这一格在本轮有没有**整格结论**（`confirm` / `empty`，未被撤销）。
+
+        改格号之前必须问一次：一条拍摄从 A 格挪到 B 格，A 格可能已经被人
+        "看完"或"标成空架"—— 那条结论是针对 A 格的，拍摄一走它就悬空了。
+        有结论就不许改，让人先撤销（否则会静默丢掉一个他说过的事实）。
+        """
+        ...
+
+    def rebind_cell(self, scan_id: int, cell_id: int) -> None:
+        """把一条拍摄改绑到另一格（识别反推和当前格不一致时用）。
+
+        **只改 `scans.cell_id`**，不动读数、不动处置：读数本来就只挂 scan，
+        处置也挂 obs/scan —— 它们跟着走是对的（书确实被读到过）。
+        """
         ...
 
     def readings_of_side(self, round_id: int, stack_no: int,

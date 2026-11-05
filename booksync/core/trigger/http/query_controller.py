@@ -7,7 +7,8 @@ from typing import List, Optional
 
 from fastapi import APIRouter, HTTPException, Query
 
-from ...api.schemas import (FieldCheckListOut, ExtraBookOut, GridCellOut, GridOut, GridStatsOut,
+from ...api.schemas import (CellGuessCandidateOut, CellGuessOut,
+                            FieldCheckListOut, ExtraBookOut, GridCellOut, GridOut, GridStatsOut,
                             HealthOut, MissingBookOut, OpenRoundIn, ProgressOut,
                             RoundListItemOut, RoundOut, SuggestItemOut,
                             ScanDetailOut, SideDetailOut,
@@ -15,6 +16,7 @@ from ...api.schemas import (FieldCheckListOut, ExtraBookOut, GridCellOut, GridOu
 from ...domain.stocktake.adapter.port import (ILocationRepository,
                                               IScanRepository,
                                               ITitleLookupPort)
+from ...domain.stocktake.service.cell_infer_service import CellInferService
 from ...domain.stocktake.service.query_service import QueryService
 from ...domain.stocktake.service.reconcile_service import ReconcileService
 from ...types.constants import now_iso
@@ -34,7 +36,8 @@ def _side_out(r) -> SideOut:
 def build_router(*, query: QueryService, scans: IScanRepository,
                  locations: ILocationRepository, engine: str,
                  reconcile: ReconcileService,
-                 titles: Optional[ITitleLookupPort] = None) -> APIRouter:
+                 titles: Optional[ITitleLookupPort] = None,
+                 cell_infer: Optional[CellInferService] = None) -> APIRouter:
     from .scan_controller import detail_out          # 复用同一套序列化
 
     r = APIRouter(prefix="/api/v1", tags=["meta"])
@@ -102,6 +105,17 @@ def build_router(*, query: QueryService, scans: IScanRepository,
         return RoundOut(round_id=got.round_id, name=got.name, status=got.status,
                         started_at=got.started_at, closed_at=got.closed_at)
 
+    @r.delete("/rounds/{round_id}", summary="删一个空轮次（有拍摄/处置的不许删）")
+    def delete_round(round_id: int) -> dict:
+        got = next((x for x in scans.list_rounds() if x.round_id == round_id), None)
+        if got is None:
+            raise HTTPException(404, f"round_id={round_id} 不存在")
+        if not scans.delete_round(round_id):
+            raise HTTPException(
+                409, "这一轮里已经有拍摄或处置记录 —— 那是清点证据，不能删。"
+                     "有数据的轮次只能「关轮」，历史留着。")
+        return {"ok": True, "round_id": round_id}
+
     # ── 进度 ──
 
     @r.get("/progress", response_model=ProgressOut, summary="本轮进度")
@@ -154,6 +168,13 @@ def build_router(*, query: QueryService, scans: IScanRepository,
             "diff_total": sum(x.diff for x in rs),
             "catalog_titles_total": sum(x.catalog_titles for x in rs),
         }
+        # 识别率：读全 + 没被人工改号 + 没标「读不出」 的条数 / 引擎读到的总条数。
+        # 人一改号这个数当场下降 —— 这就是它和"读全率"的区别（见 repo.round_read_stats）。
+        read = scans.round_read_stats(rid)
+        totals["read_total"] = read["total"]
+        totals["read_ok"] = read["ok"]
+        totals["read_rate"] = (
+            round(read["ok"] * 100.0 / read["total"], 1) if read["total"] else None)
         return SideListOut(round_id=rid, catalog_source=reconcile.catalog.source,
                            sides=[_side_out(x) for x in rs], totals=totals)
 
@@ -192,6 +213,41 @@ def build_router(*, query: QueryService, scans: IScanRepository,
                                unreadable_count=c.unreadable_count,
                                cell_empty=c.cell_empty)
                    for c in g.cells])
+
+    @r.get("/sides/{side_code}/infer", response_model=CellGuessOut,
+           summary="拿一次拍摄的读数反推它在哪一格（I 类没贴条码）")
+    def infer_cell(side_code: str, scan_id: int = Query(..., description="要反推的拍摄")):
+        """**只给建议，不改数据。** 认对了由拍摄页决定采不采信。
+
+        为什么必须带面：全馆 6417 格一起找，一个号会命中十几个格（不同面的号段相同），
+        实测 0/6；限定面内 5/6。所以这个接口没有"不带面"的用法。
+        """
+        if cell_infer is None:
+            raise HTTPException(503, "反推格号没装配")
+        scan = scans.get(scan_id)
+        if scan is None:
+            raise HTTPException(404, f"scan_id={scan_id} 不存在")
+        code = (side_code or "").strip().upper()
+        side = next((s for s in locations.list_sides() if s.side_code == code), None)
+        if side is None:
+            raise HTTPException(404, f"没有 {code} 这一面")
+        guess = cell_infer.guess_for_scan(scan_id, code)
+        cur = scan.cell_code
+        have = cell_infer.ranges.ranges_of_side(code)
+        return CellGuessOut(
+            side_code=code, scan_id=scan_id,
+            cell_code=guess.cell_code,
+            current_cell_code=cur,
+            agrees=bool(guess.cell_code and cur and guess.cell_code.upper() == cur.upper()),
+            confident=guess.confident,
+            votes=guess.votes, total=guess.total,
+            candidates=[CellGuessCandidateOut(cell_code=g, votes=v)
+                        for g, v in guess.candidates],
+            cells_with_range=len(have),
+            # 当前格自己不在分母里时，反推必然指向别人 —— 那不是"认错了"，
+            # 是"这格没登记"。不区分开会把人吓得把好格改坏。
+            current_in_range=bool(cur and cur.upper() in have),
+        )
 
     @r.get("/sides/{code}", response_model=SideDetailOut,
            summary="单个面的对账明细：缺哪些、多哪些")

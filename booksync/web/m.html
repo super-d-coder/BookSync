@@ -15,6 +15,15 @@
     <a href="/v2/field.html">现场核查</a> · <a href="/v2/pc.html">管理端</a>
   </div>
 
+  <!-- 当前面 + 面内格号：I 类书架没贴一维码，格号只能靠"面 + 顺序"给（2026-11-05）。
+       选了面之后，格号自动填"这一面下一个没拍的格"，拍完自动前进 —— 不用手打 25A-2-3。 -->
+  <div class="siderow">
+    <label for="side">当前面</label>
+    <select id="side"><option value="">— 不选（用格号 / 条码）—</option></select>
+    <span class="sidehint" id="sideHint"></span>
+  </div>
+  <div class="cellbar" id="cellbar" hidden></div>
+
   <!-- 取景区：上方固定，只在这里框选 -->
   <div class="viewfinder" id="vf">
     <div class="hint" id="hint">点下面的「拍照」或「选图」开始<br>框住：书顶、左右书边、<b>下方压过层板条码</b><br>框好后点「确认上传」</div>
@@ -136,6 +145,30 @@
   .coderow { flex-wrap: wrap; }
   .coderow input { min-width: 0; }
   .coderow span { flex-basis: 100%; color: #9aa1ae; font-size: 12px; }
+
+  /* 面 + 面内格号：现场最费时的动作是"告诉系统这是哪一格"，不是拍照本身。
+     I 类没条码，所以这两行是整个拍摄页最要紧的控件。 */
+  .siderow { display: flex; align-items: center; gap: 8px;
+             padding: 7px 12px; background: #1a1d23; }
+  .siderow label { flex: none; font-size: 12.5px; color: #9aa1ae; }
+  .siderow select { flex: 1; min-width: 0; padding: 8px 10px;
+                    border: 1px solid #333a44; border-radius: 8px;
+                    background: #22262e; color: #e6eaf0; font-size: 14px; }
+  .sidehint { flex: none; font-size: 11.5px; color: #7b8291; }
+  .sidehint.full { color: #86efac; font-weight: 600; }
+  .cellbar { display: flex; gap: 5px; overflow-x: auto; padding: 7px 12px;
+             background: #1a1d23; border-top: 1px solid #262b33;
+             -webkit-overflow-scrolling: touch; }
+  /* 三态必须一眼分得开（2026-11-05 负责人：拍完的格要标绿，清楚一点）：
+       未拍  深灰底、暗字     —— 还没动的
+       已拍  深绿底、亮绿字   —— 拍完了（不用再回来）
+       当前  亮绿实心、白字   —— 现在要拍的就是它
+     别用"变淡"表示已拍：现场光线下 .5 透明度跟没拍几乎一样。 */
+  .cellchip { flex: none; padding: 4px 7px; border-radius: 6px;
+              border: 1px solid #333a44; background: #22262e; color: #8b93a1;
+              font: 12px/1.5 ui-monospace, Consolas, monospace; }
+  .cellchip.done { background: #14532d; border-color: #22c55e; color: #bbf7d0; }
+  .cellchip.cur { background: #16a34a; border-color: #22c55e; color: #fff; font-weight: 700; }
   .rec { flex-wrap: wrap; }
   .rec .msg { white-space: normal; min-width: 100px; }
   .rec input { min-width: 0; flex-basis: 100%; box-sizing: border-box; }
@@ -195,6 +228,246 @@ const codeInput = document.getElementById('code');
 
 let srcDataUrl = null;        // 原图
 let phase = 'idle';           // idle 无图 | cropping 裁剪中 | uploading 上传中
+
+/* ══════════════════════════════════════════════════════════
+   当前面 / 面内格号（2026-11-05）
+   I 类书架**全部没贴一维码**，格号没法靠条码。原来的流程每格都要
+   手打 `25A-2-3` 七个字符，6417 格不可能这么干（馆长要求自动化）。
+   这里的做法：馆员先选"这一面"，系统把这一面的格（30~70 个，每面不同）
+   排成一行，默认选"接着上次那个位置的下一个没拍的格"；拍完自动前进。
+   识别读完再用索书号反推一次（馆方有格级首尾索书号表），
+   猜错了会亮出来让人一键改 —— 反推只做校验，绝不偷偷改。
+   ══════════════════════════════════════════════════════════ */
+const sideSel = document.getElementById('side');
+const cellbar = document.getElementById('cellbar');
+const sideHint = document.getElementById('sideHint');
+const SIDE_KEY = 'booksync_side';
+let sideCells = [];           // 这一面的格：[{cell_code, col, row, state}]
+let curCell = null;           // 当前选中的格号
+
+async function bootSide() {
+  try {
+    const d = await api('/sides');
+    const list = (d && d.sides) || [];
+    // 130 个面平铺在一个下拉里翻不动，按架号分组
+    const groups = new Map();
+    for (const s of list) {
+      const stack = (String(s.side_code).match(/^\d+/) || ['?'])[0];
+      if (!groups.has(stack)) groups.set(stack, []);
+      groups.get(stack).push(s);
+    }
+    const frag = document.createDocumentFragment();
+    [...groups.entries()].sort((a, b) => Number(a[0]) - Number(b[0]))
+      .forEach(([stack, arr]) => {
+        const og = document.createElement('optgroup');
+        og.label = stack + ' 架';
+        for (const s of arr) {
+          const o = document.createElement('option');
+          o.value = s.side_code;
+          // 拍完的面直接标出来：现场要能一眼挑出"哪些面还没人拍"，
+          // 两个人分面时尤其重要（一人一面，别撞）。
+          const dn = s.cells_done || 0, tt = s.cells_total || 0;
+          o.textContent = (tt > 0 && dn >= tt)
+            ? `${s.side_code} ✓ ${dn}/${tt}`
+            : dn ? `${s.side_code} · ${dn}/${tt}` : s.side_code;
+          og.appendChild(o);
+        }
+        frag.appendChild(og);
+      });
+    sideSel.appendChild(frag);
+
+    const saved = localStorage.getItem(SIDE_KEY);
+    if (saved && [...sideSel.options].some(o => o.value === saved)) {
+      sideSel.value = saved;
+      await pickSide(saved);
+    }
+  } catch (e) { /* 后端没起就不显示，不挡拍照 */ }
+}
+
+/* 面进度：全部拍完才在这里说话（"✓ 拍完"），平时留空 ——
+   下拉框里已经写了 `25A · 6/60`，这里再写一遍会把右边挤爆（手机只剩几十像素）。
+   变绿是为了让人一眼知道"这一面不用再回来了"。 */
+function paintHint() {
+  const shot = sideCells.filter(c => c.state !== 'unshot').length;
+  const total = sideCells.length;
+  const full = total > 0 && shot >= total;
+  sideHint.textContent = full ? '✓ 拍完' : '';
+  sideHint.classList.toggle('full', full);
+  // 下拉里当前面的进度也要跟着走 —— 否则拍完 60 格切回去看还写着 6/60，
+  // 人会以为没记上。只在已选面时同步，避免动到别的选项。
+  const code = sideSel.value;
+  if (code && total > 0) {
+    const opt = [...sideSel.options].find(o => o.value === code);
+    if (opt) {
+      opt.textContent = full ? `${code} ✓ ${shot}/${total}`
+                     : shot ? `${code} · ${shot}/${total}` : code;
+    }
+  }
+  return shot;
+}
+
+async function pickSide(code) {
+  localStorage.setItem(SIDE_KEY, code || '');
+  if (!code) {
+    sideCells = []; curCell = null;
+    cellbar.hidden = true; sideHint.textContent = '';
+    codeInput.value = '';
+    return;
+  }
+  sideHint.textContent = '读取中…';
+  let g;
+  try { g = await api(`/grid?side=${encodeURIComponent(code)}`); }
+  catch (e) { sideHint.textContent = '格位读取失败'; return; }
+
+  sideCells = (g && g.cells) || [];
+  const shot = paintHint();
+  cellbar.hidden = sideCells.length === 0;
+  renderCellbar();
+
+  // 一面都没拍过时**不自动填**：从哪一格起头是人决定的。
+  // 系统猜错会把整面的读数整体绑偏一格，比不填更糟。
+  if (shot === 0) {
+    setCell(null);
+    sideHint.textContent = '点一个格';
+    sideHint.classList.remove('full');
+    return;
+  }
+  // 接着"最近拍的那格"往后走，而不是永远从第一格开始 ——
+  // 馆员按顺序拍，刷新页面/换手机之后应该接着刚才的位置。
+  const last = sideCells
+    .filter(c => c.captured_at)
+    .sort((a, b) => String(b.captured_at).localeCompare(String(a.captured_at)))[0];
+  const nxt = (last && nextUnshot(last.cell_code))
+           || sideCells.find(c => c.state === 'unshot');
+  setCell(nxt ? nxt.cell_code : sideCells[sideCells.length - 1].cell_code);
+}
+
+function renderCellbar() {
+  cellbar.innerHTML = sideCells.map(c => {
+    const cls = ['cellchip'];
+    if (c.state !== 'unshot') cls.push('done');
+    if (c.cell_code === curCell) cls.push('cur');
+    return `<button class="${cls.join(' ')}" data-cell="${esc(c.cell_code)}"` +
+           ` title="${esc(c.cell_code)}">${c.col}-${c.row}</button>`;
+  }).join('');
+  cellbar.querySelectorAll('[data-cell]').forEach(b => {
+    b.onclick = () => setCell(b.dataset.cell);
+  });
+}
+
+function setCell(code) {
+  curCell = code;
+  codeInput.value = code || '';
+  if (!sideCells.length) return;
+  renderCellbar();
+  const el = cellbar.querySelector('.cellchip.cur');
+  if (el) el.scrollIntoView({ block: 'nearest', inline: 'center' });
+}
+
+/* 这一面的下一个没拍的格。跳过 exclude（刚拍的那格此刻还是 unshot）。
+   返回**格对象**（不是格号）—— 调用方常常还要看它的 col/row。 */
+function nextUnshot(exclude) {
+  const i = sideCells.findIndex(c => c.cell_code === exclude);
+  const order = i >= 0
+    ? sideCells.slice(i + 1).concat(sideCells.slice(0, i))
+    : sideCells;
+  return order.find(c => c.state === 'unshot' && c.cell_code !== exclude) || null;
+}
+
+/* 上传成功就前进：人是"拍完就走"，不能站这儿等 6 秒识别。 */
+function advanceAfterShot(cellCode) {
+  const c = sideCells.find(x => x.cell_code === cellCode);
+  // 条码解出的格不属于当前面（拍错面 / 还没选面）→ 不动选择，
+  // 免得"从一个面拍了另一面的格"时把光标推到莫名其妙的位置
+  if (!c) return;
+  c.state = 'processing';               // 本地先标上，别让下一格又选它
+  const nxt = nextUnshot(cellCode);
+  if (nxt) setCell(nxt.cell_code);
+  paintHint();
+}
+
+/* 认格校验：读完拿索书号反推一次，和当前格比。
+   **一致才说话，不一致必须让人看见** —— 反推错了会把读数落到别人的格里，
+   而人只会在复核时发现"这格怎么多了几本不认识的书"，那时已经晚了。 */
+async function checkGuess(el, scanId, cellCode) {
+  const side = (String(cellCode || '').match(/^\d+[AB]/) || [null])[0];
+  if (!side) return;
+  let g;
+  try { g = await api(`/sides/${side}/infer?scan_id=${scanId}`); }
+  catch (e) { return; }
+  if (!g) return;
+
+  // ① 这条拍摄绑的格**根本不属于这个面** —— 面选错了。
+  //    这是最强信号，必须最先判：不同面的号段会完全重合（实测 25A-2-2 的
+  //    23 本书 23 本全落进 25B-7-6 的区间），光看"号对上了"会以为一切正常。
+  const curSide = (String(g.current_cell_code || '').match(/^\d+[AB]/) || [null])[0];
+  if (curSide && curSide !== g.side_code) {
+    addGuessTag(el, `这条拍的是 ${curSide} 面（${g.current_cell_code}），` +
+                    `但你选的是 ${g.side_code} 面 —— 面选错了`, '#f87171');
+    return;
+  }
+
+  // ② 这一格自己不在馆方表的可用区间里（`------` 或录错被剔）→ 反推必然指向别人。
+  //    那不是"认错了"，是"这格没登记"，必须说清楚，否则人会把自己填对的格改坏。
+  if (!g.current_in_range) {
+    addGuessTag(el, '这一格馆方表没登记首尾号，认不了格（不影响读数）', '#7b8291');
+    return;
+  }
+
+  if (g.agrees) {
+    addGuessTag(el, `认格 ✓ ${g.votes}/${g.total} 本落在本格区间`, '#4ade80');
+    return;
+  }
+  // 一本都没命中：这一面的任何格都装不下这些索书号 —— 多半是**整面选错**了。
+  // 不提示的话，整面的读数会全部绑在错的面上，而且从头到尾没有一句警告。
+  if (!g.cell_code && g.total >= 3) {
+    addGuessTag(el, `这一面没有任何格匹配这些索书号（0/${g.total}）` +
+                    ' —— 请核对书架号，可能选错面了', '#f87171');
+    return;
+  }
+  if (!g.cell_code) return;
+
+  addGuessTag(el, `识别结果更像 ${g.cell_code}` +
+                  `（${g.votes}/${g.total} 本落在它的区间）` +
+                  (g.confident ? '' : ' · 不太确定，请核对书标'),
+               '#fbbf24');
+  const b = document.createElement('button');
+  b.textContent = `改到 ${g.cell_code}`;
+  b.style.cssText = 'flex-basis:100%;min-height:42px;margin:6px 0 2px;' +
+                    'background:#b45309;color:#fff;border:0;border-radius:8px;font-size:14px';
+  b.onclick = async () => {
+    b.disabled = true;
+    try {
+      const r = await api(`/scans/${scanId}/cell`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cell_code: g.cell_code }),
+      });
+      toast(`已改到 ${r.cell_code}，点「记录」看新的读数`);
+      b.remove();
+      addGuessTag(el, `已改到 ${r.cell_code}`, '#86efac');
+      // 面内状态变了（原格空出来、新格被占），重新拉一遍
+      if (sideSel.value) await pickSide(sideSel.value);
+    } catch (e) {
+      toast(e.message);
+      b.disabled = false;
+    }
+  };
+  el.appendChild(b);
+}
+
+function addGuessTag(el, txt, color) {
+  let tag = el.querySelector('.gtag');
+  if (!tag) {
+    tag = document.createElement('span');
+    tag.className = 'gtag';
+    tag.style.cssText = 'flex-basis:100%;font-size:11.5px;line-height:1.5;margin-top:3px';
+    el.appendChild(tag);
+  }
+  tag.style.color = color;
+  tag.textContent = txt;
+}
+
+sideSel.onchange = () => pickSide(sideSel.value);
 
 /* 默认框：左右几乎到底（1%），上下各留 8%。
    依据是 4 张原始样张实测（1/3/4/5.jpg，4624×3468）：
@@ -329,6 +602,12 @@ fileInput.onchange = async () => {
 /* ── 确认上传：裁好了才检测 ── */
 btnConfirm.onclick = async () => {
   if (phase !== 'cropping') return;
+  // 选了面却没点格 → 现在拦住。以前会白传一张再被打回"没读到条码"，
+  // 现场看就是"点了没反应、还要手打格号"，那正是这次要消掉的痛。
+  if (sideSel.value && !codeInput.value.trim()) {
+    toast('先在格号条里点一个格');
+    return;
+  }
   setPhase('uploading');
   try {
     await upload();
@@ -360,6 +639,9 @@ async function upload() {
     fd.append('image', blob, 'shot.jpg');
     fd.append('manual_code', card.dataset.manual);
     fd.append('operator', localStorage.getItem('operator') || '');
+    // 面也带上：服务端要挡"格号不属于这个面"。只靠前端下拉挡不住手打/脚本，
+    // 而绑错格的后果是读数落到别人头上（比没填格号更糟）。
+    fd.append('side_code', sideSel.value || '');
     r = await api('/scans', { method: 'POST', body: fd });
   } catch (e) {
     fillRecord(card, { code: '—', ok: false, msg: '上传失败：' + e.message });
@@ -370,6 +652,8 @@ async function upload() {
     fillRecord(card, { code: r.cell_code || '—', ok: true, msg: '已收下，后台识别中',
                        scan: r.scan_id, cell: r.cell_code });
     watchScan(card, r.scan_id, r.cell_code);   // 读完自动变成"读到 N 本"
+    // 人拍完就走，下一格马上顶上 —— 不等识别（5~8 秒）
+    if (sideSel.value && r.cell_code) advanceAfterShot(r.cell_code);
     codeInput.value = '';
   } else {
     const msg = (r.reasons || []).map(x => x.message).join('；') || '被拒';
@@ -452,6 +736,8 @@ async function watchScan(el, scanId, cell) {
             ? `读到 ${n} 本${bad ? ` · ${bad} 本读不全` : ' · 全部读全'}`
             : '一本都没读到（空架或拍糊 → 点「记录」判断）',
         });
+        // 没条码的格（I 类全部）靠索书号反推来核对格号有没有填错
+        checkGuess(el, scanId, d.cell_code || cell);
         return;
       }
       if (d.status === 'failed') {
@@ -509,6 +795,9 @@ teach.addEventListener('click', e => {
       cur ? `${cur.name} · ${cur.done_cells}/${cur.total_cells}` : '清点';
   } catch (e) { /* 后端没起就不显示，不挡操作 */ }
 })();
+
+/* 面列表晚一点拉：它要读 130 个面的统计，不该挡拍照按钮的可用性 */
+bootSide();
 </script>
 </body>
 </html>

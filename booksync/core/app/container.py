@@ -15,6 +15,7 @@ from ..domain.stocktake.adapter.port import (IBarcodeReaderPort, ICatalogPort,
                                              IRecognizerPort, IScanRepository,
                                              ITitleLookupPort)
 from ..domain.stocktake.model.valobj import SubmitPolicy
+from ..domain.stocktake.service.cell_infer_service import CellInferService
 from ..domain.stocktake.service.reading_service import ReadingService
 from ..domain.stocktake.service.action_service import ActionService
 from ..domain.stocktake.service.query_service import QueryService
@@ -26,6 +27,7 @@ from ..infrastructure.recognizer.barcode import ZxingBarcodeReader
 from ..infrastructure.recognizer.paddle import PaddleRecognizer
 from ..infrastructure.recognizer.spine import SpineRecognizer
 from ..infrastructure.reference.catalog_xlsx import XlsxCatalog
+from ..infrastructure.reference.cell_ranges import XlsxCellRanges
 from ..infrastructure.reference.title_index import TitleIndex
 from ..infrastructure.seed.positions import ensure_seeded
 from ..infrastructure.storage.repo import (LocalFileStorage,
@@ -52,6 +54,7 @@ class Container:
     catalog: ICatalogPort
     titles: ITitleLookupPort
     reconcile_service: ReconcileService
+    cell_infer: CellInferService
 
 
 def build(db_path: Optional[Path] = None,
@@ -111,4 +114,8 @@ def build(db_path: Optional[Path] = None,
         titles=titles,
         reconcile_service=ReconcileService(scans=scans, locations=locations,
                                           catalog=catalog),
+        # 索书号反推格号：I 类没贴条码，这是唯一能替掉手输格的路径。
+        # 表缺了它自己会退化（ranges_of_side 返回空 → 永远"认不出"，不报错）。
+        cell_infer=CellInferService(ranges=XlsxCellRanges(settings.CELL_RANGES_XLSX),
+                                    scans=scans),
     )
