@@ -46,20 +46,31 @@ def split_parts(call_no: str) -> Tuple[str, str]:
 
 
 def cls_key(cls: str) -> tuple:
-    """分类号的比较键：`I247.57` → ('I', Decimal('247.57'), '')。
+    """分类号的比较键：`I247.57` → ('I', (2,4,7,10,5,7), '')。
 
-    `Decimal` 保证 `247.5 < 247.57 < 247.6`（层次十进制）。
+    ★ 2026-11-07 **从 Decimal 改成逐位**。这是"分类判断出错"的核心。
+
+    中图法类号是**层次十进制**：`A7` → `A76` → `A762`，每一位是下一层。
+    用 `Decimal('762')` 和 `Decimal('81')` 比，762 > 81，于是把 **A762 判成排在 A81 之后**
+    —— 但 A762 属 A7、A81 属 A8，**A7 本来就在 A8 前面**。实测全表 202 格因此被误判
+    "首尾反了"（`1A-3-2: A762 L309 ~ A81 B512` 就是其中一个）。
+
+    逐位比较：数字按位拆成元组，`.` 记作 10（比任何数字都大，表示"整位结束、进小数"）。
+
+        A762    → (7, 6, 2)
+        A81     → (8, 1)          → 7 < 8，A762 在前 ✓
+        I247.5  → (2,4,7,10,5)
+        I247.57 → (2,4,7,10,5,7)  → 短的小，247.5 < 247.57 ✓
+        I247.6  → (2,4,7,10,6)    → 第 5 位 5 < 6 ✓
+
     尾部的辅助号（`-53`、`-2`）原样带上，排在数字之后。
     """
     m = _CLS.match(str(cls or "").strip().upper())
     if not m:
         return (str(cls or ""),)          # 认不出来就按字符串比，至少稳定
     letters, num, rest = m.groups()
-    try:
-        d = Decimal(num)
-    except InvalidOperation:               # pragma: no cover - 正则已挡住
-        return (letters, Decimal(0), rest)
-    return (letters, d, rest.strip())
+    digits = tuple(int(c) if c.isdigit() else 10 for c in num)
+    return (letters, digits, rest.strip())
 
 
 def cutter_key(cut: str) -> tuple:

@@ -68,6 +68,27 @@ class ManualBookService:
                             note="人工补录（识别漏读）")
         return obs_id
 
+    def add_unknown(self, scan_id: int, operator: Optional[str] = None,
+                    after_obs_id: Optional[int] = None) -> int:
+        """补一本**看不清**的书：号留空，标待核查（2026-11-07 主人定的）。
+
+        场景：复核页自由放大后仍看不清书标。**本数要对** —— 漏读也是一本，
+        不补进来自数就不对；但号给不出来，硬填一个假号比不填更糟。
+        所以这里只占本数，号留给第二趟现场核查的人补（那是带着平板站在
+        架子前的动作，和坐在电脑前复核是完全不同的场景）。
+
+        和 `add()` 的区别就一个：**不要求合法索书号**，cls/cutter 全空。
+        其余（插入位置、`source='manual'`、可删除）完全一致。
+        """
+        scan = self._require_done(scan_id)
+        obs_id = self.scans.add_observation(
+            scan_id, self.scans.next_x(scan.scan_id or scan_id, after_obs_id),
+            None, None, None, "", source=MANUAL)
+        self.actions.record(scan.scan_id or scan_id, obs_id, ActionType.UNREADABLE,
+                            operator=operator,
+                            note="人工补录（放大镜看不清，待现场核查）")
+        return obs_id
+
     # ── 删除 ──
 
     def remove(self, scan_id: int, obs_id: int,

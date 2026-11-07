@@ -10,25 +10,45 @@
 和 `catalog_xlsx.py` 同一个理由：这张表一个月才变一次，6417 条读一遍
 不到一秒；入库反而多一套导入/失效流程。将来数据量真大了再说。
 
-为什么必须剔脏数据
-------------------
-馆方录入有两类错（2026-11-05 实测）：
-  · 第 1 层写 `------`（没登记）—— 793 格，本来就不该参与；
-  · 小数点丢掉：`I247.59` 写成 `I347.59` 或 `I2475.` 的尾号。
-    后者最危险：`I2475.` 按十进制比会大于全馆任何 `I2xx.xx`，
-    区间变成 [很小, 很大]，**把全馆的号都吃进去**，六个格全部推错、且推成同一个。
+为什么**不能**按跨度剔数据（2026-11-07 推翻旧结论）
+------------------------------------------------------
+旧版这里写着"剔除规则用首尾分类号跨度 < 5，剔掉 1451 格，其余是录错"。
+**这条是错的，代价是真数据被扔。** 实测：全表 5854 格，按跨度 < 5 只留下 5196 格，
+丢掉的 658 格里包括 `25B-10-4`（`I247.7 C531A ~ I253.7 L204`，跨度 6）——
+而那一格正是主人在现场拍过的、31 本书从 I247.7 一路排到 I253.7。
 
-剔除规则用「首尾分类号跨度 < 5」：正常一格 25~30 本，跨度在小数点后 1~2 位，
-差不到 1；录错的会差几百上千。这条规则在 probe 里已经跑过（剔 1451 格，
-其中 793 是 `------`、其余是录错）。
+中图法的类号是**层次十进制**（`A762` 属 A7、`A81` 属 A8），不同大类的号段间隔
+差异极大：A 类某一格 `A41~A715` 跨度 674 是**正常**的。用"跨度"当判据从根上不成立。
+
+现在只做两件事，**一条都不丢**：
+  · 两端 `------` = 这一格没有书（登记为空，不用拍）；
+  · 首字母打错的按**同面多数票**修回来（`1207.413`→`I207.413`、`l253.3`→`I253.3`）。
+其余原样收下。
 """
+import logging
+from collections import Counter
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 
 from ...domain.stocktake.model.callno import cls_key
 
+log = logging.getLogger("booksync.ranges")
+
 MAX_CELL_SPAN = 5.0
-"""首尾分类号的最大合理跨度。正常格 < 1，录错的 > 100。"""
+"""**已废弃，不要再用来过滤数据**。保留常量只为兼容 import；
+真正的教训见文件头「为什么不能按跨度剔数据」。"""
+
+
+def _fix_typo(v: str) -> str:
+    """首字母打成 `1` 或小写 `l` 的修成 `I`。
+
+    实测依据（不是猜）：`25B` 49 格里 48 个是 `I`、`28B` 52 格里 50 个是 `I`，
+    且相邻格首尾号连得上（`I561.072 → 073 → 074 → 078`）。
+    `L` 类是文化/教育，没有 `L561`；`I561` 是英国文学，对得上。
+    """
+    if v[:1] in ("1", "l"):
+        return "I" + v[1:]
+    return v
 
 
 def _dash(raw) -> bool:
@@ -117,7 +137,6 @@ class XlsxCellRanges:
         from python_calamine import CalamineWorkbook
 
         wb = CalamineWorkbook.from_path(str(self.path))
-        total = dropped = 0
         for sheet in wb.sheet_names:
             for row in wb.get_sheet_by_name(sheet).to_python():
                 # 一行里可能并排多组「格号 / 首号 / 尾号」
@@ -125,19 +144,13 @@ class XlsxCellRanges:
                     code = str(row[i] or "").strip().upper()
                     if "-" not in code:
                         continue
-                    total += 1
-                    lo = str(row[i + 1] or "").strip()
-                    hi = str(row[i + 2] or "").strip()
+                    lo = _fix_typo(str(row[i + 1] or "").strip())
+                    hi = _fix_typo(str(row[i + 2] or "").strip())
                     side = code.split("-", 1)[0]
-                    # 两端都是 `------` = **这一格没有书**（负责人现场看过），
-                    # 和"录错被剔"必须分开：前者不用拍，后者有书只是区间不可信。
+                    # 两端都是 `------` = 这一格没有书（负责人现场看过），不用拍。
                     if _dash(lo) and _dash(hi):
                         self._blank.setdefault(side, set()).add(code)
                         continue
-                    if not _sane(lo, hi):
-                        dropped += 1
-                        continue
                     out.setdefault(side, {})[code] = (lo, hi)
         self._by_side = out
-        self._dropped = dropped
         return out

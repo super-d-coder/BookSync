@@ -864,8 +864,15 @@ async function watchScan(el, scanId, cell) {
         return;
       }
       if (d.status === 'rejected' || d.status === 'superseded') {
+        // 2026-11-07：**别再写死文案**。superseded 有两种完全不同的原因 ——
+        // "这张和上次一样，没重复算" 和 "这张比上次差，用了上次那张"。
+        // 前端写死成"已被重拍取代"，馆员会以为自己的图被别人顶掉了，
+        // 实际是"你这张更差，没采用"。后端已经把整句写在 reasons 里，直接显示。
+        const why = (d.reasons || []).map(x => x.message).filter(Boolean).join('；');
         fillRecord(el, { code, ok: false, scan: scanId, cell: d.cell_code || cell,
-                         msg: d.status === 'rejected' ? '已被打回' : '已被重拍取代' });
+                         msg: d.status === 'rejected'
+                              ? ('被打回：' + (why || '原因见复核页'))
+                              : (why || '这次没算数（原因见复核页）') });
         return;
       }
     }
