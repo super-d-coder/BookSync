@@ -298,7 +298,11 @@ window.API = (() => {
     // 碎片单独计数（HANDOFF §6「碎片不能进对照表」）。
     // 例外：人工给它补了号的，那是书，必须留。
     const raw = d.readings || [];
-    const usable = raw.filter(r => !r.orphan || r.corrected_call_no);
+    // 例外二：**看不清 · 待核查**补进来的书也没有号（cls_raw 为空 → orphan=true）。
+    // 它必须留在列表里 —— 本数已经加了（stats 里算），列表里却看不见，
+    // 人就以为"补了个空"，回头找不到这本、也导不进去架子清单。
+    // 碎片是 `source='ocr'`；人补的一律 `manual`，用来源区分，别看有没有号。
+    const usable = raw.filter(r => !r.orphan || r.corrected_call_no || r.source === 'manual');
     const nOrphan = raw.length - usable.length;
 
     const books = usable.map((r, i) => {
@@ -322,6 +326,10 @@ window.API = (() => {
         // 卷次：**只有引擎读出来的才单独给**。人改过的号是一整串
         // （他自己可能写了 `J657.32/Z332 (1)`），再拼一次就重复了。
         volume: r.corrected_call_no ? '' : (r.volume || ''),
+        // 引擎原文（未被人改过的两段）。**只用于对照** —— 显示永远走 call_no
+        // （人改过的优先）。复核页的「读到的原文」靠它把已在号里的那几块淡掉。
+        cls: r.cls || '',
+        cutter: r.cutter || '',
         ocr_call_no: r.call_no || '',
         title: r.title || '',
         // 题名反查：后端按索书号去馆藏清单里查到的书名。
@@ -337,6 +345,11 @@ window.API = (() => {
         // 之前就有一行 `source: r.orphan ? 'orphan' : 'ocr'` 把补录标记吃掉了。
         source: r.source || 'ocr',
         orphan: !!r.orphan,
+        // 号是**猜出来的**时候，后端把修复前的原文放在这里（如 `JOOOL`）。
+        // 猜的号照样参与对账（主人 2026-11-07：错了也比空着好），
+        // 但界面必须标「待确认」，绝不能显示成"正确"。
+        alternatives: Array.isArray(r.alternatives) ? r.alternatives : [],
+        guessed: Array.isArray(r.alternatives) && r.alternatives.length > 0,
         status: needsReview ? 'pending' : 'done',
         complete: !!r.complete,
         needsReview,
@@ -351,6 +364,11 @@ window.API = (() => {
         // 这本书在原图上的四边形（4 点，原图像素）。spine 引擎给；
         // real 引擎 / 老数据是 [] → 页面必须降级成旧的竖线 + 经验黄框。
         outline: Array.isArray(r.outline) ? r.outline : [],
+        // 这本书**读到的全部文字**（原文，不参与任何判定）。
+        // 读不全的时候摊开给人看：引擎常常已经读到了，只是形状不合规则
+        // （实测 23B-10-2：真值 J000L 被读成 JOOOL，三次重试都一样）。
+        // 老数据是空数组 → 页面按「没有原文可看」降级。
+        fragments: Array.isArray(r.fragments) ? r.fragments : [],
         actionType: r.action_type || null,        // 界面全用 camelCase，别混
         correctedCallNo: r.corrected_call_no || null,
       };
@@ -677,6 +695,18 @@ window.API = (() => {
     return { book: r };
   }
 
+  /* 看不清 · 标待核查（2026-11-07）：补一本但号留空。
+   * 本数要对（漏读也是一本），号由第二趟现场核查的人补。 */
+  async function addBookUnknown(scanId, afterObsId) {
+    if (MODE === 'mock') return toError('演示模式不支持补录', 'NOT_SUPPORTED');
+    const r = await req(`/scans/${scanId}/books`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ call_no: '', unknown: true, operator: '复核',
+                               after_obs_id: afterObsId || null }) });
+    if (r && r.httpError) return r;
+    return { book: r };
+  }
+
   /* 删掉补录的书。识别出来的书后端会拒绝（400）——
    * 界面上也不给按钮，但真正的门在服务层，不靠界面藏。 */
   async function deleteBook(scanId, obsId) {
@@ -849,7 +879,7 @@ window.API = (() => {
     getRounds, openRound, closeRound, deleteRound,
     getGrid, getCell, getScan, getCellActions, getSides, getSideDetail,
     updateBook, setBookStatus, setCellStatus, markUnreadable, markEmpty, createCapture,
-    updateCellNote, addBook, deleteBook, resetMock,
+    updateCellNote, addBook, addBookUnknown, deleteBook, resetMock,
     currentSide, setSide,
   };
 })();

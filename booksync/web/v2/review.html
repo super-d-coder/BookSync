@@ -47,6 +47,8 @@
   .ovl #allpolys polygon { fill:none; stroke:#22c55e; stroke-opacity:.5;
                            stroke-width:1.2; vector-effect:non-scaling-stroke;
                            stroke-linejoin:round; }
+  /* 补录的书没有引擎轮廓，框是按插入点估的 —— 虚线，别和检出来的混成一回事 */
+  .ovl #poly.est, .ovl #allpolys polygon.est { stroke-dasharray:12 7; }
 
   /* 没拍过的格：没有图，整块舞台放说明 */
   .noimg { max-width:520px; padding:0 28px; color:var(--muted); font-size:13.5px;
@@ -121,7 +123,7 @@
   .r .cn.none { color:var(--hint); font-weight:400; font-family:inherit; }
   .r .tt { color:var(--muted); font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .r .tt.none { color:#b9bfc9; font-style:italic; }
-  .tag { font-size:11.5px; padding:1px 7px; border-radius:999px; }
+  .tag { font-size:11.5px; padding:1px 7px; border-radius:999px; white-space:nowrap; }
   .tag.warn { background:var(--warn-soft); color:var(--warn); }
   .tag.plain { background:#eef0f3; color:var(--hint); }
   .tag.seen { background:var(--green-soft); color:var(--green); }
@@ -139,6 +141,17 @@
                 border-radius:5px; font-size:12.5px; cursor:pointer; }
   .ops button.pri { border-color:var(--blue); color:var(--blue); }
   .ops .hint { font-size:11.5px; color:var(--hint); }
+  /* 「读到的」—— 引擎在这本书周围读到的原文。只在读不全时出现。
+     它只是证据，不是结论：点一下只填进种次号段，还要人点「保存改号」才落库。 */
+  .fragrow { display:flex; align-items:center; gap:6px; flex-wrap:wrap; width:100%; }
+  .fraglab { font-size:11.5px; color:var(--hint); }
+  .ops button.frag { font-family:ui-monospace,Consolas,monospace; font-size:12.5px;
+                     border-color:#f0c36d; background:#fffaf0; color:#8a5a00; }
+  .ops button.frag:hover { border-color:#d99b1f; background:#fff3d6; }
+  .ops button.frag.dup { opacity:.45; }        /* 已经在号里了，只是给个对照 */
+  .fragtxt { font-family:ui-monospace,Consolas,monospace; font-size:12.5px;
+             color:#64748b; padding:4px 2px; }
+  .fragtxt.dup { opacity:.45; }
   .cands { display:flex; gap:6px; flex-wrap:wrap; width:100%; }
   .cands button { font-family:ui-monospace,Consolas,monospace; }
   .cands button small { display:block; color:#94a3b8; font-weight:400;
@@ -314,7 +327,12 @@ let scanId = Number(QS.get('scan')) || null;
 const ZOOM = 2.2, LENS = 240;
 
 let data = null, rows = [], cur = 0, IMG_W = 4470, IMG_H = 2430, url = '';
-let lensOn = true, pollTimer = null;
+let lensOn = true, addMode = false, pollTimer = null;
+/* addMode = **正在补录**（2026-11-07 主人定的最终形态）。
+   补录时面板自动停在"要补的那一本"该在的位置，不用人拿鼠标找；
+   关掉补录就回到逐本核对（面板回到当前这一本）。
+   **没有"自由/锁定"这个模式开关了** —— 主人原话：定位由机器负责，
+   人就没必要自己拿鼠标定位，那这个模式也就不需要了。 */
 
 const $ = id => document.getElementById(id);
 const NL = String.fromCharCode(10);
@@ -328,7 +346,22 @@ function rowState(b) {
   if (b.actionType === 'confirm')    return { t: '已确认', c: 'seen' };
   if (b.actionType === 'wrong_shelf')return { t: '错架', c: 'shelf' };
   if (b.actionType === 'reshelved')  return { t: '已归位', c: 'seen' };
-  if (!b.complete)                   return { t: '有问题', c: 'warn' };
+  // 号是**蒙出来的**（首位数字按形近字母猜、中间字母按形近数字换）：照样算读全、
+  // 照样参与对账，但必须标出来 —— 主人 2026-11-07："猜不准也得蒙一个上去"，
+  // 同时"错了也比空好"。人一眼看到黄标，愿意核就核，不核也不挡流程。
+  if (b.complete && b.guessed) {
+    const src = (b.alternatives || []).join('、');
+    return { t: '待确认', c: 'warn',
+             tip: `种次号是猜的：读到「${src}」，按形状补成 ${b.cutter || '—'}。核对后点「保存改号」` };
+  }
+  if (!b.complete) {
+    // 读不全 = 要人看。**别写"有问题"** —— 书不一定有问题，
+    // 很多时候是引擎读到了、只是形状不合规则（见 fragHint）。
+    const n = (b.fragments || []).length;
+    return { t: '待确认', c: 'warn',
+             tip: n ? '号码没读全，但引擎读到了原文（下面列出来了），对着改号即可'
+                    : '号码没读全，需要人核对书标' };
+  }
   // 「正确」只表示"读全了"（分类号 + 种次号都在），不做逐字核对、不看置信度、不查清单。
   // 悬停一句话说清，免得人把它读成"已经核对过"。
   return { t: '正确', c: 'plain', tip: '只表示分类号和种次号都读到了，没有逐字核对' };
@@ -357,12 +390,16 @@ async function load(keepId) {
   }
   data = d;
   rows = data.books || [];            // 全部有号的书 —— 不是只有有问题的
+  _medW = 0;                          // 换了格，书宽中位数重算
 
   $('title').textContent = data.cell.cell_id || cellId;
   document.title = (data.cell.cell_id || cellId) + ' · 格内复核';
   const full = rows.filter(b => b.complete).length;
-  const withOutline = rows.filter(hasOutline).length;
-  $('sub').textContent = `${data.cell.path || ''} · ${rows.length} 本有号 · ${full} 本读全` +
+  const withOutline = rows.filter((b, i) => outlineOf(b, i)).length;
+  // 行数 ≠ 有号的本数：「看不清 · 待核查」补进来的书没有号，但也占一本。
+  // 混成一个数字会让人以为"3 本都有号"，回头对账对不上（页面实测发现的）。
+  const withNo = rows.filter(b => b.call_no).length;
+  $('sub').textContent = `${data.cell.path || ''} · ${rows.length} 本 · ${withNo} 本有号 · ${full} 本读全` +
     (data.stats.books_orphan ? ` · 另有 ${data.stats.books_orphan} 段未归位文字` : '') +
     (data.cell.state === 'processing' ? ' · 识别中…' : '') +
     (data.cell.state === 'unshot' ? ' · 本轮没拍过' : '');
@@ -417,11 +454,61 @@ function fullNo(b) {
   return (b.call_no || '') + (b.volume ? ' ' + b.volume : '');
 }
 
-/* 没查到 / 没读到书名时那一格显示什么。
+/* 读不全的书：把引擎**读到的原文**摊出来。
+   实据（2026-11-07，23B-10-2）：真值 `J000L`，三次重试全读成 `JOOOL`（置信度 0.98），
+   只是 O/0 之差，格式规则不认它 → 界面只剩"只有分类号"，人会以为系统根本没看见。
+   这些文字**只是证据，不是结论**：点一下只把原文填进种次号段，
+   改不改、改什么由人定，落库仍走「保存改号」那条现有链路。
+   读全的书不显示 —— 号都齐了，摊开只会增加噪声。 */
+function fragHint(b) {
+  // 读全了就没什么可看的 —— **除了"蒙出来的"**：那种更要摊开原文，
+  // 让人一眼看到「读到 JOOOL，按形状补成 J000L」，而不是只看到一个黄标。
+  if (!b || (b.complete && !b.guessed)) return '';
+  const fs = Array.isArray(b.fragments) ? b.fragments : [];
+  // 同一段文字会被"首趟 / 上移重试 / CLAHE"读到 2~3 次，按文本去重、留最高分
+  const best = new Map();
+  for (const f of fs) {
+    const t = String((f && f.text) || '').trim();
+    if (!t) continue;
+    const old = best.get(t);
+    if (!old || (f.score || 0) > (old.score || 0)) best.set(t, f);
+  }
+  if (!best.size) return '';
+  // 已经在号里的（分类号 / 种次号 / 卷次）不算新信息，淡一点，只作对照
+  const known = new Set([b.cls, b.cutter, b.volume]
+    .filter(Boolean).map(v => String(v).trim()));
+  // 只有「字母开头」的才做成可点的（种次号必定字母开头）。
+  // `玖月晞著`、`(2)`、`1247.57` 这些照样列出来，但**不可点** ——
+  // 点一下就把一整句作者名填进种次号，那是帮倒忙。
+  // 这只是形状判断，不是业务判断：填进去以后照样要过「保存改号」，后端也会拒垃圾号。
+  const chips = [...best.entries()].map(([t, f]) => {
+    const dup = known.has(t) ? ' dup' : '';
+    const tip = `引擎读到：${esc(t)}（置信度 ${(f.score || 0).toFixed(2)}）`;
+    return /^[A-Za-z]/.test(t)
+      ? `<button class="frag${dup}" data-frag="${esc(t)}"
+           title="${tip} — 点一下填进种次号，再点「保存改号」才生效">${esc(t)}</button>`
+      : `<span class="fragtxt${dup}" title="${tip}">${esc(t)}</span>`;
+  }).join('');
+  return `<div class="fragrow"><span class="fraglab">这本书读到的原文</span>${chips}</div>`;
+}
+
+/* 点 chip = 把原文填进种次号段（缺号绝大多数缺的是种次号）。
+   **不自动判定、不自动保存** —— 人看着原文改成 J000L，再点「保存改号」。 */
+function useFrag(t) {
+  if (!seg || !t) return;
+  seg.cut = String(t).trim();
+  paintSeg();
+  toast(`已填进种次号「${t}」—— 核对后点「保存改号」`);
+}
+
+/* 没读到 / 没查到时那一格显示什么。
    就一句话，不解释原因 —— 号是人打的，打错了是人的事；
    界面只负责说清"这格没有书名"，不在这儿做科普。 */
 function noTitleText(b) {
   if (!b) return '';
+  // 「看不清 · 待核查」补的书：号还没给，谈不上"查不到书名"——
+  // 说"查不到"会让人以为系统查过了（2026-11-07 页面实测发现的错文案）。
+  if (b.source === 'manual' && !b.call_no) return '（书标没看清 · 号待现场补）';
   return b.source === 'manual' ? '（查不到书名）' : '（没读到书名）';
 }
 
@@ -528,6 +615,7 @@ function renderList() {
           ? '<button data-a="del" title="只删补录的书；识别出来的删不掉">删掉这条补录</button>'
           : ''}
         <span class="hint">空格=对 · R=需要现场核查${canUndo ? ' · U=撤销' : ''}</span>
+        ${fragHint(b)}
         <div class="segslot" id="segslot"></div>
         <input type="hidden" id="editbox" value="${esc(fullNo(b))}">
       </div>`;
@@ -536,6 +624,7 @@ function renderList() {
   box.innerHTML = html;
   box.querySelectorAll('.r').forEach(n => n.onclick = () => focus(+n.dataset.i, true));
   box.querySelectorAll('.ops button[data-a]').forEach(n => n.onclick = () => act(n.dataset.a));
+  box.querySelectorAll('.ops button.frag').forEach(n => n.onclick = () => useFrag(n.dataset.frag));
   box.querySelectorAll('.seg[data-seg]').forEach(n => n.onclick = () => openSeg(n.dataset.seg));
   const rawBtn = $('seg-raw');
   if (rawBtn) rawBtn.onclick = () => openSeg('raw');
@@ -1016,6 +1105,60 @@ function recordSession(after, before) {
 const FALLBACK_LABEL_TOP = 0.74;
 const FALLBACK_LABEL_MID = 0.855;
 
+/* 一本书在**原图**上的经验宽度（降级路径拿不到真实书宽时的估值）。
+   和 sizeLensMark 里那个 150 同一口径：一格 25~30 本铺满图宽 ≈ 150px/本。 */
+const BOOK_W_PX = 150;
+
+/* 补录时该停在哪：**插入点**（2026-11-07 主人定的）。
+   插在选中那本之后 → 漏读的书就夹在它和下一本中间（引擎漏读时那一档比一本书宽），
+   所以取两本的**中点**，和后端 `next_x()` 落库用的位置是同一口径；
+   已经是最后一本就往后推一本书宽。
+   补录的书自己没有照片坐标，但它的 x 落库时就是那个中点 —— 直接用它自己。 */
+function gapAnchorX(b, i) {
+  const bx = Number(b && b.x) || 0;
+  if (b && b.source === 'manual') return bx;
+  const next = rows.slice(i + 1).find(r => Number(r.x) > bx + 1);
+  const ax = next ? (bx + Number(next.x)) / 2 : bx + BOOK_W_PX;
+  return Math.max(BOOK_W_PX / 2, Math.min(IMG_W - BOOK_W_PX / 2, ax));
+}
+
+/* 复用复核时的旋转面板：合成一本"看不见的书"交给 showDetail。
+   横坐标：插入点 ± 半本书宽（补要补的那一格）。
+   纵坐标**优先借旁边那本的真实轮廓** —— 同一层书高度一样，拿它的书标带
+   （书高的 78%~100%）最准；没有轮廓才退回经验值（按 1处理.jpg 量的，
+   换构图/换设备就会偏，这也是当初要做轮廓的原因）。
+   **不画黄框、不画箭头**：位置由面板自己说明，框是多余的一层。 */
+function showGapPanel(g) {
+  if (!rows.length) { hideDetail(); return; }
+  const ax = gapAnchorX(rows[cur], cur);
+  // 旁边那本：先看当前选中的，再看后一本、前一本 —— 谁有轮廓就借谁的
+  const ref = [rows[cur], rows[cur + 1], rows[cur - 1]]
+    .find(r => r && r.outline && r.outline.length >= 3);
+  let x0, x1, y0, y1;
+  if (ref) {
+    const xs = ref.outline.map(p => p[0]), ys = ref.outline.map(p => p[1]);
+    const w = Math.min(2 * BOOK_W_PX, Math.max(30, Math.max(...xs) - Math.min(...xs)));
+    x0 = ax - w / 2; x1 = ax + w / 2;
+    y0 = Math.min(...ys); y1 = Math.max(...ys);     // showDetail 自己取 78%~100%
+  } else {
+    const bandTop = IMG_H * FALLBACK_LABEL_TOP;
+    const bandH = Math.max(24, IMG_H * 0.123);
+    x0 = ax - BOOK_W_PX / 2; x1 = ax + BOOK_W_PX / 2;
+    y1 = bandTop + bandH;
+    y0 = y1 - bandH / 0.22;                          // 让 78%~100% 正好落在经验书标带上
+  }
+  showDetail(g, { x0, x1, y0, y1 });
+  // 面板里放大的是**插入点那一格**，不是选中那本。标题必须跟着说清楚 ——
+  // 挂着 `I247.57/Z877`、里面却是隔壁的书脊，人会照着错的号往里打。
+  const b = rows[cur];
+  const call = $('detailCall'), t = $('detailTitle'), src = $('detailSrc');
+  if (call) call.textContent = '＋ 待补的一本';
+  if (t) t.textContent = b
+    ? `插在第 ${cur + 1} 本之后` + (fullNo(b) ? `（${fullNo(b)}）` : '')
+    : '';
+  if (src) { src.textContent = '按插入点估'; src.className = 'src manual'; }
+}
+
 function imgRect() {
   const img = $('img'), stage = $('stage');
   const ib = img.getBoundingClientRect(), sb = stage.getBoundingClientRect();
@@ -1026,12 +1169,118 @@ function hasOutline(b) {
   return !!(b && b.outline && b.outline.length >= 3);
 }
 
+/* 补录的书也要能"看见"（2026-11-07 主人提的）：人补录了，就说明那个位置确实有书。
+   框怎么算 —— **用左右两家之间的空隙**（主人给的思路，实测比"质心±邻宽"准）：
+   1001 处相邻缝的中位是 -2px（轮廓本来就略微外扩），所以"左家的右边 → 右家的左边"
+   就是那本书占的横向范围；上下边沿各家的上/下边线插值，框和邻居的框严丝合缝，
+   不会像矩形那样压到隔壁书脊上。
+   现场 1563 本交叉验证（每本轮流当"漏读"，跟真轮廓比 IoU）：
+     旧算法（质心±邻宽） mean 0.59 / p10 0.07
+     空隙法            mean 0.665 / p10 0.21   ← 最差的那批改善最多
+   只有一侧有邻居、或空档宽得离谱（漏了两本）时，才退回按宽度估。
+   **画虚线**：位置是估的，不是引擎检出来的，不能装成一样可信。 */
+function quadOf(pts) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of pts) {
+    if (p[0] < x0) x0 = p[0];
+    if (p[0] > x1) x1 = p[0];
+    if (p[1] < y0) y0 = p[1];
+    if (p[1] > y1) y1 = p[1];
+  }
+  const near = (cx, cy) => {
+    let best = pts[0], bd = Infinity;
+    for (const p of pts) {
+      const d = (p[0] - cx) ** 2 + (p[1] - cy) ** 2;
+      if (d < bd) { bd = d; best = p; }
+    }
+    return best;
+  };
+  return { TL: near(x0, y0), TR: near(x1, y0), BR: near(x1, y1), BL: near(x0, y1),
+           x0, y0, x1, y1 };
+}
+
+/* 一条斜边在给定 x 处的高度（书脊常常是斜的，横平竖直的框会穿帮） */
+function edgeY(a, b, x) {
+  if (Math.abs(b[0] - a[0]) < 1e-6) return a[1];
+  return a[1] + (x - a[0]) / (b[0] - a[0]) * (b[1] - a[1]);
+}
+
+/* 全图真实书宽的中位数：只有一侧有邻居时按它估宽度。算一次缓存住。 */
+let _medW = 0;
+function medianWidth() {
+  if (_medW) return _medW;
+  const ws = rows.filter(hasOutline).map(b => {
+    const q = quadOf(b.outline);
+    return q.x1 - q.x0;
+  }).sort((a, b) => a - b);
+  _medW = ws.length ? ws[ws.length >> 1] : BOOK_W_PX;
+  return _medW;
+}
+
+function neighbourOutlined(i, step) {
+  for (let j = i + step; j >= 0 && j < rows.length; j += step) {
+    if (hasOutline(rows[j])) return rows[j];
+  }
+  return null;
+}
+
+function synthOutline(b, i) {
+  if (!b || !IMG_W) return null;
+  const L = neighbourOutlined(i, -1), R = neighbourOutlined(i, +1);
+  const medW = medianWidth();
+
+  // 首选：左右两家的内边线之间就是它 —— 框和邻居的框共用一条边，看着才是"插进去一本"
+  if (L && R) {
+    const lq = quadOf(L.outline), rq = quadOf(R.outline);
+    let x0 = lq.x1, x1 = rq.x0;
+    if (x1 - x0 > 2.4 * medW) {          // 空档能塞下两三本 → 不硬撑成一个大框
+      const c = (x0 + x1) / 2;
+      x0 = c - medW / 2; x1 = c + medW / 2;
+    }
+    if (x1 - x0 >= 0.45 * medW) {
+      return [[x0, edgeY(lq.TL, lq.TR, x0)], [x1, edgeY(rq.TL, rq.TR, x1)],
+              [x1, edgeY(rq.BL, rq.BR, x1)], [x0, edgeY(lq.BL, lq.BR, x0)]];
+    }
+  }
+
+  // 只有一侧（或空档太窄）：横向按 x 居中、宽取那家的书宽；高度沿那家的边线插值。
+  const one = L || R;
+  let w = medW, q = null;
+  if (one) {
+    q = quadOf(one.outline);
+    w = Math.max(20, q.x1 - q.x0);
+  }
+  const half = w / 2;
+  const cx = Math.max(half, Math.min(IMG_W - half, Number(b.x) || half));
+  const x0 = cx - half, x1 = cx + half;
+  let y0, y1;
+  if (q) {
+    y0 = edgeY(q.TL, q.TR, L ? x0 : x1);
+    y1 = edgeY(q.BL, q.BR, L ? x0 : x1);
+  } else {
+    // 一张轮廓都没有（老数据）：只能按图高比例估，误差大，界面上会写"估"
+    y0 = IMG_H * FALLBACK_LABEL_TOP;
+    y1 = y0 + IMG_H * 0.20;
+  }
+  return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+}
+
+/* 界面上"这一本在图上长什么样"：引擎轮廓 → 补录的估一个 → 没有。
+   所有画框/画面板的地方都走这里，别各判各的。 */
+function outlineOf(b, i) {
+  if (!b) return null;
+  if (hasOutline(b)) return b.outline;
+  if (b.source === 'manual') return synthOutline(b, i);
+  return null;
+}
+
 /* 把**整格所有书**的轮廓描出来（细绿线，YOLO 那种效果），当前这本描粗橙线，
    外面压暗一层 —— 一眼看出点的是哪一本。坐标是原图像素，viewBox 跟着原图尺寸走。 */
 function drawPolygons(g) {
   const b = rows[cur];
   const ovl = $('ovl');
-  if (!b || !hasOutline(b) || !g.w) {
+  const ptsCurrent = outlineOf(b, cur);
+  if (!b || !ptsCurrent || !g.w) {
     ovl.style.display = 'none';
     return null;
   }
@@ -1042,8 +1291,10 @@ function drawPolygons(g) {
   ovl.style.height = g.h + 'px';
   ovl.setAttribute('viewBox', `0 0 ${IMG_W} ${IMG_H}`);
 
-  const pts = b.outline;
+  const pts = ptsCurrent;
   $('poly').setAttribute('points', pts.map(p => `${p[0]},${p[1]}`).join(' '));
+  // 补录的书框是估的 → 虚线，一眼看出"这本不是引擎检出来的"
+  $('poly').classList.toggle('est', !hasOutline(b));
 
   // 外面压暗：整图矩形 + 这本书挖空（fill-rule: evenodd）
   const hole = `M${pts[0][0]},${pts[0][1]}` +
@@ -1051,10 +1302,13 @@ function drawPolygons(g) {
   $('dim').setAttribute('d', `M0,0H${IMG_W}V${IMG_H}H0Z${hole}`);
 
   // 这一格其他书的轮廓（细绿线）
-  $('allpolys').innerHTML = rows
-    .filter(x => x !== b && hasOutline(x))
-    .map(x => `<polygon points="${x.outline.map(p => `${p[0]},${p[1]}`).join(' ')}"></polygon>`)
-    .join('');
+  $('allpolys').innerHTML = rows.map((x, i) => {
+    if (x === b) return '';
+    const o = outlineOf(x, i);
+    if (!o) return '';
+    const cls = hasOutline(x) ? '' : ' class="est"';
+    return `<polygon${cls} points="${o.map(p => `${p[0]},${p[1]}`).join(' ')}"></polygon>`;
+  }).join('');
 
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
   return { x0: Math.min(...xs), x1: Math.max(...xs),
@@ -1069,8 +1323,9 @@ const PANEL_CAP = 46;
 /* 放大镜正上方那一行：当前这本的索书号 + 书名。
    为什么要它：放大镜在图上、识别结果在下面的表格里，人眼要来回上下看；
    把号贴在放大镜上方之后，眼睛不动、只按键盘，有问题再低头看表格。
-   `noPhoto` = 这本是补录的，照片上没有位置 —— 必须说出来，否则人以为放大的是它。 */
-function setDetailCap(b, noPhoto) {
+   `estimated` = 这本是补录的，框和放大图按插入点估的 —— 必须说出来，
+   否则人以为那是引擎在照片上检出来的位置。 */
+function setDetailCap(b, estimated) {
   const call = $('detailCall'), t = $('detailTitle'), src = $('detailSrc');
   if (!call) return;
   const setSrc = (txt, cls) => {
@@ -1079,7 +1334,8 @@ function setDetailCap(b, noPhoto) {
     src.className = 'src' + (cls ? ' ' + cls : '');
   };
   if (!b) { call.textContent = '—'; if (t) t.textContent = ''; setSrc('—', ''); return; }
-  const no = fullNo(b) || '（没读到号）';
+  const no = fullNo(b) ||
+    (b.source === 'manual' ? '（号待现场补）' : '（没读到号）');
   call.textContent = no;
 
   // 这个号是从哪来的？不标出来，人分不清"机器读到的"和"自己改过的"——
@@ -1091,8 +1347,8 @@ function setDetailCap(b, noPhoto) {
   else                                    setSrc('识别读到', 'ocr');
 
   if (t) {
-    if (noPhoto) {
-      t.textContent = '补录的书 · 照片上没位置，图停在上一次那本';
+    if (estimated) {
+      t.textContent = '补录的书 · 位置按插入点估，照片上没检测到它';
     } else {
       // 两行必须一眼分清哪行是号、哪行是书名：号是人工核对的对象，
       // 书名只是帮忙认书的。书名号 + 「书名：」前缀，双保险（数据里书名不带《》）。
@@ -1154,7 +1410,7 @@ function showDetail(g, box) {
   panel.style.top = top + 'px';
   panel.hidden = false;
   panel.style.display = 'flex';
-  setDetailCap(rows[cur]);
+  setDetailCap(rows[cur], !hasOutline(rows[cur]));
   $('detailZoom').textContent = z.toFixed(1) + '×';
 }
 
@@ -1162,6 +1418,7 @@ function showDetail(g, box) {
 function showLensFallback(px, py, g) {
   const lens = $('lens'), stage = $('stage');
   if (!lensOn) { lens.style.display = 'none'; return; }
+  hideDetail();                 // 方形透镜出现时，旋转面板必须让开（不然两层叠着）
   const cx = g.left + px, cy = g.top + py;
   const L = Math.max(0, Math.min(stage.clientWidth - LENS, cx - LENS / 2));
   const T = Math.max(0, Math.min(stage.clientHeight - LENS, cy - LENS / 2));
@@ -1200,11 +1457,22 @@ function positionMarkers() {
   }
   const b = rows[cur];
   const k = g.w / IMG_W;
-  // 补录的书没有坐标（x 只是"排最后"的占位）。**照片上什么都不动**：
-  // 框、箭头、放大镜都停在上一次的位置，不按这个假 x 去指别人那本。
-  // 但放大镜上方那一行必须换成它自己 —— 继续显示上一本别人的号比不显示更糟。
-  if (b && b.source === 'manual') { setDetailCap(b, true); return; }
-  const bb = drawPolygons(g);
+
+  // 补录中：**不跟鼠标、不画框**，直接停在"要补的那一本"的位置，用旋转书标带面板。
+  // 主人的原话：定位交给机器，人就不用自己拿鼠标找了。
+  if (addMode) {
+    $('box').style.display = 'none';
+    $('arrow').style.display = 'none';
+    $('ovl').style.display = 'none';
+    $('lens').style.display = 'none';
+    showGapPanel(g);
+    return;
+  }
+
+  // 补录的书也有框了（`synthOutline` 按插入点估的虚线），所以走同一条路径 ——
+  // 不再"照片上什么都不动"。
+  const usePoly = !!outlineOf(b, cur);
+  const bb = usePoly ? drawPolygons(g) : null;
   if (bb) {
     // 有轮廓：整格描线 + 当前这本高亮 + 索书号放大面板
     box.style.display = 'none';
@@ -1212,7 +1480,8 @@ function positionMarkers() {
     lens.style.display = 'none';
     showDetail(g, bb);
   } else {
-    // 降级：旧引擎只有 x
+    // 降级：旧引擎只给 x、没有轮廓 —— 黄框 + 方形放大镜（补录走 showGapPanel）
+    $('ovl').style.display = 'none';
     const cx = g.left + b.x * k;
     const bookTop = g.top + g.h * FALLBACK_LABEL_TOP;
     const bandH = Math.max(20, 300 * k);
@@ -1253,9 +1522,13 @@ function draw(keepId) {
 function bindLens() {
   const stage = $('stage'), img = $('img');
   stage.addEventListener('mousemove', e => {
-    // 有轮廓的书：放大面板固定在书旁边，不跟鼠标（跟鼠标就又变成"一屏三本"了）
+    // 补录中：位置由机器定好，鼠标不许抢（否则刚看清的那一格一移就丢）
+    if (addMode) return;
+    // 鼠标在旋转面板上时不能响应 —— 否则面板一出现就把自己藏起来，来回闪
+    if (e.target && e.target.closest && e.target.closest('#detail')) return;
+    // 有框的书（含补录估出来的）：面板固定在书旁边，不跟鼠标（跟鼠标就成了"一屏三本"）
     const b = rows[cur];
-    if (b && hasOutline(b)) return;
+    if (outlineOf(b, cur)) return;
     if (!img.complete || !img.naturalWidth || !lensOn) return;
     const g = imgRect(), sb = stage.getBoundingClientRect();
     const px = e.clientX - sb.left - g.left, py = e.clientY - sb.top - g.top;
@@ -1264,7 +1537,7 @@ function bindLens() {
   });
   stage.addEventListener('mouseleave', () => {
     const b = rows[cur];
-    if (b && hasOutline(b)) return;
+    if (outlineOf(b, cur)) return;
     $('lens').style.display = 'none';
     if (rows.length) focus(cur, false);
   });
@@ -1329,8 +1602,14 @@ $('btn-next').onclick = () => {
 $('btn-shelf').onclick = () => {
   const list = rows.filter(b => b.actionType === 'unreadable');
   if (!list.length) return toast('还没有标「需要现场核查」的行（按 R 标记）');
-  const text = list.map((b, i) =>
-    `${i + 1}. ${fullNo(b) || '（无号）'}  ${displayTitle(b)}`).join(NL);
+  // 没号的行要写清是哪种"没号"：
+  //   · 补录的「看不清」→ 人确认书在，号留给这趟现场补 —— 到了架子前要能认出来是哪一行；
+  //   · 引擎标「读不出」→ 也是空的，但那是机器没读到，别混成同一句话。
+  const text = list.map((b, i) => {
+    const no = fullNo(b) ||
+      (b.source === 'manual' ? '（补录 · 号待现场补）' : '（无号）');
+    return `${i + 1}. ${no}  ${displayTitle(b)}`.trimEnd();
+  }).join(NL);
   const ok = () => toast(`已复制 ${list.length} 条核查清单`);
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(text).then(ok, () => showChecklist(text));
@@ -1426,14 +1705,20 @@ function showAddBook() {
   if (old) old.remove();
   const box = document.createElement('div');
   box.id = 'addbook';
-  box.style.cssText = 'position:fixed;inset:0;z-index:61;background:rgba(17,19,24,.42);' +
-    'display:flex;align-items:center;justify-content:center;padding:16px';
+  // 2026-11-07：从"全屏遮罩 + 居中弹窗"改成**右下角小窗**，图不被盖住 ——
+  // 补录时要一边看放大图、一边填号，弹窗盖住图就得凭记忆。
+  box.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:61;' +
+    'width:min(360px,92vw);background:#fff;border-radius:10px;padding:14px;' +
+    'box-shadow:0 6px 24px rgba(0,0,0,.18)';
   box.innerHTML =
-    '<div style="background:#fff;border-radius:10px;width:min(520px,100%);padding:16px">' +
-      '<div style="font-size:14px;font-weight:600;margin-bottom:4px">补一本书</div>' +
+      '<div style="font-size:14px;font-weight:600;margin-bottom:4px">补一本书' +
+        '<span style="float:right;font-size:11.5px;color:var(--hint)">插在第 ' +
+        ((rows[cur] && rows.indexOf(rows[cur]) + 1) || '?') + ' 本之后</span></div>' +
       '<div style="font-size:12.5px;color:var(--hint);line-height:1.6;margin-bottom:10px">' +
-        '识别漏读时用。号可以照着书标打，也可以点下面的候选；<br>' +
-        '补录的书状态是「已改号」，补错了可以删。</div>' +
+        '照着书标打，或点候选。<b>放大镜已停在要补的那一格旁边</b>' +
+        '（插在第 N 本之后 → 就停在第 N 本和下一本中间）；' +
+        '要挪位置就点上面列表换一本（面板会跟着走）。' +
+        '<br>实在看不清就点下面「看不清 · 待核查」，先占本数、号留给第二趟。</div>' +
       '<div class="ab-row">' +
         '<input id="ab-cls" class="segbox" placeholder="分类号" autocomplete="off">' +
         '<span class="ab-sep">/</span>' +
@@ -1444,8 +1729,8 @@ function showAddBook() {
       '<div class="ab-warn" id="ab-warn"></div>' +
       '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">' +
         '<button class="sbtn" data-ab="cancel">取消</button>' +
-        '<button class="sbtn pri" data-ab="ok">补录</button></div>' +
-    '</div>';
+        '<button class="sbtn" data-ab="unknown" title="书标看不清：先占本数，号留给第二趟现场核查">看不清 · 待核查</button>' +
+        '<button class="sbtn pri" data-ab="ok">补录</button></div>';
   document.body.appendChild(box);
 
   const I = { cls: box.querySelector('#ab-cls'), cut: box.querySelector('#ab-cut'),
@@ -1504,7 +1789,12 @@ function showAddBook() {
     else renderCands();
   });
 
-  const close = () => box.remove();
+  // 关窗时切回锁定模式：补完接着逐本核对，透镜该回到书标带上
+  const close = () => {
+    box.remove();
+    addMode = false;
+    if (rows.length) positionMarkers();       // 回到当前这本
+  };
   const submit = async () => {
     const g = getG();
     if (!g.cls) return focusSeg('cls');
@@ -1538,8 +1828,23 @@ function showAddBook() {
   };
   box.querySelector('[data-ab="cancel"]').onclick = close;
   box.querySelector('[data-ab="ok"]').onclick = submit;
+  // 看不清 · 标待核查（2026-11-07 主人定的）：号留空，先占本数，号留给第二趟现场核查。
+  box.querySelector('[data-ab="unknown"]').onclick = async () => {
+    const after = (rows[cur] && rows[cur].obs_id) || null;
+    const r = await APIV.addBookUnknown(sid, after);
+    if (r.error) return toast(r.error.message);
+    close();
+    await load();
+    const oid = r.book && r.book.obs_id;
+    const i = oid ? rows.findIndex(b => b.book_id === `s${sid}o${oid}`) : -1;
+    if (i >= 0) focus(i, true);
+    toast('已补录 1 本（号留空 · 待现场核查）—— 第二趟带去架子前补号');
+  };
   box.onclick = e => { if (e.target === box) close(); };
   focusSeg('cls');                       // 打开就落在分类号，候选已经列好
+  // 打开补录 → 面板自动停到"要补的那一格"（插入点），不用人找
+  addMode = true;
+  if (rows.length) positionMarkers();
 }
 
 $('btn-addbook').onclick = showAddBook;
