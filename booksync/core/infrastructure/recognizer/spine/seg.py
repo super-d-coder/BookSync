@@ -131,91 +131,7 @@ class SpineSegmenter:
 
     # ── 主入口 ─────────────────────────────────────────────
 
-    BLOCK_W = 2000
-    """分块后每块的目标宽度（px）。"""
-
-    BLOCK_RATIO = 2.0
-    """宽 / 高 ≥ 这个值才分块推理（每块 ≤ 2000px 宽）。
-
-    2026-11-07 加。现场照片是横着扫一排书（如 4548×1716），整图 letterbox 到
-    1024 之后**薄书的书脊只剩十几像素**，模型必然漏检。
-
-    实测（框数）：
-
-    | 图 | 比例 | 整图 | 分块 |
-    |---|---|---|---|
-    | 现场 scan17 4548×1716 | 2.65 | 37 | **42** |
-    | 现场 4624×1644 | 2.81 | 37 | **45→42（去重后）** |
-    | 基线 `1处理` 4470×2430 | 1.84 | **33** | 33→**30（变差）** |
-
-    ⚠ **判据只能是比例，不能是绝对宽度**：按"宽 > 2300 就切"试过，
-    基线图也会触发，分块后框的位置微移，`_tidy` 误合并成 30 本、
-    正确数 23→15。基线不许坏，所以宁可放过 1.69 那种中宽图
-    （`scan13` 仍漏 3~4 本薄书），也不动 1.84 的基线。
-    """
-
     def __call__(self, bgr: np.ndarray) -> list[Spine]:
-        H, W = bgr.shape[:2]
-        if H > 0 and W / float(H) >= self.BLOCK_RATIO:
-            n = max(2, int(np.ceil(W / self.BLOCK_W)))
-            spines: list[Spine] = []
-            w = int(np.ceil(W / n))
-            pad = max(24, w // 12)          # 重叠，避免书正好被切在缝上
-            for i in range(n):
-                x0 = max(0, i * w - pad)
-                x1 = min(W, (i + 1) * w + pad)
-                if x1 - x0 < 32:
-                    continue
-                for sp in self._infer(bgr[:, x0:x1]):
-                    spines.extend(self._shift(sp, x0, H, W))
-            return self._dedupe(spines)
-        return self._infer(bgr)
-
-    # ── 分块辅助 ───────────────────────────────────────────
-
-    @staticmethod
-    def _shift(sp: Spine, x0: int, H: int, W: int) -> list[Spine]:
-        """把"子图坐标"的一本书搬回**整图坐标系**（mask 也要贴回整图）。"""
-        quad = sp.quad + np.array([x0, 0], dtype=np.float32)
-        outline = sp.outline + np.array([x0, 0], dtype=np.float32)
-        full = np.zeros((H, W), bool)
-        x1 = min(W, x0 + sp.mask.shape[1])
-        full[:, x0:x1] = sp.mask[:, : x1 - x0]
-        return [Spine(conf=sp.conf, quad=quad, outline=outline, x=sp.x + x0,
-                      bbox=(sp.bbox[0] + x0, sp.bbox[1], sp.bbox[2] + x0, sp.bbox[3]),
-                      long_px=sp.long_px, mask=full)]
-
-    @staticmethod
-    def _dedupe(spines: list[Spine]) -> list[Spine]:
-        """重叠区会把同一本书检两次 —— 只合**几乎完全重合**的那一对。
-
-        2026-11-07：第一版用 0.4×中位宽，实测把相邻真书也合掉了
-        （现场 4624×1644 切 3 段原始 45 框 → 去重后只剩 33，比整图的 37 还少）。
-        同一本书在两个块里的 x 只差几像素，而相邻真书至少差半本书宽，
-        所以门槛收到 0.12×中位宽 + bbox 高度相差 <20%。
-        """
-        if len(spines) < 2:
-            return spines
-        spines = sorted(spines, key=lambda s: s.x)
-        ws = sorted(float(s.width_px) for s in spines)
-        max_gap = 0.12 * ws[len(ws) // 2]
-        alive = [True] * len(spines)
-        for i in range(len(spines)):
-            if not alive[i]:
-                continue
-            for j in range(i + 1, len(spines)):
-                if not alive[j] or abs(spines[j].x - spines[i].x) >= max_gap:
-                    continue
-                hi = spines[i].bbox[3] - spines[i].bbox[1]
-                hj = spines[j].bbox[3] - spines[j].bbox[1]
-                if abs(hi - hj) > 0.2 * max(hi, hj, 1):
-                    continue
-                alive[j] = False
-        return [s for s, a in zip(spines, alive) if a]
-
-    # ── 单块推理 ───────────────────────────────────────────
-
-    def _infer(self, bgr: np.ndarray) -> list[Spine]:
         H, W = bgr.shape[:2]
         lb, r, pl, pt = letterbox(bgr, self.imgsz)
 
@@ -265,71 +181,40 @@ class SpineSegmenter:
             m = m[pt:pt + nh, pl:pl + nw]
             if m.shape[:2] != (nh, nw):
                 m = cv2.resize(m, (nw, nh), interpolation=cv2.INTER_LINEAR)
-
-            # ★ 2026-11-07：只在**这本书自己的检测框**里做阈值化 / 连通域 / 找轮廓。
-            # 旧写法每本都 np.zeros((H, W)) 再对整张图跑 connectedComponentsWithStats，
-            # 33 本就要摸 33 遍 10.8M 像素 —— 实测占掉整格 11.6s 里的 2.3s（20%）。
-            # 检测框映射回原图：letterbox 是「先按 r 缩放、再上下左右补 pl/pt」，
-            # 所以 原图坐标 = (letterbox 坐标 - padding) / r。外扩 8px 吃掉插值溢出。
-            x1 = max(0, int(round((xyxy[i][0] - pl) / r)) - 8)
-            y1 = max(0, int(round((xyxy[i][1] - pt) / r)) - 8)
-            x2 = min(W, int(round((xyxy[i][2] - pl) / r)) + 8)
-            y2 = min(H, int(round((xyxy[i][3] - pt) / r)) + 8)
-            if x2 - x1 < 4 or y2 - y1 < 4:
-                continue
-            # 这块 ROI 在 (nh, nw) 那张 mask 上的对应切片
-            mx1 = max(0, int(round(x1 * nw / W)))
-            my1 = max(0, int(round(y1 * nh / H)))
-            mx2 = min(nw, int(round(x2 * nw / W)))
-            my2 = min(nh, int(round(y2 * nh / H)))
-            if mx2 - mx1 < 2 or my2 - my1 < 2:
-                continue
-            comp = cv2.resize((m[my1:my2, mx1:mx2] > 0.5).astype(np.uint8),
-                              (x2 - x1, y2 - y1), interpolation=cv2.INTER_NEAREST)
-            if not comp.any():
+            full = np.zeros((H, W), np.uint8)
+            full[:, :] = cv2.resize((m > 0.5).astype(np.uint8), (W, H),
+                                    interpolation=cv2.INTER_NEAREST)
+            if not full.any():
                 continue
             # 只保留这一本自己的连通块（避免 mask 渗到邻居身上）
-            comp = self._largest_component(comp)
+            comp = self._largest_component(full)
             cnts, _ = cv2.findContours(comp, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
             if not cnts:
                 continue
             cnt = max(cnts, key=cv2.contourArea)
             if cv2.contourArea(cnt) < 400:
                 continue
-            # 后面全部用原图坐标
-            cnt = cnt + np.array([[[x1, y1]]], dtype=cnt.dtype)
             rect = cv2.minAreaRect(cnt)
             (cx, cy), (rw, rh), ang = rect
             quad = cv2.boxPoints(((cx, cy), (rw, rh), ang)).astype(np.float32)
 
             # 轮廓（给界面画"这一本"）：沿 mask 的真实边，不是外接矩形。
-            #
-            # ★ 2026-11-07：**取凸包**。mask 在书脊上经常有凹陷 —— 被上层书压住、
-            # 书标反光、脊背有弧度 —— 轮廓跟着凹进去，复核页上就是"框歪了"。
-            # 实测 1处理.jpg 的 mask 只占外接矩形的 24%，轮廓歪歪扭扭；凸包只填平
-            # 凹陷、不超出 mask 范围，所以不会吃到邻居，但框会明显规整。
+            # 简化到 4~20 个点就够 —— 书脊本来就是竖条，点太多只是噪声。
             peri = cv2.arcLength(cnt, True)
             ap = cv2.approxPolyDP(cnt, max(1.5, 0.004 * peri), True)
             if len(ap) > 24:
                 ap = cv2.approxPolyDP(cnt, max(3.0, 0.012 * peri), True)
-            hull = cv2.convexHull(ap)
-            outline = hull.reshape(-1, 2).astype(np.float32)
-
-            # Spine.mask 必须是**原图分辨率**：`rectify.upright()` 拿它做
-            # warpPerspective 擦邻居，形状一变整本书就错位。所以这里贴回全图。
-            full = np.zeros((H, W), np.uint8)
-            full[y1:y2, x1:x2] = comp
+            outline = ap.reshape(-1, 2).astype(np.float32)
 
             ys, xs = np.where(comp > 0)
             spines.append(Spine(
                 conf=float(scores[keep[i]]),
                 quad=quad,
                 outline=outline,
-                x=float(xs.mean()) + x1,
-                bbox=(float(xs.min()) + x1, float(ys.min()) + y1,
-                      float(xs.max()) + x1, float(ys.max()) + y1),
+                x=float(xs.mean()),
+                bbox=(float(xs.min()), float(ys.min()), float(xs.max()), float(ys.max())),
                 long_px=float(max(rw, rh)),
-                mask=full.astype(bool),
+                mask=comp.astype(bool),
             ))
 
         spines.sort(key=lambda s: s.x)

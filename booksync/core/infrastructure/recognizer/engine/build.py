@@ -70,7 +70,14 @@ def classify_hits(hits, main_class: str = rules.MAIN_CLASS_DEFAULT):
             else:
                 others.append((h, t))
         else:
-            others.append((h, t))
+            # 真读不出形状，但可能只是「数字位被读成字母」（JOOOL 应为 J000L）。
+            # 猜一个回来 —— 原文放进 alts，落库后会出现在 alternatives 里，
+            # 界面据此标"待确认"，绝不显示成"正确"。
+            g = rules.repair_cutter_digits(t, main_class)
+            if g:
+                cut_toks.append((h, g, ["CUTTER_DIGIT_FIXED"], [t]))
+            else:
+                others.append((h, t))
     return cls_toks, cut_toks, others
 
 

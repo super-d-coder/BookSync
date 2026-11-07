@@ -17,6 +17,7 @@ import shutil
 import sys
 import time
 from contextlib import redirect_stdout
+from dataclasses import replace
 from pathlib import Path
 from typing import Optional
 
@@ -102,6 +103,13 @@ class PaddleRecognizer:
                 score=float(u.get("score") or 0.0)))
         orphans.sort(key=lambda t: t.x)
 
+        # ★ 把"读到了但没配上"的文字按 x 就近挂回那本书（2026-11-07）。
+        # 不挂的话它就只是一条格级孤儿：复核页上那本书仍是"种次号读不出"，
+        # 人以为引擎没看见 —— 实测真值 J000L 被读成 JOOOL，就是这样消失的。
+        # **只挂进 fragments（给人看），不改 cls/cutter**，判定权仍在人手里。
+        if orphans and books:
+            books = self._attach_fragments(books, orphans)
+
         codes = [c for c in (result.get("cell_codes") or [])
                  if isinstance(c, str) and len(c) >= CELL_CODE_MIN_LEN and "-" in c]
 
@@ -112,6 +120,25 @@ class PaddleRecognizer:
             orphans=tuple(orphans),
             elapsed_ms=elapsed_ms,
         )
+
+    @staticmethod
+    def _attach_fragments(books, texts):
+        """把每段文字挂到 x 最近的那本书的 fragments 上。
+
+        距离超过 `ATTACH_MAX` 的不挂 —— 那是书标带之外的噪声（层板、邻格），
+        硬挂上去会让人在复核页对着一段毫不相干的文字猜半天。
+        """
+        from .engine import config as C
+
+        buckets = {i: [] for i in range(len(books))}
+        for t in texts:
+            j = min(range(len(books)), key=lambda i: abs(books[i].x - t.x))
+            if abs(books[j].x - t.x) <= C.ATTACH_MAX:
+                buckets[j].append(t)
+        return tuple(
+            replace(b, fragments=b.fragments + tuple(buckets[i]))
+            if buckets[i] else b
+            for i, b in enumerate(books))
 
     @staticmethod
     def _to_book(r: dict) -> RecognizedBook:

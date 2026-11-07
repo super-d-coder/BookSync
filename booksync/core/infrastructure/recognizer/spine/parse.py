@@ -19,8 +19,18 @@ import re
 from dataclasses import dataclass
 from typing import Iterable
 
-CLASS_RE = re.compile(r"^[A-Z]{1,3}\d{1,3}(?:\.\d{1,3})?(?:-\d{1,3})?$")
-CUTTER_RE = re.compile(r"^[A-Z]\d{1,4}[A-Z]?(?:-\d{1,3})?$")
+CLASS_RE = re.compile(r"^[A-Z]{1,3}\d{1,3}(?:\.\d{1,3})?(?:-[0-9A-Z]{1,3})?$")
+"""分类号：`I247.57`、`J8-43`、`I247.5-1A`。
+
+辅助号那段和种次号同一个坑（2026-11-07）：原来只认纯数字，
+`I247.5-1A` 这种带字母的辅助区分号会被拒。"""
+CUTTER_RE = re.compile(r"^[A-Z]\d{1,4}[A-Z]?(?:-[0-9A-Z]{1,4})?$")
+"""种次号：`C591`、`C591A`、`C591-1`、`C591-1A`。
+
+★ 2026-11-07 修：辅助号那段原来只认纯数字（`-` 后面 1~3 位数字），
+于是 `C591-1A` 整条被拒、这本书的种次号直接读不出（现场 `25B-10-4` 第 4、5 本，
+片段里明明有 `C591-1A`，`call_no` 却是 None）。中图法的辅助区分号本来就带字母，
+改成「1~4 位 数字或大写字母」。实测 scan07 的有号数 **31 → 34**。"""
 
 # 卷次/册次：书标上的 `(27)`、`(1)1`、`(1)-(4)` 那一行。
 # 它是索书号的**一部分**（馆方清单里就写成 `J657.32/Z332 (1)`），
@@ -50,6 +60,25 @@ def class_re(main_class: str) -> re.Pattern:
 # I↔1、O↔0、J 与 7 不是形近 —— 拿 J 去替换 705-3 在 J 基线上是灾难（历史教训）。
 DIGIT_AS_LETTER = {"1": "IL", "0": "OD", "2": "Z", "5": "S", "8": "B"}
 
+# 反向：种次号的**数字位**被读成字母（O/0 是最高频的一对）。
+# 只收实测出现过的形近对；一个字母换哪个数字有歧义，所以只给首选。
+LETTER_AS_DIGIT = {"O": "0", "Q": "0", "D": "0", "I": "1", "L": "1",
+                   "Z": "2", "S": "5", "G": "6", "T": "7", "B": "8"}
+
+# ── 下面两张表是**从 1502 条已读出的种次号统计出来的**，不是拍脑袋 ──
+# 统计口径：`select cutter_raw from observations`（2026-11-07，全库 1502 条全部合法）
+#
+# 实测：中间位**从来没有出现过字母**（1502/1502 都是数字）→ 中间必数字，硬规律。
+# 实测末位字母只有：A 395 / C 68 / B 50 / F 15 / D 6 / E 2；
+#   **O I S Z G T Q 一次都没有** → 这些必须换回数字，不能当尾字母。
+#   H、L 是 23B-10-2 现场核出来的真号（J000H / J000L），在这里补进去。
+_TAIL_LETTERS = frozenset("ABCEFHL")
+
+# 实测首位字母：Z 620 / F 299 / L 157 / G 102 / H 72 / J 59 / W 51 / C 47 …
+#   **O 和 I 一次都没当过首位**（各 0 次）
+# 所以首位读到数字时，`0` 蒙 `D`（不是 O）、`1` 蒙 `L`（不是 I）—— 按频率，不按形近表顺序。
+DIGIT_TO_HEAD = {"0": "D", "1": "L", "2": "Z", "5": "S", "8": "B"}
+
 _NORM = {"，": ",", "。": ".", "．": ".", "／": "/", "－": "-", "—": "-", "–": "-",
          "：": ":", "（": "(", "）": ")", "【": "", "】": "", "《": "", "》": ""}
 
@@ -74,6 +103,17 @@ def split_tokens(texts: Iterable[str]) -> list[str]:
         t = normalize(t)
         if not t:
             continue
+        # 中文尾巴粘着号：「北京十月文J170」→ 「北京十月文」+「J170」、
+        # 「北京出1247.57」→ 「1247.57」。实测 23B-10-2 有两本整本无号，
+        # 就是号被书名/出版社吞进去了 —— 这不是读不出，是切不开。
+        # 只在**尾巴**切，且要求前缀里真有汉字，避免把正常号切碎。
+        m = re.search(r"([A-Z][A-Z0-9]{0,6}(?:-[0-9A-Z]{1,4})?|\d{1,4}\.\d{1,3})$", t)
+        if m and m.start() > 0 and any("\u4e00" <= ch <= "\u9fff" for ch in t[:m.start()]):
+            tail = m.group(1)
+            head = t[:m.start()]
+            if head:
+                out.append(head)
+            t = tail
         for part in re.split(r"[/|\\]", t):
             part = part.strip(".,;:'\"()[]{}<>")
             if part:
@@ -91,7 +131,7 @@ def as_class(tok: str, main_class: str) -> str | None:
     # 首字母被读成数字：I247.58 -> 1247.58
     first = tok[0]
     if first.isdigit() and main_class in DIGIT_AS_LETTER.get(first, ""):
-        patched = main_class + tok[1:]
+        patched = (main_class + tok[1:]).replace(",", ".")
         if strict.match(patched):
             return patched
     # 逗号当成小数点：J657,32
@@ -120,10 +160,90 @@ def as_cutter(tok: str, main_class: str) -> str | None:
             patched = letters + tok[1:]
             if CUTTER_RE.match(patched):
                 return patched
-    patched = tok.replace(",", "")
+    # 2026-11-07：静默吃掉 OCR 噪声。种次号里**不存在**小数点（小数点只出现在
+    # 分类号，比如 I247.57），所以 `L.204`、`L,204`、`L 204` 里的点/逗号/空格
+    # 一定是噪声，清掉就是真号。现场反馈"25B-10-4 第 33 本只读到 I253.7、
+    # 种次号没了"，就是 `L.204` 这种被正则拒掉。
+    patched = (tok.replace(",", "").replace(".", "").replace(" ", "")
+                  .replace("·", "").replace("。", ""))
     if CUTTER_RE.match(patched):
         return patched
     return None
+
+
+def repair_cutter_digits(tok: str, main_class: str,
+                         head_hint: str | None = None) -> str | None:
+    """种次号里「数字位被读成字母」→ 猜一个合法号回来。猜不出返回 None。
+
+    ★ 2026-11-07 主人拍板（`23B-10-2` 现场）：**猜错了也比空着好**。
+    依据是中图法种次号的形状，不是自由发挥：
+        首位  只能是字母（读到数字时按 DIGIT_AS_LETTER 猜，**候选唯一才猜**）
+        中间  只能是数字（读到字母时按 LETTER_AS_DIGIT 换回，O→0 是最高频的一对）
+        末位  可能是字母（`H958A`/`J000B`/`J000H`/`J000L` 都是真号）→ 保留
+              —— 但末位若是 O/I/S/Z/G/T/D/Q 这种"数字形近字母"，换回数字
+                 （书标上没人拿 O 当尾字母，`JOOO` 的真值是 `J000` 不是 `J00O`）
+
+    实测：`JOOOL → J000L`、`JOOOB → J000B`、`JOOOH → J000H`（三条真值已肉眼核对）。
+    **猜出来的一律带 `guessed_from`（原文），界面标「待确认」，不静默当正确。**
+    """
+    if not tok:
+        return None
+    # 整串纯数字 = 首位字母整个丢了（实测 `57` 是 `J57` 掉了首位）。
+    # 补哪个字母用**本格已读出的首字母**（同一排的号通常同段）；
+    # 没有上下文就先不补 —— 纯随机补只会造脏数据。
+    if tok.isdigit() and head_hint:
+        cand = head_hint + tok
+        return cand if CUTTER_RE.match(cand) else None
+    if len(tok) < 3 or CUTTER_RE.match(tok):
+        return None                                   # 已经合法 / 太短，不猜
+
+    body, sep, aux = tok.partition("-")               # 辅助号原样带着，不参与猜
+    if len(body) < 3:
+        return None
+
+    head, rest = body[0], body[1:]
+    if head.isdigit():
+        letters = DIGIT_AS_LETTER.get(head, "")
+        if not letters:
+            return None
+        # 主人 2026-11-07：「猜不准也得蒙一个上去」。
+        # 先按实测频率挑（0→D、1→L，见 DIGIT_TO_HEAD），挑中主类字母才退回避选。
+        pick = DIGIT_TO_HEAD.get(head) or letters[0]
+        if pick == main_class or pick not in letters:
+            pick = ([c for c in letters if c != main_class] or list(letters))[0]
+        head = pick
+    elif not (head.isalpha() and head.isascii()):
+        return None
+    if head == main_class:                            # 主类字母开头的是分类号，不是种次号
+        return None
+
+    last = rest[-1]
+    middle = rest[:-1]
+    if not middle:
+        return None                                   # 只剩一位，没有可猜的数字位
+
+    out = []
+    for ch in middle:
+        if ch.isdigit():
+            out.append(ch)
+        elif ch in LETTER_AS_DIGIT:
+            out.append(LETTER_AS_DIGIT[ch])
+        else:
+            return None                               # 汉字 / 符号 → 根本不是号
+
+    if last.isdigit():
+        out.append(last)
+    elif last in _TAIL_LETTERS:
+        out.append(last)                              # 真当过尾字母，保留
+    elif last in LETTER_AS_DIGIT:
+        out.append(LETTER_AS_DIGIT[last])             # O/I/S… 更像数字
+    elif last.isalpha() and last.isascii():
+        out.append(last)                              # 不在形近表里的字母，只能是字母
+    else:
+        return None
+
+    cand = head + "".join(out) + (f"-{aux}" if sep else "")
+    return cand if CUTTER_RE.match(cand) else None
 
 
 @dataclass
@@ -145,6 +265,11 @@ class Parsed:
     """卷次原文，如 `(27)`、`(1)1`。和 cls/cutter 一样是**读到的原文**，不做解释。"""
     title: str | None = None
     others: tuple[str, ...] = ()
+    cutter_guessed_from: str | None = None
+    """这个种次号是**猜出来的**时，填修复前的原文（如 `JOOOL`）；真读到的为 None。
+
+    有了它，界面才能把"猜的号"标成待确认而不是正确。**这个字段只影响展示与标记，
+    不影响对账** —— 猜的号照样参与对账（主人 2026-11-07：错了也比空着好）。"""
 
     @property
     def call_no(self) -> str | None:
@@ -153,10 +278,11 @@ class Parsed:
         return f"{self.cls}/{self.cutter}" + (f" {self.volume}" if self.volume else "")
 
 
-def parse(tokens: list[Tok], main_class: str) -> Parsed:
+def parse(tokens: list[Tok], main_class: str,
+          head_hint: str | None = None) -> Parsed:
     """从一本书的文字里挑出分类号、种次号、卷次、书名。挑不到就留空。"""
     cls_pick: tuple[float, str, float] | None = None      # (排序键, 号, 置信度)
-    cut_pick: tuple[float, str, float] | None = None
+    cut_pick: tuple[float, str, float, str | None] | None = None
     volume: str | None = None
     volume_score = 0.0
     others: list[str] = []
@@ -178,7 +304,16 @@ def parse(tokens: list[Tok], main_class: str) -> Parsed:
             u = as_cutter(part, main_class)
             if u is not None:
                 if cut_pick is None or t.score > cut_pick[0]:
-                    cut_pick = (t.score, u, t.score)
+                    cut_pick = (t.score, u, t.score, None)
+                continue
+            # 真读不出形状，但可能只是「数字位被读成字母」（JOOOL 应为 J000L）。
+            # 猜一个回来 —— 但**永远排在真实读数后面**（键减 100），
+            # 同一本书里只要有一块读得合法，就不会用猜的顶掉它。
+            g = repair_cutter_digits(part, main_class, head_hint)
+            if g is not None:
+                key = t.score - 100.0
+                if cut_pick is None or key > cut_pick[0]:
+                    cut_pick = (key, g, t.score, part)
                 continue
             if len(part) >= 2 and not part.isdigit():
                 others.append(t.text)
@@ -197,4 +332,5 @@ def parse(tokens: list[Tok], main_class: str) -> Parsed:
         volume=volume,
         title=title,
         others=tuple(dict.fromkeys(others)),
+        cutter_guessed_from=cut_pick[3] if cut_pick else None,
     )

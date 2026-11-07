@@ -45,6 +45,21 @@ DIGIT_AS_LETTER = {"0": "ODQ", "1": "LI", "2": "Z", "3": "BE",
 LETTER_AS_DIGIT = {"O": "08", "Q": "0", "D": "08", "I": "1", "L": "1",
                    "Z": "2", "S": "5", "G": "6", "T": "7", "B": "8"}
 
+# 猜种次号时只取**首选**（`O` 优先当 `0` 而不是 `8`）。
+# 依据：主人 2026-11-07 在 23B-10-2 现场观察的规律 —— 种次号首位是字母、
+# 中间是数字、末位可能是字母；中间那几位里 O 几乎总是 0。
+LETTER_AS_DIGIT_PICK = {"O": "0", "Q": "0", "D": "0", "I": "1", "L": "1",
+                        "Z": "2", "S": "5", "G": "6", "T": "7", "B": "8"}
+
+# 下面两张表从**全库 1502 条已读出的种次号**统计而来（2026-11-07）：
+#   中间位从来没有出现过字母 → 中间必数字；
+#   末位字母只有 A 395 / C 68 / B 50 / F 15 / D 6 / E 2，
+#   O I S Z G T Q **一次都没有** → 这些必须换回数字；
+#   首位字母 Z 620 / F 299 / L 157 / G 102 / H 72 / J 59 …，O 和 I 各 0 次
+#   → 首位读到 `0` 蒙 D、读到 `1` 蒙 L，不按形近表顺序蒙 O/I。
+TAIL_LETTERS = frozenset("ABCEFHL")          # H、L 来自 23B-10-2 现场真号
+DIGIT_TO_HEAD = {"0": "D", "1": "L", "2": "Z", "5": "S", "8": "B"}
+
 # 「类号形状但含杂字母」的可修形态：只含字母/数字/点/横杠，且带结构标记
 REPAIRABLE_CLASS_RE = re.compile(r"^[A-Z][A-Z\d.\-]+$")
 
@@ -141,6 +156,65 @@ def looks_like_class(tok: str) -> bool:
 
 def looks_like_cutter(tok: str) -> bool:
     return bool(CUTTER_RE.match(tok))
+
+
+def repair_cutter_digits(tok: str, main_class: str = MAIN_CLASS_DEFAULT):
+    """种次号里「数字位被读成字母」→ 猜一个合法号回来。猜不出返回 None。
+
+    2026-11-07 主人拍板：**猜错了也比空着好**。形状依据是他现场观察的规律
+    （首位字母 / 中间数字 / 末位可能是字母），不是凭空规定：
+        `JOOOL` → `J000L`、`JOOOB` → `J000B`、`JOOOH` → `J000H`
+        （三条真值已用原图肉眼核对过，只差 O↔0）
+    首位读到数字时，只有**唯一候选**才猜（1→I/L、0→O/D 有歧义 → 不猜）。
+    """
+    if not tok or len(tok) < 3 or CUTTER_RE.match(tok):
+        return None
+    body, sep, aux = tok.partition("-")
+    if len(body) < 3:
+        return None
+
+    head, rest = body[0], body[1:]
+    if head.isdigit():
+        letters = DIGIT_AS_LETTER.get(head, "")
+        if not letters:
+            return None
+        # 主人 2026-11-07：「猜不准也得蒙一个」。先按实测频率挑（0→D、1→L），
+        # 挑中主类字母才退回避选（种次号不以本面主类开头）。
+        pick = DIGIT_TO_HEAD.get(head) or letters[0]
+        if pick == main_class or pick not in letters:
+            pick = ([c for c in letters if c != main_class] or list(letters))[0]
+        head = pick
+    elif not (head.isalpha() and head.isascii()):
+        return None
+    if head == main_class:
+        return None
+
+    last, middle = rest[-1], rest[:-1]
+    if not middle:
+        return None
+
+    out = []
+    for ch in middle:
+        if ch.isdigit():
+            out.append(ch)
+        elif ch in LETTER_AS_DIGIT_PICK:
+            out.append(LETTER_AS_DIGIT_PICK[ch])
+        else:
+            return None
+
+    if last.isdigit():
+        out.append(last)
+    elif last in TAIL_LETTERS:
+        out.append(last)
+    elif last in LETTER_AS_DIGIT_PICK:
+        out.append(LETTER_AS_DIGIT_PICK[last])
+    elif last.isalpha() and last.isascii():
+        out.append(last)
+    else:
+        return None
+
+    cand = head + "".join(out) + (f"-{aux}" if sep else "")
+    return cand if CUTTER_RE.match(cand) else None
 
 
 def pick_class_cutter(tokens, main_class=MAIN_CLASS_DEFAULT):

@@ -24,7 +24,9 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import re
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Optional
 
@@ -62,11 +64,11 @@ OCR，在 CPU 上就是一半的时间。GPU 上留着（有它复核更快）�
 
 TIMING = (os.environ.get("BOOKSYNC_TIMING") or "1").strip().lower() \
     not in ("0", "false", "no", "off")
-"""每格在控制台打分段耗时。**2026-11-07 起默认开**（设 `BOOKSYNC_TIMING=0` 关）。
+"""每格在控制台打分段耗时。**默认开**（设 `BOOKSYNC_TIMING=0` 关）。
 
-为什么默认开：现场反馈"OCR 忽快忽慢，电脑明明没动过"，而慢的时候没人知道慢在哪。
-每格一行汇总（本数 / 读全数 / 总耗 / 每本平均 / 各段），一眼能分清是
-"算得慢"还是"环境被抢"。日志量：一格一行，700 格 = 700 行，可接受。"""
+现场反馈"OCR 忽快忽慢、电脑明明没动过"，慢的时候没人知道慢在哪。
+每格一行汇总（本数 / 读全数 / 总耗 / 每本平均 / 各段），一眼能分清
+"算得慢"还是"环境被抢"。日志量：一格一行，700 格 = 700 行。"""
 
 
 def _decode(image: bytes) -> np.ndarray | None:
@@ -84,87 +86,6 @@ def _skip_title(profile: str) -> bool:
     if v in ("0", "false", "no", "off"):
         return False
     return profile == "mobile"          # auto：降档了才跳过
-
-
-def _bbox_iou(a, b) -> float:
-    ax1, ay1, ax2, ay2 = a
-    bx1, by1, bx2, by2 = b
-    ix = max(0.0, min(ax2, bx2) - max(ax1, bx1))
-    iy = max(0.0, min(ay2, by2) - max(ay1, by1))
-    inter = ix * iy
-    if inter <= 0:
-        return 0.0
-    union = (ax2 - ax1) * (ay2 - ay1) + (bx2 - bx1) * (by2 - by1) - inter
-    return inter / max(union, 1e-9)
-
-
-def _tidy(books, spines) -> tuple:
-    """收尾：**先合并重复框，再丢掉碎片假框**。返回干净的 books。
-
-    两件事必须放在一起做 —— 它们都要用 `book ↔ spine` 的配对，
-    分开做时前一步的过滤会让后一步的 `zip` 整体错位（改过一次，静默错配）。
-
-    ── ① 合并重复检测（2026-11-07 加）──
-    实测 `1处理.jpg` 有一对 x=3170 / 3198（间距 28px，图中位书宽 178px），
-    bbox IoU 0.46：一个框读到 `J732.8/Z775`，另一个全空。结果复核页是**两行**
-    —— 一行有号、一行"读不全"，馆员看到的是"多了一本没号的书"，
-    于是去改号 / 补录，越改越乱。
-
-    **必须在读完 OCR 之后合并**：放在分割那一步只能按 mask 面积挑，
-    实测会把"读到号的那个框"删掉、留下空框，等于凭空丢一个号。
-
-    **两个条件必须同时满足**，单看 IoU 会误伤：
-      · 质心间距 < 0.25 × 中位书宽（同一本书的两半不会离得比这更远）
-      · bbox IoU > 0.35
-    实测同一张图的相邻真书（间距 65~95px）IoU 也有 0.36~0.43 ——
-    只按 IoU 合并会一次合掉 8 本真书。间距这一条不能省。
-
-    ── ② 丢碎片假框（判据 2026-11-07 改）──
-    分割在图像边界上偶尔给出一个只有 20~30px 宽的细条（实测 25A-3-2 最左边，
-    宽 26px，同图真书 65px）。它读不出字，会变成复核页里"有书但什么都没有"的幽灵行。
-
-    旧判据是"宽度 < 中位一半 且 无号无书名"，**实测把真书丢了**：
-    `1处理.jpg` 被丢的两本宽 51px / 33px（中位 178），但高度 1674px / 1395px，
-    和整格一样高（中位 1530）—— 那是书架上真实存在的薄书，丢了就是静默漏书
-    （33 本变 31 本）。真正的假框（25A1-2 那两个）高度只有 186 / 184px。
-
-    所以判据换成：**高度不到中位高 35%（只框住书脊一小截）且无号无书名**。
-    窄而高的书保留 —— 它可能真读不出号，但它是书，该让复核的人看见。
-    """
-    pairs = [(b, s) for b, s in zip(books, spines)]
-    if len(pairs) < 2:
-        return tuple(b for b, _ in pairs)
-
-    # ① 合并重复
-    ws = sorted(float(s.width_px) for _, s in pairs)
-    max_gap = 0.25 * ws[len(ws) // 2]
-    alive = [True] * len(pairs)
-
-    def _rank(i: int):
-        b, s = pairs[i]
-        area = (s.bbox[2] - s.bbox[0]) * (s.bbox[3] - s.bbox[1])
-        return (1 if b.call_no else 0, 1 if b.title else 0, area)
-
-    for i in range(len(pairs)):
-        if not alive[i]:
-            continue
-        for j in range(i + 1, len(pairs)):
-            if not alive[j] or abs(pairs[j][1].x - pairs[i][1].x) >= max_gap:
-                continue
-            if _bbox_iou(pairs[i][1].bbox, pairs[j][1].bbox) <= 0.35:
-                continue
-            if _rank(j) > _rank(i):
-                alive[i] = False
-                break
-            alive[j] = False
-    pairs = [p for p, a in zip(pairs, alive) if a]
-
-    # ② 丢碎片
-    hs = sorted(float(s.bbox[3] - s.bbox[1]) for _, s in pairs)
-    med_h = hs[len(hs) // 2]
-    keep = [b for b, s in pairs
-            if not ((s.bbox[3] - s.bbox[1]) < 0.35 * med_h and not b.call_no and not b.title)]
-    return tuple(keep)
 
 
 def _shelf_levels(spines, height: int) -> int:
@@ -266,43 +187,46 @@ class SpineRecognizer:
             toks = tok_map.get(i, [])
             p = P.parse(toks, main_class)
             parsed.append((p, toks))
+
+        # ★ 主类自检（2026-11-07 现场）：调用方给的主类错了，整面 0 个分类号。
+        # 实测 17B 是 G 类、19B/20A 是 H 类，被按 J/I 读 → 每张 18~43 条读数、
+        # 有号 0 条；更糟的是 `H319.9` 去掉小数点正好是合法种次号 `H3199`，
+        # 于是"种次号读到了、分类号没有"。**按读到的东西纠正，不靠架号硬编码。**
+        main_class, switched = self._fix_main_class(parsed, main_class)
+        if switched:
+            parsed = [(P.parse(toks, main_class), toks) for _, toks in parsed]
+            log.warning("[主类] 先验错了 → 按读数改用 %s（本面 %d 本）",
+                        main_class, len(parsed))
+
+        for i, sp in enumerate(spines):
+            p, toks = parsed[i]
             if not (p.cls and p.cutter):       # 没读全的，把带往上挪一点再读一次
                 c2 = self._crop(sp, bgr, (0.50, 0.92), LABEL_MIN_SIDE, LABEL_MAX_SIDE)
                 if c2 is not None:
                     retry_idx.append(i)
                     retry_crops.append(c2)
 
-        # 整格止损（2026-11-07）：首趟就读不出几本的时候，重试和 CLAHE 都是白跑。
-        # 实测 `25A1-2`（1706×1279，30 本）：首趟 0/30，重试 30 本补回 **0**，
-        # CLAHE 30 本补回 **0** —— 两趟全废，一格从 5 秒拖到 15 秒。
-        # 这种图的根因是"拍远了 / 字太小 / 反光"，正解是重拍，不是再读两遍。
-        #
-        # 阈值 20% 很保守：`1处理` 23/33=70%、`2处理` 24/28=86%，
-        # 都不会被拦；只有"基本读不出来"的图才短接。
-        n_full = sum(1 for p, _ in parsed if p.cls and p.cutter)
-        hopeless = (len(spines) >= 8 and n_full < max(2, int(0.2 * len(spines))))
-
-        if hopeless:
-            _mark("整格止损 %d/%d 本" % (n_full, len(spines)))
-        else:
-            _retry_pages = R.read(retry_crops, profile=profile)
-            _mark("重试 %d本" % len(retry_crops))
-            for i, toks in zip(retry_idx, _retry_pages):
-                p_old, toks_old = parsed[i]
-                p_new = P.parse(toks, main_class)
-                parsed[i] = (P.Parsed(      # 只补缺的那一半，已读到的不被覆盖
-                    cls=p_old.cls or p_new.cls,
-                    cls_conf=p_old.cls_conf if p_old.cls else p_new.cls_conf,
-                    cutter=p_old.cutter or p_new.cutter,
-                    cutter_conf=p_old.cutter_conf if p_old.cutter else p_new.cutter_conf,
-                    volume=p_old.volume or p_new.volume,
-                    title=p_old.title or p_new.title,
-                    others=tuple(dict.fromkeys(p_old.others + p_new.others)),
-                ), toks_old + toks)
+        _retry_pages = R.read(retry_crops, profile=profile)
+        _mark("重试 %d本" % len(retry_crops))
+        for i, toks in zip(retry_idx, _retry_pages):
+            p_old, toks_old = parsed[i]
+            p_new = P.parse(toks, main_class)
+            parsed[i] = (P.Parsed(          # 只补缺的那一半，已读到的不被覆盖
+                cls=p_old.cls or p_new.cls,
+                cls_conf=p_old.cls_conf if p_old.cls else p_new.cls_conf,
+                cutter=p_old.cutter or p_new.cutter,
+                cutter_conf=p_old.cutter_conf if p_old.cutter else p_new.cutter_conf,
+                volume=p_old.volume or p_new.volume,
+                title=p_old.title or p_new.title,
+                others=tuple(dict.fromkeys(p_old.others + p_new.others)),
+                # "猜的"标记跟着号码走：谁提供号，就记谁的那份原文
+                cutter_guessed_from=(p_old.cutter_guessed_from if p_old.cutter
+                                     else p_new.cutter_guessed_from),
+            ), toks_old + toks)
 
         # ── 还没读全的，最后来一趟 CLAHE 增强（浅色书脊上的白标签靠它）──
         still = [i for i, (p, _) in enumerate(parsed) if not (p.cls and p.cutter)]
-        if still and not hopeless:
+        if still:
             clahe_crops = []
             for i in still:
                 c = self._crop(spines[i], bgr, LABEL_BAND, LABEL_MIN_SIDE, LABEL_MAX_SIDE)
@@ -319,9 +243,37 @@ class SpineRecognizer:
                     cutter=p_old.cutter or p_new.cutter,
                     cutter_conf=p_old.cutter_conf if p_old.cutter else p_new.cutter_conf,
                     volume=p_old.volume or p_new.volume,
-                title=p_old.title or p_new.title,
+                    title=p_old.title or p_new.title,
                     others=tuple(dict.fromkeys(p_old.others + p_new.others)),
+                    cutter_guessed_from=(p_old.cutter_guessed_from if p_old.cutter
+                                         else p_new.cutter_guessed_from),
                 ), toks_old + toks)
+
+        # ── 兜底：首位字母整个丢了的书（只剩 `57` 这种纯数字），
+        #    用**本格已读出的首字母**补回去（同一排的号通常同段）。
+        #    实测 23B-10-2 有一本只剩 `57`，整格其余号都以 J 开头 → 补成 J57。
+        #    本格一个号都没读出来时不补（没有上下文，补了就是随机）。
+        no_cut = [i for i, (p, _) in enumerate(parsed) if not p.cutter]
+        if no_cut:
+            heads = Counter(p.cutter[0] for p, _ in parsed
+                            if p.cutter and p.cutter[:1].isalpha())
+            hint = heads.most_common(1)[0][0] if heads else None
+            if hint:
+                for i in no_cut:
+                    p_old, toks = parsed[i]
+                    p_new = P.parse(toks, main_class, head_hint=hint)
+                    if p_new.cutter and not p_old.cutter:
+                        parsed[i] = (P.Parsed(
+                            cls=p_old.cls or p_new.cls,
+                            cls_conf=p_old.cls_conf if p_old.cls else p_new.cls_conf,
+                            cutter=p_old.cutter or p_new.cutter,
+                            cutter_conf=(p_old.cutter_conf if p_old.cutter
+                                         else p_new.cutter_conf),
+                            volume=p_old.volume or p_new.volume,
+                            title=p_old.title or p_new.title,
+                            others=tuple(dict.fromkeys(p_old.others + p_new.others)),
+                            cutter_guessed_from=p_new.cutter_guessed_from,
+                        ), toks)
 
         # ── 第二趟：书脊上部，专门读书名（低分辨率，只为"人核对时有线索"）──
         # CPU 上这一趟要占掉整格一半的时间（2026-11-04 实测），而书名不参与
@@ -342,7 +294,7 @@ class SpineRecognizer:
             self._to_book(sp, p, toks, titles.get(i, []),
                           keep_title=not _skip_title(profile))
             for i, (sp, (p, toks)) in enumerate(zip(spines, parsed)))
-        books = _tidy(books, spines)
+        books = self._drop_slivers(books, spines)
         code, bpx = self._cell_code(image)
         _mark("条码 %s" % (code or "无"))
 
@@ -367,6 +319,44 @@ class SpineRecognizer:
 
     # ── 内部 ────────────────────────────────────────────────
 
+    # 分类号的形状（不带主类约束）：用来从读数里投票选主类
+    _CLASS_SHAPE = re.compile(r"^([A-Z])\d{1,3}(?:\.\d{1,3})?(?:-\d{1,3})?$")
+
+    @classmethod
+    def _fix_main_class(cls, parsed, main_class: str):
+        """分类号命中率太低 = 主类先验错了，按**读到的字母**重选。
+
+        为什么不由调用方给准：主类来自"架号段"或"馆方清单"，两者都可能过时或缺失
+        （实测 4 楼 17~20 架是 G/H 类，而代码里只登记了"I 类 20~33 架"）。
+        读数本身是最硬的证据：一整面几十本书标都以 H 开头，主类就不可能是 J。
+
+        只在**明显不对**时才换（命中率 < 30% 且新主类足够集中），
+        否则一本读不出就换主类，会把好结果搞坏。
+        """
+        n = len(parsed)
+        if n == 0:
+            return main_class, False
+        hit = sum(1 for p, _ in parsed if p.cls)
+        if hit >= max(2, n * 0.3):
+            return main_class, False           # 命中率正常，不动
+
+        heads: Counter = Counter()
+        for _, toks in parsed:
+            for t in toks:
+                m = cls._CLASS_SHAPE.match(P.normalize(t.text))
+                if m:
+                    heads[m.group(1)] += 1
+        if not heads:
+            return main_class, False
+
+        best, cnt = heads.most_common(1)[0]
+        if best == main_class:
+            return main_class, False
+        # 新主类必须够集中（至少 3 段、且占全部候选的 40%），否则可能是噪声
+        if cnt < 3 or cnt < sum(heads.values()) * 0.4:
+            return main_class, False
+        return best, True
+
     def _segmenter(self) -> SpineSegmenter:
         if self._seg is None:
             self._seg = SpineSegmenter(self.model_path, imgsz=self._imgsz, conf=self._conf)
@@ -381,6 +371,26 @@ class SpineRecognizer:
         patch = X.band(up, band[0], band[1])
         flat = X.lay_flat(patch, ccw=True)     # 实测：CW 会把 1247.58 读成 425/24758
         return X.upscale(flat, min_side=min_side, max_side=max_side)
+
+    @staticmethod
+    def _drop_slivers(books: tuple[RecognizedBook, ...],
+                      spines: list) -> tuple[RecognizedBook, ...]:
+        """丢掉画面边缘那种"窄条假框"。
+
+        分割在图像边界上偶尔会给出一个只有 20~30px 宽的细条（实测 25A-3-2
+        最左边那个，宽 26px，而同图真书 65px）。它读不出任何字，会变成
+        复核页里一行"有书但什么都没有"的幽灵记录。
+
+        判据要**两个条件同时成立**才丢：宽度不到同图中位数的一半，
+        且**既没有索书号也没有书名**。真书再窄也会读到点东西（书名总有）。
+        """
+        if not books or not spines:
+            return books
+        widths = sorted(s.width_px for s in spines)
+        med = widths[len(widths) // 2]
+        keep = [b for b, s in zip(books, spines)
+                if not (s.width_px < 0.5 * med and not b.call_no and not b.title)]
+        return tuple(keep)
 
     @staticmethod
     def _pick_title(toks: list[P.Tok]) -> str | None:
@@ -412,7 +422,9 @@ class SpineRecognizer:
             volume=p.volume,
             title=(self._pick_title(title_toks) or p.title) if keep_title else None,
             fragments=frags,
-            alternatives=(),
+            # 种次号是**猜的**时，把修复前的原文放在这里（如 `JOOOL`）。
+            # 前端据此标「待确认」—— 猜的号可以参与对账，但绝不能显示成"正确"。
+            alternatives=((p.cutter_guessed_from,) if p.cutter_guessed_from else ()),
             # 这本书的 **mask 轮廓**（原图像素，沿书脊真实边缘的多边形）——
             # 复核页拿它画"就是这一本"，比外接矩形贴合，斜放的书也对。
             outline=tuple((float(px), float(py)) for px, py in sp.outline),
@@ -420,29 +432,10 @@ class SpineRecognizer:
 
     @staticmethod
     def _cell_code(image: bytes):
-        """层板条码。用现成的条码端口，不加载任何模型（亚秒级）。
-
-        2026-11-07：先只扫**图片下面 40%**，扫不到再退回全图。
-        格位码贴在本格下方那块层板上（实测 `1处理.jpg`：码中心距底边约 114px，
-        而本格高 2430 —— 只占底部 5%），可全图扫一遍要 0.9s，占整格的 8%。
-        有兜底，所以构图不同也不会漏读。
-        """
+        """层板条码。用现成的条码端口，不加载任何模型（亚秒级）。"""
         try:
             from ..barcode import ZxingBarcodeReader
-            reader = ZxingBarcodeReader()
-            img = _decode(image)
-            if img is not None:
-                h = img.shape[0]
-                strip = img[int(h * 0.60):, :]
-                ok, enc = cv2.imencode(".jpg", strip,
-                                       [int(cv2.IMWRITE_JPEG_QUALITY), 95])
-                if ok:
-                    codes = [h2 for h2 in reader.read(enc.tobytes())
-                             if len(h2.text) >= 6 and "-" in h2.text]
-                    if codes:
-                        last = max(codes, key=lambda h2: h2.y)
-                        return last.text, int(round(last.width))
-            hits = reader.read(image)
+            hits = ZxingBarcodeReader().read(image)
         except Exception:                      # noqa: BLE001
             return None, None
         codes = [h for h in hits if len(h.text) >= 6 and "-" in h.text]
