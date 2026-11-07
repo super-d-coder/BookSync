@@ -146,6 +146,13 @@ class RecognizedCell:
             out.append("条码太小（%dpx），这张图可能拍远了" % self.barcode_px)
         if self.orphans:
             out.append("有 %d 段文字没能归到书上，需人工确认" % len(self.orphans))
+        # 2026-11-07 加：整格几乎读不出号时，别再让人一行行去补 —— 先说清是图的问题。
+        # 实测 25A1-2（1706×1279，30 本）首趟 0/30，重试和 CLAHE 各补 0，
+        # 根因是"拍远了 / 字太小 / 反光"，正解是重拍。
+        n = len(self.books)
+        if n >= 8 and self.n_complete < max(2, int(0.2 * n)):
+            out.append("这一格 %d 本里只读出 %d 个完整索书号 —— "
+                       "多半是拍远了/字太小/反光，建议重拍" % (n, self.n_complete))
         return tuple(out)
 
 

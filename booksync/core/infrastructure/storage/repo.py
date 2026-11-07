@@ -176,10 +176,41 @@ class SqliteScanRepository:
         "同一个事务"是**真的原子**：不是三条各自 commit 的语句，
         而是整段拿住连接锁（`_atomic`）。两个线程曾同时在写同一个 sqlite 连接，
         中间一次 commit 就能把"旧结果已降级、新结果还没落"的中间态提交出去。
+
+        ★ 2026-11-07：**重拍不再无条件顶掉上一次**。
+        新结果"读出完整索书号"的本数比旧结果少时，旧的保持 `done`、
+        新的标 `superseded` 并写明原因（读数不落库）。
+        现场重拍多半是因为上一张漏书/模糊，但第二次经常拍得更差 ——
+        差的那次把好的顶掉之后，这一格就只剩垃圾；新读数还可能指向别的格，
+        整格直接变空（HANDOFF §5 记过这个例子）。
         """
         scan = self.get(scan_id)
         if scan is None:
             raise ValueError(f"scan_id={scan_id} 不存在")
+
+        prev = self.conn.execute(
+            "SELECT scan_id FROM scans WHERE round_id=? AND cell_id=?"
+            " AND status='done' AND scan_id<>? ORDER BY scan_id DESC LIMIT 1",
+            (scan.round_id, scan.cell_id, scan_id)).fetchone()
+        if prev is not None:
+            new_full = sum(1 for o in observations if o.cls_raw and o.cutter_raw)
+            old_full = int(self.conn.execute(
+                "SELECT count(*) FROM observations WHERE scan_id=?"
+                " AND cls_raw IS NOT NULL AND cls_raw<>''"
+                " AND cutter_raw IS NOT NULL AND cutter_raw<>''",
+                (int(prev[0]),)).fetchone()[0])
+            if new_full < old_full:
+                with _atomic(self.conn):
+                    self.conn.execute(
+                        "UPDATE scans SET status='superseded', locked_at=NULL,"
+                        " reject_reasons=? WHERE scan_id=?",
+                        (self._reasons_json([RejectReason(
+                            RejectCode.WORSE_RETAKE,
+                            f"这次读出 {new_full} 个完整索书号，上一次是 {old_full} 个 ——"
+                            f" 已保留上一次的结果。若这次确实更准（比如书被拿走了），"
+                            f"请在复核页手动处理这一格。")]), scan_id))
+                return
+
         with _atomic(self.conn):
             # ① 同轮同格里旧的 done 退位（先做：它开启事务）
             self.conn.execute(
@@ -528,6 +559,9 @@ class SqliteScanRepository:
         为什么不去重：同一格有复本（同索书号多本）是正常的，合并就等于
         把"这格有 3 本一样的书"改写成"有 1 本"。这张表是给人拿去架上核对的，
         不是做种数统计 —— 种数统计走 `readings_of_side`。
+
+        "不去重"说的是**复本**；同一格的**多次拍摄**只取最近一次，
+        两条口径别混（见下面 WHERE 里的注释）。
         """
         rows = self.conn.execute(
             "SELECT k.stack_no || sd.code AS side_code,"
@@ -556,14 +590,22 @@ class SqliteScanRepository:
             "                     WHERE r2.type = 'revoke' AND r2.revokes = a4.action_id)"
             "   ORDER BY a4.action_id DESC LIMIT 1)"
             " WHERE s.round_id = ?"
-            # 正常读完的 + **格号有争议但读数已经在的**（CELL_CONFLICT）。
-            # 后者是负责人 2026-11-05 定的口径："只要读到了就算一本书" ——
-            # 它暂时不参与对账（不知道算哪一格），但清单里必须看得见，
-            # 否则人回电脑前不知道还有几张没安置。
-            # superseded 不算：那是被重拍顶掉的旧结果，导出去就是重复计数。
-            "   AND (s.status = 'done'"
-            "        OR (s.status = 'rejected' AND EXISTS ("
-            "              SELECT 1 FROM observations o2 WHERE o2.scan_id = s.scan_id)))"
+            # **一个格只导一份**：同一格先后拍过好几次时，只取最近一次完成的拍摄。
+            # 旧的那份（含 superseded）一行都不出 —— 否则清单里同一格会出现好几套
+            # 互相矛盾的读数，人拿着表没法核对。（主人 2026-11-05 定）
+            #
+            # 注意 `reject()` 会把 cell_id 置空，所以带 cell_id 的 rejected 拍摄
+            # 根本走不到这条 SQL 里 —— 想让"格号有争议但读到了"的书进清单，
+            # 得先给它一个可用的格号（manual_cell_id），那是另一件事。
+            "   AND s.scan_id = (SELECT MAX(s2.scan_id) FROM scans s2"
+            "                    WHERE s2.round_id = s.round_id"
+            "                      AND s2.cell_id = s.cell_id"
+            "                      AND s2.status = 'done')"
+            # 检测到书脊、但一个字都没读出来的，**不算一本书**（主人 2026-11-05 定）：
+            # 它在清单里就是一行空行，谁也看不出那是什么。要的是"至少读出了
+            # 索书号的某一截"。真正读不出的书由复核页标「读不出」，不靠这里兜。
+            "   AND (TRIM(COALESCE(o.cls_raw, '')) <> ''"
+            "        OR TRIM(COALESCE(o.cutter_raw, '')) <> '')"
             "   AND (? IS NULL OR k.stack_no || sd.code = ?)"
             " ORDER BY k.stack_no, sd.code, c.col_no, c.row_no, o.x, o.obs_id",
             (round_id, side_code, side_code))

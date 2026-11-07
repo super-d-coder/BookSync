@@ -3,14 +3,18 @@
 
 它不做判断、不写数据、不改状态。所有 SQL 在仓库层，这里只做组装。
 """
+import logging
 from typing import Optional, Tuple
 
-from ..adapter.port import ILocationRepository, IScanRepository
+from ..adapter.port import (ILocationRepository, IScanRepository,
+                            ITitleLookupPort)
 from ..model.entity import Cell
 from ..model.enums import ActionType
 from ..model.view import (CellRowView, GridView, RoundView, ScanDetailView,
                           ScanStats, ScanView)
 from ....types.exception import NotFoundError
+
+log = logging.getLogger(__name__)
 
 
 def cell_state(s) -> str:
@@ -47,9 +51,11 @@ def cell_state(s) -> str:
 
 
 class QueryService:
-    def __init__(self, scans: IScanRepository, locations: ILocationRepository):
+    def __init__(self, scans: IScanRepository, locations: ILocationRepository,
+                 titles: Optional[ITitleLookupPort] = None):
         self.scans = scans
         self.locations = locations
+        self.titles = titles
 
     def field_checks(self, round_id: int, side: Optional[str] = None,
                      page: int = 1, page_size: int = 30, include_resolved: bool = False) -> dict:
@@ -250,8 +256,20 @@ class QueryService:
                     side_code: Optional[str] = None) -> list:
         """识别清单：一本一行，给 CSV 导出。
 
-        **不做任何去重**：复本是真实存在的，同一格两本 `I247.57/Z318`
-        就是两本书。去掉一本，人拿着表去架子上核对就会以为少了一本。
+        **复本不去重**：同一格两本 `I247.57/Z318` 就是两本书，去掉一本，
+        人拿着表去架子上核对就会以为少了一本。
+
+        **同一格的多次拍摄只出一份**（取最近一次 done 的那份）——
+        这条在仓库层用 SQL 保证，见 `export_readings`。
+
+        **检测到书脊但一个字没读出来的不进清单**（仓库层过滤）：那种行
+        只有面/格/序号，看起来就是空行，人也没法核对。
+
+        书名的两个来源，按可信度依次取：
+          ① 引擎从书脊带读到的原文（`title_raw`）；
+          ② 引擎没读到 → 拿索书号去馆藏清单反查（`ITitleLookupPort`）。
+             查不到、或一号多名（多卷书没读出卷次）**一律留空**，不猜 ——
+             宁可让人去架子看一眼，也不要给一个错书名。
 
         `seq` 是格内序号（按 x 从左到右），不是全表行号 —— 现场是"这一格
         第 3 本"，不是"第 1287 行"。
@@ -265,14 +283,16 @@ class QueryService:
             seq += 1
             cls = (r.get("cls_raw") or "").strip()
             cut = (r.get("cutter_raw") or "").strip()
+            vol = (r.get("volume_raw") or "").strip()
+            title = (r.get("title_raw") or "").strip() or self._title_for(cls, cut, vol)
             out.append({
                 "side_code": str(r["side_code"]),
                 "cell_code": code,
                 "col": int(r["col_no"]), "row": int(r["row_no"]), "seq": seq,
                 "call_no": f"{cls}/{cut}" if cut else cls,
                 "cls": cls, "cutter": cut,
-                "volume": (r.get("volume_raw") or "").strip(),
-                "title": (r.get("title_raw") or "").strip(),
+                "volume": vol,
+                "title": title,
                 "source": str(r.get("source") or "ocr"),
                 "scan_status": str(r.get("scan_status") or "done"),
                 "corrected": (r.get("corrected") or "").strip(),
@@ -282,6 +302,24 @@ class QueryService:
                 "operator": str(r.get("operator") or ""),
             })
         return out
+
+    def _title_for(self, cls: str, cutter: str, volume: str) -> str:
+        """引擎没读到书名时，用馆藏清单按索书号反查。
+
+        三种情况返回空：没有清单、号不全（缺分类号或种次号 —— 只凭分类号
+        查出来的是碰运气）、一号多名（多卷书没读卷次）。
+        清单读不了（文件缺列 / 环境没装 calamine）时只报一次日志，之后照常跑，
+        不能让一个书名把整个导出搞挂。
+        """
+        if not self.titles or not cls or not cutter:
+            return ""
+        try:
+            return (self.titles.title_of_parts(cls, cutter, volume) or "").strip()
+        except Exception:                     # noqa: BLE001
+            log.warning("题名反查不可用，书名留空（清单文件或依赖有问题）",
+                        exc_info=True)
+            self.titles = None
+            return ""
 
     # ── 内部 ────────────────────────────────────────────────
 

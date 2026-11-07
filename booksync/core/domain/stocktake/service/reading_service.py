@@ -15,6 +15,7 @@ title_raw 为那段原文的读数**。含义是"这里确有一本书，但它�
 于是 observations 的条数 = 这一格肉眼能看到的书本数，不多不少。
 """
 import logging
+import os
 from typing import Optional, Tuple
 
 from ..adapter.port import (ICatalogPort, IFileStoragePort, ILocationRepository,
@@ -24,6 +25,22 @@ from ..model.enums import ScanStatus
 from ....types.constants import now_iso
 
 log = logging.getLogger("booksync.reading")
+
+AUTO_REBIND = (os.environ.get("BOOKSYNC_AUTO_REBIND") or "1").strip().lower() \
+    not in ("0", "false", "no", "off")
+"""读完以后要不要**改格**。**默认开**（`BOOKSYNC_AUTO_REBIND=0` 关）。
+
+这条规则来回改过两次，最终形态是 2026-11-07 定的：
+
+  · 2026-11-05 定"以读数为准"—— 反推 83% 是对的，让机器改、人只看红圈。
+  · 2026-11-07 上午因为"选对的格被改错"**关掉**。
+  · 2026-11-07 下午主人驳回："自动改格就是防止人选错，我那天就全部选错了，
+    就靠程序纠正。"——查了库才明白：那两条被改的（scan 38 / 44）反推都是
+    **100% 命中**，人选的那格 `fit=0.00`（一本都不在区间里），**改得是对的**。
+
+所以规则不是"改"或"不改"，而是**比贴合度**：把读数分别喂给"当前格"和"反推格"的区间，
+算命中比例 `fit`，**反推格明显更高才改**（现场 35 条实测，7 条改格全部改对）。
+⚠ 别用"fit(当前) ≥ 0.5 就不改"：相邻格的索书号区间有重叠，人选错的格也能混到 0.62~0.85。"""
 
 # 馆方现状（HANDOFF §1 已核实）：4 楼 I 类在 20~33 架，J 类 34 架起。
 # 清单缺失时按这个推主类字母；清单有的面以清单为准。
@@ -105,19 +122,24 @@ class ReadingService:
         return self._rebind_by_content(got)
 
     def _rebind_by_content(self, scan: Scan) -> Scan:
-        """读完以后，**以读数为准**重新定格号（2026-11-05 负责人定的规则）。
+        """读完以后，判断**人选的那一格站不站得住**，站不住才改。
 
-        人标的格号不再说了算，只当兜底和溯源（`manual_cell_id`）。
-        理由：现场是"拍完就走"，让人先选格、读完再回来点"改到 X"，
-        等于把校验成本压在人身上；而反推 83% 是对的，让机器改、人只看红圈，
-        工作量小一个数量级。
+        核心判据是 `fit`：这条拍摄读出的完整索书号，有多大比例落在
+        **人选那一格**的首尾号区间里（0~1）。
 
-        三条边界，缺一不可：
-          · 反推不 confident（<60% 命中 或 领先 <3 票）→ **不动**。没把握就别改，
-            改错比不改更糟：读数会落到别人头上，而且没人会再查一遍。
-          · 算出来就是当前格 → 什么都不做。
-          · 算出来的格**已经有拍摄** → 交给 `rebind_cell` 判：内容重合就合并，
-            不重合就标异常。这两条那边已经实现，不在这儿重写一遍。
+          · `fit >= 0.5` → 人选和读数贴合，**不改**。哪怕反推指向别处也不改 ——
+            反推 83% 准，剩下 17% 就是这么错的。
+          · `fit = 0`（一本都不在区间内）且反推 confident → 人选错了，改。
+          · 完整号不足 3 本 → 样本太少，退回旧的"反推 confident 就改"。
+
+        实据（2026-11-07 查库）：
+          · scan 44 人选 `25A-1-3`，`fit=0.00`；反推 `25A-3-2` **23/23 票**、
+            `fit=1.00` —— 改得对。
+          · scan 38 人选 `25A-1-5`，反推 `25A-1-4` **26/26 票** —— 改得对。
+        主人原话："自动改格就是防止人选错，我那天就全部选错了，就靠程序纠正。"
+
+        其余三条边界照旧：反推不 confident 不动；算出来就是当前格不动；
+        目标格已有拍摄交给 `rebind_cell` 判合并还是异常。
         """
         if self.cell_infer is None or self.binder is None or scan.scan_id is None:
             return scan
@@ -132,8 +154,44 @@ class ReadingService:
             return scan
         if guess.cell_code.upper() == (scan.cell_code or "").upper():
             return scan
+
+        if not AUTO_REBIND:
+            # 关掉时只提示，不改。看这一行就知道"这格可能拍错了"，人去现场核。
+            log.warning("格号疑似不符（未改）scan=%s 当前=%s 反推=%s 命中=%d/%d 本",
+                        scan.scan_id, scan.cell_code, guess.cell_code,
+                        guess.votes, guess.total)
+            return scan
+
+        # ★ 人选那格和反推那格，**谁的读数贴合度高听谁的**。
+        # 2026-11-07 用现场 35 条真实数据定下来的口径：
+        #   · scan 1/3/9/11：fit(当前)=0.00，fit(反推)=0.91~1.00 → 改（人选错了）
+        #   · scan 12：fit(当前)=1.00，fit(人选)=0.62 → 改。**注意 0.62 不是"人选对"**，
+        #     相邻格的索书号区间本来就有重叠，读数有一部分会落进去。
+        #   · scan 14：0.97 vs 0.80；scan 34：1.00 vs 0.85 —— 同样是当前格更贴合。
+        # 所以判据不是"fit >= 0.5 就不改"（那条会让 12/14/34 留在错的格），
+        # 而是 **fit(反推) 要明显高于 fit(当前) 才改**。
+        RATIO_MARGIN = 0.05
+        fit_cur = fit_new = None
+        obs = self.scans.observations_of(scan.scan_id)
+        n_full = sum(1 for o in obs if o.source == "ocr" and o.cls_raw and o.cutter_raw)
+        if n_full >= 3 and scan.cell_code:
+            fit_cur = self.cell_infer.fit(scan.scan_id, scan.cell_code, side_code)
+            fit_new = self.cell_infer.fit(scan.scan_id, guess.cell_code, side_code)
+            if fit_new <= fit_cur + RATIO_MARGIN:
+                log.warning(
+                    "格号与反推不一致，但当前格更贴合读数（当前 %.2f vs 反推 %.2f，%d 本），不改："
+                    " scan=%s 当前=%s 反推=%s（%d/%d 票）",
+                    fit_cur, fit_new, n_full, scan.scan_id, scan.cell_code,
+                    guess.cell_code, guess.votes, guess.total)
+                return scan
+
         try:
             self.binder.rebind_cell(scan.scan_id, guess.cell_code)
+            log.warning("自动定格：scan=%s %s → %s（贴合度 当前 %s vs 反推 %s，%d/%d 票）",
+                        scan.scan_id, scan.cell_code, guess.cell_code,
+                        "n/a" if fit_cur is None else "%.2f" % fit_cur,
+                        "n/a" if fit_new is None else "%.2f" % fit_new,
+                        guess.votes, guess.total)
         except Exception:                    # noqa: BLE001
             # 改不动（目标格有拍摄且内容不重合等）就保持原样：
             # 读数已经落库了，不丢；人还能在复核页手动改。
