@@ -1,0 +1,6 @@
+# Windows 脚本必须 CRLF。
+# 实测：LF 换行的 .bat 会被 cmd 的批处理解析器当成"半行"，表现为
+# 从文件中段开始执行、命令名被截断（'ttps:' 不是内部或外部命令）。
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.cmd text eol=crlf

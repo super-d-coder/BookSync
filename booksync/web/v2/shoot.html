@@ -400,6 +400,21 @@ document.getElementById('btnRetake').addEventListener('click', () => {
   pendingBlob = null;
 });
 
+/* ── 这一格是哪一格（没有条码的架子靠它）────────────────
+   2026-11-07：加 URL 参数。`shoot.html?cell=34B-5-2` 或 `?side=34B&cell=34B-5-2`。
+   背景：现场要测的架子**全都没贴层板条码**，而上传以前只发图、不发格号，
+   于是每一张都被判 "没读到层板条码" 拒收。有了这两个参数，人给的格号就是结论
+   （后端有条码时仍以条码为准，不一致会标冲突）。
+   ⚠ 现在**没有自动前进** —— 每换一格要改一次 URL。做选面 UI 是另一件事。 */
+const QS = new URLSearchParams(location.search);
+const CELL_CODE = (QS.get('cell') || '').trim().toUpperCase();
+const SIDE_CODE = (QS.get('side') || '').trim().toUpperCase();
+if (CELL_CODE) {
+  const g = document.getElementById('guide');
+  if (g) g.textContent = '当前格：' + CELL_CODE;
+  document.title = '拍摄 · ' + CELL_CODE;
+}
+
 /* ── 使用这张：上传识别 ───────────────────────────── */
 document.getElementById('btnUse').addEventListener('click', async () => {
   if (!pendingBlob) return;
@@ -409,7 +424,10 @@ document.getElementById('btnUse').addEventListener('click', async () => {
   document.getElementById('busyText').textContent = '识别中…（约 10 秒）';
 
   try {
-    const r = await API.createCapture(pendingBlob);
+    const r = await API.createCapture(pendingBlob, {
+      manualCode: CELL_CODE || undefined,
+      sideCode: SIDE_CODE || undefined,
+    });
     stopCamera();
 
     if (r.status === 'rejected') {
@@ -419,7 +437,7 @@ document.getElementById('btnUse').addEventListener('click', async () => {
       return;
     }
     // 识别完成 → 进格位详情
-    location.href = `detail.html?cell=${encodeURIComponent(r.cell_id || '34B-5-2')}`;
+    location.href = `detail.html?cell=${encodeURIComponent(r.cell_id || CELL_CODE || '')}`;
   } catch (err) {
     busy.classList.remove('show');
     btn.disabled = false;

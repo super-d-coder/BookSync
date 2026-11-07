@@ -604,10 +604,19 @@ window.API = (() => {
   //    注意：我们的提交**只解条码 + 入队**，识别在后台线程跑。
   //    所以 books_total 恒为 0 —— 这是异步，不是失败。
   // ══════════════════════════════════════════════════════════
-  async function createCapture(blob) {
+  async function createCapture(blob, opts) {
     if (MODE === 'mock') return mockCreateCapture(blob);
+    const o = opts || {};
     const fd = new FormData();
     fd.append('image', blob, 'cell.jpg');
+    // 2026-11-07：**没有条码的架子全靠人给格号**。
+    // 以前这里只传图，于是没条码的格一律被判 NO_BARCODE 拒收 ——
+    // 而现场要测的那批架子压根没贴条码。manual_code 就是"我拍的这一格"，
+    // 后端会拿它当格号（有条码时仍以条码为准，两者不一致会被标成冲突）。
+    if (o.manualCode) fd.append('manual_code', o.manualCode);
+    // side_code = 界面选的那一面（如 34B）。后端用它挡"格号不属于这个面"，
+    // 这是没条码时唯一的硬约束（前端下拉挡不住手打和脚本）。
+    if (o.sideCode) fd.append('side_code', o.sideCode);
     const r = await fetch(BASE + '/scans', { method: 'POST', body: fd });
     let d = null;
     try { d = await r.json(); } catch (e) { d = null; }

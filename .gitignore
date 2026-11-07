@@ -34,3 +34,6 @@ Thumbs.db
 # 自己人看的交接文档，不上传
 /HANDOVER.md
 .venv/
+
+# 离线依赖包（约 150MB，按目标机 Python 版本现场生成，不入库）
+/deploy/wheels/

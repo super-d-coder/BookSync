@@ -1,0 +1,28 @@
+# BookSync 部署机依赖（只有 CPU 的机器用这一份）
+#
+# 和 requirements.txt 的区别：**不装 paddle / paddleocr / pytest**。
+# 默认 OCR 后端是 onnx（rapidocr + onnxruntime），部署机上完全用不到 paddle，
+# 少装 1GB 出头，也少一个装崩的点。
+#
+# 装法（装到项目内的 .venv，不要装到系统 Python）：
+#     .venv\Scripts\python.exe -m pip install -r requirements-deploy.txt
+#
+# 没网就先在别的电脑上跑 deploy\打包离线依赖.bat，把 deploy\wheels 一起拷过来。
+
+# ── Web ──
+fastapi>=0.110
+uvicorn[standard]>=0.27
+python-multipart>=0.0.9
+
+# ── 图像与条码 ──
+opencv-python>=4.9
+zxing-cpp>=2.2
+
+# ── 读馆方 Excel（对账分母 + 书名反查）──
+python-calamine>=0.2
+
+# ── 书脊分割（weights/spine_seg.onnx）──
+onnxruntime>=1.16
+
+# ── 默认 OCR 后端（纯 CPU，包内自带 PP-OCRv6 small 模型，不联网）──
+rapidocr>=3.0
