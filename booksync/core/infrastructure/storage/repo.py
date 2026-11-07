@@ -17,7 +17,8 @@ from typing import List, Optional, Sequence, Tuple
 from ...domain.stocktake.model.entity import (Action, Cell, Observation,
                                               RejectReason, Round, Scan)
 from ...domain.stocktake.model.enums import ActionType, RejectCode, ScanStatus
-from ...domain.stocktake.model.valobj import CellSnapshot, SideInfo, SideReading
+from ...domain.stocktake.model.valobj import (CellSnapshot, SeenText, SideInfo,
+                                              SideReading)
 from ...types.exception import DuplicateImageError, InvalidInputError
 
 
@@ -38,6 +39,37 @@ def _atomic(conn: sqlite3.Connection):
     except Exception:
         conn.rollback()
         raise
+
+
+def _frags_to_json(frags) -> Optional[str]:
+    """书读到的全部文字 → JSON `[[x,text,score],...]`。
+
+    不存空数组：NULL 和 `[]` 在语义上都是"没有原文可看"，
+    统一成 NULL，省得前端要判两种"空"。
+    """
+    if not frags:
+        return None
+    return json.dumps([[round(f.x, 1), f.text, round(f.score, 3)] for f in frags],
+                      ensure_ascii=False)
+
+
+def _frags_from_json(s: Optional[str]) -> Tuple:
+    """JSON → SeenText 元组。坏数据（被手改过 / 老格式）退回空元组，不炸整次查询。"""
+    if not s:
+        return ()
+    try:
+        raw = json.loads(s)
+    except (ValueError, TypeError):
+        return ()
+    out = []
+    for item in raw if isinstance(raw, list) else []:
+        if isinstance(item, (list, tuple)) and len(item) >= 2:
+            try:
+                out.append(SeenText(x=float(item[0]), text=str(item[1]),
+                                    score=float(item[2]) if len(item) > 2 else 0.0))
+            except (TypeError, ValueError):
+                continue
+    return tuple(out)
 
 
 # ══════════════════════════════════════════════════════════
@@ -72,20 +104,42 @@ class SqliteLocationRepository:
         return int(self.conn.execute("SELECT COUNT(*) FROM cells").fetchone()[0])
 
     def list_sides(self) -> Tuple[SideInfo, ...]:
+        rows = self.conn.execute(self._SIDE_SQL + " ORDER BY k.stack_no, s.code").fetchall()
+        return tuple(self._to_side(r) for r in rows)
+
+    def side_by_code(self, side_code: str) -> Optional[SideInfo]:
+        """按 `17B` 查一个面。查不到返回 None（不抛 NotFound —— 那是业务层的判断）。"""
+        code = (side_code or "").strip().upper()
+        if not code:
+            return None
+        # 用 HAVING 过滤（GROUP BY 之后），直接写表达式而不是别名 ——
+        # 别名在 HAVING 里的可用性依赖 SQLite 的扩展行为，表达式没有这个疑问。
         rows = self.conn.execute(
-            "SELECT k.stack_no || s.code AS side_code, k.stack_no, s.code,"
-            "       f.floor, COUNT(c.cell_id) AS n"
-            " FROM sides s"
-            " JOIN stacks k ON k.stack_id = s.stack_id"
-            " LEFT JOIN cells c ON c.side_id = s.side_id"
-            " LEFT JOIN floors f ON f.floor = k.floor"
-            " GROUP BY s.side_id"
-            " ORDER BY k.stack_no, s.code")
-        return tuple(SideInfo(side_code=str(r["side_code"]),
-                              stack_no=int(r["stack_no"]),
-                              side=str(r["code"]),
-                              floor=int(r["floor"]) if r["floor"] is not None else None,
-                              cells_total=int(r["n"])) for r in rows)
+            self._SIDE_SQL + " HAVING k.stack_no || s.code = ?", (code,)).fetchall()
+        return self._to_side(rows[0]) if rows else None
+
+    # 面的公共查询体。**列顺序是契约**：`_to_side` 按位置读，不依赖列名 ——
+    # 实测线上出现过同一行按列名取值报 `IndexError: tuple index out of range`，
+    # 而同一份代码在本地连跑三次都正常。返回的是 sqlite3.Row 还是别的行对象
+    # 不该由业务代码去猜；位置索引对两种都成立（SQL 列序就在下面这 5 个）。
+    _SIDE_SQL = (
+        "SELECT k.stack_no || s.code AS side_code, k.stack_no, s.code,"
+        "       f.floor, COUNT(c.cell_id) AS n"
+        " FROM sides s"
+        " JOIN stacks k ON k.stack_id = s.stack_id"
+        " LEFT JOIN cells c ON c.side_id = s.side_id"
+        " LEFT JOIN floors f ON f.floor = k.floor"
+        " GROUP BY s.side_id")
+
+    @staticmethod
+    def _to_side(r) -> SideInfo:
+        vals = tuple(r)                     # Row 和 tuple 都能这么取
+        side_code, stack_no, side, floor, n = vals[:5]
+        return SideInfo(side_code=str(side_code),
+                        stack_no=int(stack_no),
+                        side=str(side),
+                        floor=int(floor) if floor is not None else None,
+                        cells_total=int(n))
 
     @staticmethod
     def _to_cell(row: sqlite3.Row) -> Cell:
@@ -153,7 +207,19 @@ class SqliteScanRepository:
             "SELECT s.*, c.code AS cell_code FROM scans s"
             " LEFT JOIN cells c ON c.cell_id = s.cell_id"
             " WHERE s.scan_id=?", (scan_id,)).fetchone()
-        return self._to_scan(row) if row else None
+        if row is None:
+            return None
+        # 2026-11-07：扫到过一条 `TypeError: int() argument ... not 'NoneType'`，
+        # 栈落在 `_to_scan` 的 `int(row["scan_id"])`。可这列是主键、不可能为空，
+        # 开发库也复现不出来 —— 说明是**某一行数据真的缺 scan_id**（或者是别的
+        # 查询把行喂错了）。这里把整行打出来，下次一看就知道是哪条：
+        #     [scan] 缺 scan_id 的行：{'round_id': …, 'image_path': …}
+        # 同时**返回 None（→404）而不是 500** —— 一条脏行不该让整个详情页崩掉。
+        if "scan_id" not in row.keys() or row["scan_id"] is None:
+            log.error("scan 行缺 scan_id（查询 id=%r）：%s", scan_id,
+                      dict(zip(row.keys(), tuple(row))))
+            return None
+        return self._to_scan(row)
 
     def find_by_sha(self, round_id: int, sha256: str) -> Optional[Scan]:
         row = self.conn.execute(
@@ -220,12 +286,14 @@ class SqliteScanRepository:
             # ② 落读数
             self.conn.executemany(
                 "INSERT INTO observations(scan_id, x, cls_raw, cls_conf,"
-                " cutter_raw, cutter_conf, volume_raw, title_raw, alternatives, outline)"
-                " VALUES(?,?,?,?,?,?,?,?,?,?)",
+                " cutter_raw, cutter_conf, volume_raw, title_raw, alternatives, outline,"
+                " fragments)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                 [(scan_id, o.x, o.cls_raw, o.cls_conf, o.cutter_raw,
                   o.cutter_conf, o.volume_raw, o.title_raw,
                   json.dumps(list(o.alternatives), ensure_ascii=False) or None,
-                  json.dumps([list(p) for p in o.outline]) if o.outline else None)
+                  json.dumps([list(p) for p in o.outline]) if o.outline else None,
+                  _frags_to_json(o.fragments))
                  for o in observations])
             # ③ 本条完成
             self.conn.execute(
@@ -327,6 +395,8 @@ class SqliteScanRepository:
             # 老数据 / real 引擎没有四边形 → 空元组，前端按"画不了"处理
             outline=tuple((float(p[0]), float(p[1]))
                           for p in json.loads(r["outline"] or "[]")),
+            # 老数据这一列是 NULL（那时读到了也没落）→ 空元组，前端降级
+            fragments=_frags_from_json(r["fragments"]),
         ) for r in rows)
 
     def add_observation(self, scan_id: int, x: float,
@@ -604,8 +674,13 @@ class SqliteScanRepository:
             # 检测到书脊、但一个字都没读出来的，**不算一本书**（主人 2026-11-05 定）：
             # 它在清单里就是一行空行，谁也看不出那是什么。要的是"至少读出了
             # 索书号的某一截"。真正读不出的书由复核页标「读不出」，不靠这里兜。
+            #
+            # 例外（2026-11-07）：复核页「看不清 · 待核查」补的书（`source='manual'`）
+            # 一个字都没有，但那是**人确认过"这有一本书"**，性质跟机器没读到不同。
+            # 把它滤掉，清单的本数就和界面/对账对不上，第二趟也没法拿着表去补号。
             "   AND (TRIM(COALESCE(o.cls_raw, '')) <> ''"
-            "        OR TRIM(COALESCE(o.cutter_raw, '')) <> '')"
+            "        OR TRIM(COALESCE(o.cutter_raw, '')) <> ''"
+            "        OR o.source = 'manual')"
             "   AND (? IS NULL OR k.stack_no || sd.code = ?)"
             " ORDER BY k.stack_no, sd.code, c.col_no, c.row_no, o.x, o.obs_id",
             (round_id, side_code, side_code))

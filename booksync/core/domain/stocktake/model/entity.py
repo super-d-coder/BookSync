@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Optional, Tuple
 
 from .enums import ActionType, RejectCode, ScanStatus
+from .valobj import SeenText
 
 
 @dataclass(frozen=True)
@@ -124,6 +125,19 @@ class Observation:
     `spine` 引擎由 mask 轮廓简化而来（通常 4~20 个点，**不保证 4 个**）；
     `real` 引擎结构上给不出 → 空元组。**前端必须能降级**，不许假设它一定在。
     界面用它把"当前这一本"照着轮廓描出来，替代以前那套 0.74/0.855 的经验值。
+    """
+
+    fragments: Tuple[SeenText, ...] = ()
+    """这本书**读到的全部文字**，原文照存，含没能拼进 `cls_raw`/`cutter_raw` 的。
+
+    为什么要有（2026-11-07，实测 23B-10-2）：一本书的种次号如果被读成 `JOOOL`
+    （真值 `J000L`，OCR 把 0 认成了 O），格式规则不认它，于是这本就只剩分类号、
+    界面显示"读不出种次号"。可**引擎明明读到了、还读了三次**（score 0.96~0.98）——
+    人看不到，就会以为系统没看见。
+
+    **它不参与任何自动判断**：不进 `call_no`、不参与对账、不参与错架判定。
+    唯一用途是复核页摊开给人看，人一眼认出 "哦这是 J000L"，点一下走「改号」。
+    引擎换实现时给不出就留空，前端必须降级成原来的样子。
     """
 
     @property

@@ -13,6 +13,17 @@
 但它也不该伪装成一本书。所以约定：**orphans 落成一条 cls_raw 为空、
 title_raw 为那段原文的读数**。含义是"这里确有一本书，但它的索书号没读出来"。
 于是 observations 的条数 = 这一格肉眼能看到的书本数，不多不少。
+
+关于 fragments 的落法（2026-11-07 补）
+------------------------------------
+书**读不全**的时候，引擎往往已经把该读的都读到了，只是形状不合规则
+（实测 23B-10-2：真值 `J000L`，三次重试都读成 `JOOOL`，只有 `O`/`0` 之差）。
+以前这些原文只活在引擎内存里 —— `Observation` 没有这个字段，落库时直接丢掉，
+界面上就是"只有分类号、种次号读不出"，人以为系统没看见。
+
+现在**原样落库**（`fragments`），只给人看，不参与任何判定。
+这条不做，同类问题的复盘就只能靠"重跑引擎 + 裁图肉眼比对"——2026-11-07
+就是这么查的，花了半小时才确认"不是没读到，是没告诉人"。
 """
 import logging
 import os
@@ -42,9 +53,21 @@ AUTO_REBIND = (os.environ.get("BOOKSYNC_AUTO_REBIND") or "1").strip().lower() \
 算命中比例 `fit`，**反推格明显更高才改**（现场 35 条实测，7 条改格全部改对）。
 ⚠ 别用"fit(当前) ≥ 0.5 就不改"：相邻格的索书号区间有重叠，人选错的格也能混到 0.62~0.85。"""
 
-# 馆方现状（HANDOFF §1 已核实）：4 楼 I 类在 20~33 架，J 类 34 架起。
-# 清单缺失时按这个推主类字母；清单有的面以清单为准。
-STACK_RANGE_BY_CLASS = (("I", range(20, 34)),)
+# 架号 → 主类字母。**这张表只是个兜底，主力是引擎的主类自检**
+# （`spine._fix_main_class`：按读数投票纠正，实测 17B/19B/20A 全靠它救回来）。
+#
+# 2026-11-07 现场实测（主人拍的 4 张，每张读 18~51 本）：
+#   · 17B = **G**（G898.2 / G895-64，112 段）
+#   · 19B = **H**（H319.9 / Z223C，85 段）
+#   · 20A = **H**（H325 / H325.9，51~57 段）—— 原表写"20 架起是 I"，是错的
+# 所以 I 类起点从 20 改成 21；21~33 仍按馆方原说法（还没实测到）。
+# 18 架没测，暂按 G；边界（G/H、H/I 各在哪一架）**需要馆方给准确的架位表**。
+STACK_RANGE_BY_CLASS = (
+    ("G", range(17, 19)),
+    ("H", range(19, 21)),
+    ("I", range(21, 34)),
+    ("J", range(34, 66)),
+)
 DEFAULT_MAIN_CLASS = "J"
 
 
@@ -223,12 +246,15 @@ class ReadingService:
                 title_raw=b.title, alternatives=b.alternatives,
                 # 四边形只有 spine 给得出；real 引擎这里是空元组，照原样落库
                 outline=b.outline,
+                # 读到的全部原文（含拼不上的），只给人看，不参与判定
+                fragments=b.fragments,
             ) for b in cell.books
         ]
         for t in cell.orphans:
             obs.append(Observation(
                 obs_id=None, scan_id=scan_id, x=t.x,
                 cls_raw=None, cutter_raw=None, title_raw=t.text,
+                fragments=(t,),
             ))
         obs.sort(key=lambda o: o.x)
         return tuple(obs)

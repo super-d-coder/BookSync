@@ -102,6 +102,7 @@ def init_schema(conn: sqlite3.Connection) -> None:
     _migrate_actions(conn)
     _migrate_observations_outline(conn)
     _migrate_observations_volume(conn)
+    _migrate_observations_fragments(conn)
     _migrate_observations_source(conn)
     _migrate_scans_manual_cell(conn)
     conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
@@ -258,3 +259,18 @@ def _migrate_observations_volume(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE observations ADD COLUMN volume_raw TEXT")
     conn.commit()
     logging.getLogger("booksync").info("observations 迁移完成：已补 volume_raw 列")
+
+
+def _migrate_observations_fragments(conn: sqlite3.Connection) -> None:
+    """给老库的 `observations` 补 `fragments` 列（这本书读到的全部文字，JSON）。
+
+    老数据是 NULL —— 那时引擎读到了也没落库，**不是缺数据**，是那会儿没记。
+    前端必须把 NULL 当成"没有原文可看"，降级成原来的样子（只显示 cls/cutter）。
+    """
+    if not _has_column(conn, "observations", "scan_id"):
+        return                                    # 表不存在（新库由 schema.sql 建）
+    if _has_column(conn, "observations", "fragments"):
+        return
+    conn.execute("ALTER TABLE observations ADD COLUMN fragments TEXT")
+    conn.commit()
+    logging.getLogger("booksync").info("observations 迁移完成：已补 fragments 列")

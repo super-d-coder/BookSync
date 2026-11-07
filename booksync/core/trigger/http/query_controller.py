@@ -317,7 +317,12 @@ def build_router(*, query: QueryService, scans: IScanRepository,
     def side_detail(code: str,
                     round_id: Optional[int] = Query(None)) -> SideDetailOut:
         rid = _resolve_round(scans, round_id)
-        x = reconcile.side(rid, code)
+        try:
+            x = reconcile.side(rid, code)
+        except NotFoundError as e:
+            # 码打错 / 这一面没建档 → 404。以前这里没接，整个请求变成 500，
+            # 前端只会显示"加载失败"，看不出是"这个面不存在"（2026-11-07）。
+            raise HTTPException(404, str(e)) from e
         base = _side_out(x).model_dump()
         return SideDetailOut(
             **base,

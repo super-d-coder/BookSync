@@ -144,6 +144,16 @@ class ILocationRepository(Protocol):
         **面是清点的对账单位** —— 馆方数据只到面，格只是拍摄单元。"""
         ...
 
+    def side_by_code(self, side_code: str) -> Optional["SideInfo"]:
+        """按 `17B` 这种码查一个面。**查不到返回 None，不抛异常。**
+
+        为什么要单独一个方法：面详情原来走 `list_sides()` 再遍历找，
+        等于每次开一面都拉全部 130 面；而且那一整段一炸，**整面账直接打不开**
+        （2026-11-07 线上 `IndexError: tuple index out of range`，本地三次都复现不了）。
+        精确查询把暴露面缩到一行，失败也只影响这一面。
+        """
+        ...
+
 
 class IScanRepository(Protocol):
     """拍摄记录 + 读数。这张表同时是识别队列。"""

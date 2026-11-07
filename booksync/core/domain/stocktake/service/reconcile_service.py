@@ -224,6 +224,12 @@ class ReconcileService:
 
     def _find(self, side_code: str) -> SideInfo:
         code = side_code.strip().upper()
+        # 优先精确查（一行 SQL、只暴露这一面）；实现方没给这个方法时退回遍历。
+        by_code = getattr(self.locations, "side_by_code", None)
+        if callable(by_code):
+            info = by_code(code)
+            if info is not None:
+                return info
         for info in self.locations.list_sides():
             if info.side_code == code:
                 return info

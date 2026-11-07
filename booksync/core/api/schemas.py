@@ -59,6 +59,13 @@ class ScanOut(BaseModel):
 
     reviewed: bool = Field(False, description="已有整格级人工处置 = 人看完了")
 
+    reasons: List[RejectReasonOut] = Field(
+        default_factory=list,
+        description="这一条为什么没算数：打回原因 / 内容重合 / **比上一次更差**。"
+                    "前端必须显示 message，别写死文案 —— "
+                    "2026-11-07 现场把'这次比上次差'误显示成'已被重拍取代'，"
+                    "馆员会以为自己的图被别人顶掉了。")
+
     image_url: str = Field(description="原图，可直接给 <img src>")
 
 
@@ -70,17 +77,31 @@ class ScanListOut(BaseModel):
 
 
 class ManualBookIn(BaseModel):
-    call_no: str = Field(description="补录的索书号，如 `I247.57/Z318`；可带卷次 `(27)`")
+    call_no: str = Field(default="", description="补录的索书号，如 `I247.57/Z318`；可带卷次 `(27)`。"
+                          "`unknown=true` 时可以留空（放大镜看不清的书）")
     operator: Optional[str] = None
     after_obs_id: Optional[int] = Field(
         None, description="插在哪一本之后（界面当前选中的那本）。"
                           "不传 = 排到最后。漏读的书在架上有位置，"
                           "补到末尾会让核对顺序整体错位。")
+    unknown: bool = Field(
+        False, description="**看不清 · 标待核查**：补一本但号留空。"
+                           "本数要对（漏读也算本），号由第二趟现场核查再补。"
+                           "走这条时 `call_no` 必须为空 —— 有号就走正常补录。")
 
 
 class ManualBookOut(BaseModel):
     obs_id: int
     call_no: str
+
+
+class FragmentOut(BaseModel):
+    """书标带上读到的一段原文。**只是证据，不是判据。**"""
+    x: float = Field(description="这段文字在这本书裁剪图里的横坐标（同一本书内，"
+                                 "相邻两块差 4~5px；用途只是让人知道谁挨着谁）")
+    text: str = Field(description="原文，不做任何归一或纠正。可能是 `JOOOL` 这种"
+                                 "「一看就知道是 J000L」的形近误读")
+    score: float = Field(0.0, description="引擎置信度 0~1。同一本书内部可比，跨引擎不可比")
 
 
 class ReadingOut(BaseModel):
@@ -121,6 +142,15 @@ class ReadingOut(BaseModel):
         description="这本书在**原图**上的轮廓（沿分割 mask 的像素多边形，点数不固定）。"
                     "`spine` 引擎给；`real` 引擎 / 老数据是空数组 → **前端必须能降级**，"
                     "退回旧的竖线 + 经验黄框，不许直接崩。")
+
+    fragments: List[FragmentOut] = Field(
+        default_factory=list,
+        description="这本书**读到的全部文字**（原文，按读到顺序）。"
+                    "**不参与任何判定** —— 不进 call_no、不比对账、不判错架。"
+                    "唯一用途：读不全的时候把原文摊开给人看。实测 23B-10-2 有 5 本"
+                    "种次号读成 `JOOOL`（真值 `J000L`），格式规则不认就只剩分类号，"
+                    "人以为系统没看见 —— 其实读到了三遍。"
+                    "老数据 / 引擎给不出时是空数组，前端按「没有原文可看」降级。")
 
     action_type: Optional[str] = Field(
         None, description="这一本最近一条有效处置的类型；null = 还没人看过")

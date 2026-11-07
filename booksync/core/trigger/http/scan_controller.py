@@ -8,7 +8,7 @@ from typing import Optional
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 
-from ...api.schemas import (ManualBookIn, ManualBookOut, ReadingOut,
+from ...api.schemas import (FragmentOut, ManualBookIn, ManualBookOut, ReadingOut,
                             RejectReasonOut, RescueIn, ScanDetailOut,
                             ScanListOut, ScanOut, SubmitOut)
 from ...domain.stocktake.adapter.port import (IFileStoragePort,
@@ -37,6 +37,8 @@ def _out(v: ScanView) -> ScanOut:
         n_with_call_no=v.stats.with_call_no,
         n_complete=v.stats.complete,
         reviewed=v.reviewed,
+        reasons=[RejectReasonOut(code=r.code.value, message=r.message)
+                 for r in s.reject_reasons],
         image_url=f"/api/v1/scans/{s.scan_id}/image",
     )
 
@@ -98,6 +100,9 @@ def detail_out(v: ScanDetailView,
             corrected_call_no=v.corrections.get(o.obs_id or 0),
             # 原图像素坐标，4 个点；没有就空数组（real 引擎 / 老数据）
             outline=[[round(x, 1), round(y, 1)] for x, y in o.outline],
+            # 这本书读到的全部原文。只给人看，不参与任何判断。
+            fragments=[FragmentOut(x=round(f.x, 1), text=f.text, score=round(f.score, 3))
+                       for f in o.fragments],
         ))
     return ScanDetailOut(
         **base,
@@ -129,6 +134,11 @@ def build_router(*, query: QueryService, scan_service: ScanService,
         if manual is None:
             raise HTTPException(503, "补录功能没装配")
         try:
+            if body.unknown:
+                # 看不清 · 标待核查：号留空，本数照加（2026-11-07 主人定的）
+                obs_id = manual.add_unknown(scan_id, body.operator,
+                                            after_obs_id=body.after_obs_id)
+                return ManualBookOut(obs_id=obs_id, call_no="")
             obs_id = manual.add(scan_id, body.call_no, body.operator,
                                 after_obs_id=body.after_obs_id)
         except NotFoundError as e:
