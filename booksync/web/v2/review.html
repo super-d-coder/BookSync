@@ -430,6 +430,11 @@ function rowState(b) {
    否则按 n 会一直跳回同一批书，底下的"待看"也永远清不到 0。 */
 const isTodo = b => !!b.needsReview;
 
+/* 另一种黄标：号是**猜的**（`MOOO`→`M000`），但号码读全、也没有任何处置。
+   它**不算待办**（11-07 定：猜不准也得蒙一个，不挡看完），但必须单独计数 ——
+   否则底部那行加起来比总数少一本，"都处理过了"就变成一句让人起疑的话。 */
+const isGuessOnly = b => !b.correctedCallNo && !b.actionType && !!b.complete && b.guessed;
+
 /* ── 载入 ──
    ?scan= 是"刚拍的那一张"，没有就是"这一格现在的结果"。
    识别中会自己每 2.5 秒重拉一次 —— 拍完点进来不能只看到一句"等待识别…"
@@ -833,8 +838,9 @@ function paintSeg() {
 }
 
 /* 候选：每条都能说清来源（理由见 B-笔记，界面只显示号码 + 悬停提示）。
-   宁缺毋滥 —— 凑数的候选比没有候选更糟。
-   来源（按可信度）：前后两本 → 同格最接近的号 → 本次会话改过的 → 卷次序列 → 馆方清单。 */
+   **种次号一律"宁多不少"**（负责人 2026-11-08：让馆员多看几个、挑一个，别逼他手输）——
+   这条覆盖了原先"凑数的候选比没有候选更糟"的取舍；手输的成本比多点两下高得多。
+   来源（按可信度）：本书原文推出来的 → 前后两本 → 同格最接近的号 → 本次会话改过的 → 卷次序列 → 馆方清单。 */
 function candsFor(kind) {
   const out = [];
   const now = String((seg && seg[kind]) || '').trim();
@@ -845,7 +851,8 @@ function candsFor(kind) {
     // —— 理由越多，人越敢点。
     const hit = out.find(x => x.v === t);
     if (hit) {
-      if (why && hit.why.indexOf(why) < 0) hit.why += '；' + why;
+      // 本书原文那一条不带理由（why 为空），别让后到的理由接出一个开头的「；」
+      if (why && hit.why.indexOf(why) < 0) hit.why = hit.why ? hit.why + '；' + why : why;
       return;
     }
     out.push({ v: t, why: why, src: src || '' });
@@ -873,6 +880,13 @@ function candsFor(kind) {
       .forEach(e => push(e[0], `同格 ${e[1]}/${rows.length} 本都是 ${e[0]}`, 'prefix'));
   }
   if (kind === 'cut') {
+    // ⓪ **本书原文里推出来的**（`1243` → `L243`），排最前。
+    //    后端 cutter_candidates 只从这一本的原文推，是唯一"属于这一本"的来源，
+    //    比同格别人的号更贴（实测 25A-6-2 第 1 本：正解是原文 1243 → L243，
+    //    而按同格推出来的是隔壁的 L418、L775，人反而找不到答案）。
+    //    不给理由：复核就是照着候选点，理由只占地方。
+    const own = (rows[cur] && rows[cur].cutter_candidates) || [];
+    for (const v of own) push(v, '', 'own');
     // 先按"号"分组：同一格常常有两本同号（复本，或同一本被读了两遍）。
     // 以前按"行"遍历，同一个号会被当成两个来源，理由里出现两句几乎一样的话。
     //
@@ -916,9 +930,12 @@ function candsFor(kind) {
       adj: e[1].some(i => Math.abs(i - cur) === 1),
     }));
     arr.sort((a, b) => (a.lev - b.lev) || ((a.adj ? 0 : 1) - (b.adj ? 0 : 1)) || (gap(a) - gap(b)));
-    // 宁缺毋滥：差三个字符以上、又不在附近、数字也隔得远的，干脆不给 ——
-    // 给一条说得通但八竿子打不着的号，比不给更费时间。
-    arr.filter(g => g.lev <= 2 || g.adj || gap(g) <= 30).slice(0, 3).forEach(g => {
+    // **宁多不少**（负责人 2026-11-08 原话："与其让馆员自己手输，不如让他多看几个候选，
+    // 选个对的"）。原来这里是"差三个字符以上、又不在附近、数字隔得远就干脆不给"，
+    // 理由是怕凑数；但手输一个号比多看五个号贵得多 —— 候选排错了他一眼能跳过，
+    // 而输入框空着就只能一个个敲。所以这里不再筛，只保留排序（编辑距离 → 紧挨着 → 数字差），
+    // 一格里的不同种次号本来就少（实测最多的格 11 个），全列出来也不过十来颗按钮。
+    arr.slice(0, 8).forEach(g => {
       const where = g.idx.map(i => '第 ' + (i + 1) + ' 本').join('、');
       const bits = [];
       if (now && g.lev === 1) bits.push('和现在的号只差一个字符');
@@ -1759,9 +1776,18 @@ function bindLoupe() {
 /* ── 统计 / 下一个要看的 / 导出 / 看完 ── */
 function updateStat() {
   const todo = rows.filter(isTodo).length;
-  const seen = rows.filter(b => b.actionType === 'confirm' && !b.correctedCallNo).length;
-  const fixed = rows.filter(b => !!b.correctedCallNo).length;
-  const shelf = rows.filter(b => b.actionType === 'unreadable').length;
+  const guess = rows.filter(isGuessOnly).length;
+  // 其余各档一律**按行尾那个标签分桶**（rowState），不另写一套条件 ——
+  // 两套条件迟早会漂移，漂移的表现就是"各项加起来不等于总数"。
+  // 「正确」也必须列：它表示"读全了、但没人碰过"，不属于已确认/已改号，
+  // 漏掉它的话，一个刚识别完、一本都没人点过的格会显示成 0 本处理过。
+  const cnt = {};
+  rows.forEach(b => { const t = rowState(b).t; cnt[t] = (cnt[t] || 0) + 1; });
+  const plain = cnt['正确'] || 0;
+  const seen = cnt['已确认'] || 0;
+  const fixed = cnt['已改号'] || 0;
+  const shelf = cnt['需要现场核查'] || 0;
+  const moved = (cnt['错架'] || 0) + (cnt['已归位'] || 0);   // 少见，有才列
 
   const st = (data && data.cell && data.cell.state) || '';
   const scanning = st === 'processing';
@@ -1771,8 +1797,11 @@ function updateStat() {
   const done = st === 'processed';
   const isEmpty = !!(data && data.cell && data.cell.empty);
 
+  // 「待确认」必须单独成栏：它既不算待看，也不属于已确认/已改号/现场核查，
+  // 不列出来这行加起来就比总数少（现场实测 37 本只加到 36，人立刻会怀疑漏了一本）。
   $('stat').textContent =
-    `${rows.length} 本 · 待看 ${todo} · 已确认 ${seen} · 已改号 ${fixed} · 需要现场核查 ${shelf}` +
+    `${rows.length} 本 · 待看 ${todo} · 待确认 ${guess} · 正确 ${plain} · 已确认 ${seen} · 已改号 ${fixed} · 需要现场核查 ${shelf}` +
+    (moved ? ` · 错架/归位 ${moved}` : '') +
     (scanning ? ' · 识别中（自动刷新）' : '') +
     (st === 'unshot' ? ' · 本轮没拍过' : '') +
     (zeroBooks && !done && st !== 'unshot' ? ' · 一本都没读到' : '');
@@ -1791,7 +1820,11 @@ function updateStat() {
   $('btn-undo-cell').textContent = isEmpty ? '撤销「空架」' : '撤销「看完」';
 }
 
-/* 下一个要看的：从当前行向后找第一本「有问题或需要现场核查」的，绕一圈 */
+/* 下一个要看的：从当前行向后找第一本 isTodo 的，绕一圈。
+   isTodo = **读不全 且 没有任何处置**（见上面 needsReview 的定义）。掐准这条：
+   - 「待确认」的黄标有两种，只有**读不全**那种会跳；号是猜的（读全了）不跳；
+   - 「需要现场核查」不跳 —— 它已经是一条结论，跳回去会让 N 键永远停在同几本。
+   原来这里写的是「有问题或需要现场核查」，与实现正好相反，别照着它理解。 */
 function nextTodo(from) {
   const n = rows.length;
   for (let j = 1; j <= n; j++) {
@@ -1803,7 +1836,13 @@ function nextTodo(from) {
 
 $('btn-next').onclick = () => {
   const i = nextTodo(cur);
-  if (i === null) return toast('都处理过了');
+  if (i === null) {
+    // 别一句"都处理过了"就把人打发了：还有黄标时要说清"剩的是什么、要不要管"。
+    const guess = rows.filter(isGuessOnly).length;
+    return toast(guess
+      ? `待看的都过完了 · 还有 ${guess} 本「待确认」（号是猜的，可核可不核）`
+      : '都处理过了');
+  }
   focus(i, true);
 };
 
@@ -1841,7 +1880,10 @@ function curScanId() {
 /* 补录的候选：补录的书没有坐标，所以不按"位置"找邻居，按**号码**找缺口 ——
    架上的号是连号的，漏掉一本往往就在号里留一个洞。
    界面只显示号码（理由放 title，口径和改号面板一致，理由正文写进 B-笔记）。
-   宁缺毋滥：没缺口就不硬凑，只保留"最后一本往后加一号"这一条。 */
+   **种次号宁多不少**（负责人 2026-11-08，口径同改号面板）：先给缺口推出来的，
+   再把这一格出现过的号全列出来 —— 补录的书没有坐标也没有原文，"同格有哪些号"
+   就是唯一能用的线索，多给几个总比让人一个个敲强。分类号不放宽（负责人 11-08：
+   "识别特别准，连分类号都读不好是图的问题"）。 */
 function addCands(kind, g) {
   const out = [];
   const seen = new Set();
@@ -1851,7 +1893,10 @@ function addCands(kind, g) {
     seen.add(t); out.push({ v: t, why: why || '' });
   };
   const cls = (g.cls || '').trim();
-  const same = rows.filter(x => { const p = parseCall(x); return !cls || p.cls === cls; });
+  const sameCls = rows.filter(x => { const p = parseCall(x); return !cls || p.cls === cls; });
+  // 分类号还没打全（或这一格压根没有同类号）时别把候选清空 —— 退回全格。
+  // 宁多不少：给几个不相关的号，也比让人对着空白框手敲强。
+  const same = sameCls.length ? sameCls : rows;
   const numOf = v => { const m = String(v).match(/(\d+)/); return m ? parseInt(m[1], 10) : null; };
   const headOf = v => String(v).replace(/\d.*$/, '');      // Z456A → Z
 
@@ -1883,11 +1928,27 @@ function addCands(kind, g) {
         push(headOf(b.v) + (b.k - 1), `${a.v} 和 ${b.v} 之间空着`);
       }
     }
-    if (!gaps.length && items.length) {
+    // ① 补到末尾也很常见：最大的号往后加一号。放在全量列表之前，
+    //    否则列表一截断，最先被砍掉的就是它（25A-6-2 就吃过这个亏）。
+    if (items.length) {
       const last = items[items.length - 1];
       push(headOf(last.v) + (last.k + 1), `同格最大的是 ${last.v}，往后再加一号`);
     }
-    return out.slice(0, 4);
+    // ② 这一格出现过的种次号全列 —— "宁多不少"的主体。
+    //    已经开始打号时（如 `L7`），前缀对得上的排前面，其余按数值距离排 ——
+    //    边打边收窄，别让人在十几个号里找。
+    const typed = String(g.cut || '').trim().toUpperCase();
+    const tNum = numOf(typed);
+    const order = items.slice();
+    if (typed) {
+      const pref = v => (v.startsWith(typed) ? 0 : 1);
+      order.sort((a, b) => (pref(a.v) - pref(b.v))
+        || (tNum === null ? 0 : Math.abs(a.k - tNum) - Math.abs(b.k - tNum)));
+    }
+    order.forEach(i => push(i.v, '同格有这个号'));
+    // 上限放到 16：一格最多十来个不同的号，全列出来也不会失控，
+    // 而截断掉的往往是真实存在、人正想点的那个。
+    return out.slice(0, 16);
   }
 
   if (kind === 'vol') {

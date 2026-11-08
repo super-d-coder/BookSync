@@ -71,12 +71,22 @@ def detail_out(v: ScanDetailView,
         a = v.action_types.get(o.obs_id or 0)
         # 题名反查：人改过的号优先（改号就是人确认过的正确索书号）。
         # **书名列只出清单题名**，识别原文只在悬停里作对照。
-        call_for_title = v.corrections.get(o.obs_id or 0) or o.call_no
+        corr = v.corrections.get(o.obs_id or 0)
+        call_for_title = corr or o.call_no
+        # 反查用的卷次：**改号里带了卷次就以改号为准**。
+        # 现场踩过（25A-6-2 第 30 本）：引擎读到 (3)、人改成 (8)，号显示 (8)，
+        # 但这里仍把引擎的 (3) 传下去，而 title_pick 里是
+        # `norm_vol(volume) or vol_in_call`（传进来的优先），于是书名停在第 Ⅲ 卷 ——
+        # 同一格里出现"号一样、书名不一样"。改号没带卷次时才退回引擎卷次。
+        vol_for_title = o.volume_raw
+        if corr:
+            _base, _vol = split_call(corr)
+            vol_for_title = _vol or o.volume_raw
         cat_title = None
         if titles is not None:
             # ①（号 + 卷次）精确 → ② 这个号只有一个题名 → ③ 号内多题名按书名匹配
             #   （含"书脊尾部卷号"的补救），都不上就取号内第一个 —— 绝不跨号。
-            picked = titles.title_pick(call_for_title, o.volume_raw, o.title_raw) or (None, False)
+            picked = titles.title_pick(call_for_title, vol_for_title, o.title_raw) or (None, False)
             cat_title = picked[0]
             # ④ 号不全（没读到种次号）：同类号 + 同卷次里挑最像的
             if not cat_title and not o.cutter_raw:
