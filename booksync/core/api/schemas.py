@@ -195,6 +195,22 @@ class ReviewIn(BaseModel):
     note: Optional[str] = None
 
 
+class CellSuggestionOut(BaseModel):
+    """反推给的「这一格可能是别的格」建议 —— **只提示，不改数据**。
+
+    2026-11-09 起反推降级为报警器（区间表是快照、会过期），
+    只在证据很硬时才给：票率 ≥80%、有号本数 ≥5、且当前格一本都不落在本格区间。
+    人点「改成 XX」才真的改（`PATCH /scans/{id}/cell`）。
+    """
+
+    cell_code: str = Field(description="反推认为的格号")
+    votes: int = Field(description="有多少本书落在那个格的区间里")
+    total: int = Field(description="参与投票的有号本数")
+    fit_current: float = Field(description="当前格：读数落在本格区间的比例（0~1）"
+                                          "。能出现在这里就说明它 ≈ 0")
+    fit_suggested: Optional[float] = Field(None, description="反推格的比例")
+
+
 class ScanDetailOut(ScanOut):
     # 没拍过的格也要能点进来（人要看一眼才知道这架是不是空的），
     # 所以这几个"拍摄才有"的字段在这里放宽成可空。`/scans` 列表不受影响。
@@ -209,8 +225,17 @@ class ScanDetailOut(ScanOut):
     cell_empty: bool = Field(False, description="人确认过「这一格确实是空的」"
                                                "（`actions.type='empty'`，整格级；"
                                                "可以没有拍摄记录）")
+    hidden_noise: int = Field(
+        0, description="**没返回给你**的读数条数：无分类号、无种次号、无书名、"
+                       "一个字都没读到，且轮廓上边宽 < 40px —— 判定为「不是书」"
+                       "（分割在书立/缝隙上给出的细条）。数据仍在库里，只是不展示、"
+                       "不进本数；界面可以用它说一句「另有 N 条已隐藏」。")
     readings: List[ReadingOut] = Field(default_factory=list,
                                        description="按 x 从左到右")
+
+    cell_suggestion: Optional[CellSuggestionOut] = Field(
+        None, description="反推认为这一格可能是别的格（只提示，不改数据）。"
+                          "`null` = 没有异议，或证据不够硬（区间表过期那种不给）。")
 
 
 # ══════════════════════════════════════════════════════════

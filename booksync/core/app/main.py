@@ -120,4 +120,11 @@ if __name__ == "__main__":
     print("管理端： http://localhost:8000")
     print("拍摄端： http://localhost:8000/m.html")
     print("接口文档： http://localhost:8000/docs")
+    # 现场要一眼看出自己在哪个"格号策略"上 —— 这套规则来回答过两次，
+    # 出问题时第一件事就是确认跑的是哪一版（2026-11-09）。
+    from ...domain.stocktake.service.reading_service import AUTO_REBIND as _auto
+    print("格号策略：", ("反推自动改格（旧，适合没贴条码的馆）"
+                       if _auto else
+                       "人选优先 + 反推只提示（新，层板有条码时用这个）"))
+    print("           切换：BOOKSYNC_AUTO_REBIND=1 用旧的 / =0 用新的（默认）")
     uvicorn.run(app, host="0.0.0.0", port=8000)

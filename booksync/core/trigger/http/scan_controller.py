@@ -8,8 +8,8 @@ from typing import Optional
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 
-from ...api.schemas import (FragmentOut, ManualBookIn, ManualBookOut, ReadingOut,
-                            RejectReasonOut, RescueIn, ScanDetailOut,
+from ...api.schemas import (CellSuggestionOut, FragmentOut, ManualBookIn, ManualBookOut,
+                            ReadingOut, RejectReasonOut, RescueIn, ScanDetailOut,
                             ScanListOut, ScanOut, SubmitOut)
 from ...domain.stocktake.adapter.port import (IFileStoragePort,
                                               ILocationRepository,
@@ -59,6 +59,7 @@ def detail_out(v: ScanDetailView,
             n_readings=0, n_with_call_no=0, n_complete=0,
             reviewed=False,
             cell_empty=v.cell_empty,
+            hidden_noise=0,
             readings=[])
 
     # 复用列表的序列化，但必须把 reviewed 一起带上 —— 漏传过一次，
@@ -94,7 +95,15 @@ def detail_out(v: ScanDetailView,
             volume=o.volume_raw,
             complete=o.is_complete, cls_conf=o.cls_conf, cutter_conf=o.cutter_conf,
             alternatives=list(o.alternatives),
-            orphan=o.cls_raw is None,
+            # `orphan` = "**不是一本书**，是归不到书的文字碎片" —— 前端据此把它从
+            # 书列表里滤掉（`api.js` 的 `usable`）。判据必须是"有没有轮廓"，
+            # **不能是"有没有分类号"**（2026-11-09 修）：
+            # spine 引擎是逐本裁图读的，每一本（哪怕一个字没读到）都有自己的
+            # outline 和 x，`RecognizedCell.orphans` 永远是空的；按"无号"判，
+            # 会把"整本书但读不出号"的当成碎片直接从界面上抹掉 ——
+            # 25A-6-2 实测：后端落了 39 条，界面只显示 37 条，人以为还在漏书。
+            # 真正的碎片（real 引擎的 orphans / 老数据）没有轮廓，照样能认出来。
+            orphan=(o.cls_raw is None and not o.outline),
             action_type=(a.type.value if a else None),
             # 最近一条改号优先于"最近一条处置"：改完再确认，号不能丢
             corrected_call_no=v.corrections.get(o.obs_id or 0),
@@ -110,6 +119,13 @@ def detail_out(v: ScanDetailView,
                         for r in v.scan.reject_reasons],
         error=v.scan.error,
         cell_empty=v.cell_empty,
+        hidden_noise=v.noise_count,
+        cell_suggestion=(None if v.cell_suggestion is None else CellSuggestionOut(
+            cell_code=v.cell_suggestion.cell_code,
+            votes=v.cell_suggestion.votes,
+            total=v.cell_suggestion.total,
+            fit_current=v.cell_suggestion.fit_current,
+            fit_suggested=v.cell_suggestion.fit_suggested)),
         readings=readings,
     )
 

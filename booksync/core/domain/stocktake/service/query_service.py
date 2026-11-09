@@ -10,7 +10,9 @@ from ..adapter.port import (ILocationRepository, IScanRepository,
                             ITitleLookupPort)
 from ..model.entity import Cell
 from ..model.enums import ActionType
-from ..model.view import (CellRowView, GridView, RoundView, ScanDetailView,
+from ..model.noise import is_noise
+from ..model.view import (CellRowView, CellSuggestion, GridView, RoundView,
+                          ScanDetailView,
                           ScanStats, ScanView)
 from ....types.exception import NotFoundError
 
@@ -52,10 +54,48 @@ def cell_state(s) -> str:
 
 class QueryService:
     def __init__(self, scans: IScanRepository, locations: ILocationRepository,
-                 titles: Optional[ITitleLookupPort] = None):
+                 titles: Optional[ITitleLookupPort] = None,
+                 cell_infer=None):
         self.scans = scans
         self.locations = locations
         self.titles = titles
+        # 可选：只用来在详情页给"这一格可能是别的格"的建议（只提示，不改数据）。
+        # 没装 / 区间表缺了它自己会退化（guess 永远认不出，不影响任何既有功能）。
+        self.cell_infer = cell_infer
+
+    def _suggest_cell(self, scan, cell):
+        """反推的"这一格可能是别的格"建议 —— **只提示，绝不改数据**。
+
+        2026-11-09 起反推降级为报警器：区间表是快照、会过期，
+        没有资格自动改格号。但它是唯一能发现"人忘了看层板条码"的东西，
+        所以留一条提示，人点一下才真的改。
+
+        门槛刻意定得比 `CellGuess.confident` 更严（后者 60% 就可以下结论）：
+          · 票率 ≥ 80%（少数几本读错不该带偏整格）
+          · 有号本数 ≥ 5（样本太少凭什么报警）
+          · **当前格 fit ≤ 0.01** —— 这一条最关键：如果当前格还有书落在本格区间里，
+            说明更可能是**区间表过期**，而不是人选错。那种情况不提示，
+            否则整段漂移时会满屏红点（主人 2026-11-09 明确反对）。
+        """
+        if self.cell_infer is None or scan is None or scan.cell_id is None:
+            return None
+        if scan.scan_id is None or not cell or not scan.cell_code:
+            return None
+        side = f"{cell.stack_no}{cell.side_code}"
+        guess = self.cell_infer.guess_for_scan(scan.scan_id, side)
+        if not guess.confident or not guess.cell_code:
+            return None
+        if guess.cell_code.upper() == scan.cell_code.upper():
+            return None
+        if guess.total < 5 or guess.votes < guess.total * 0.8:
+            return None
+        fit_cur = self.cell_infer.fit(scan.scan_id, scan.cell_code, side)
+        if fit_cur > 0.01:
+            return None
+        fit_new = self.cell_infer.fit(scan.scan_id, guess.cell_code, side)
+        return CellSuggestion(cell_code=guess.cell_code, votes=guess.votes,
+                              total=guess.total, fit_current=fit_cur,
+                              fit_suggested=fit_new)
 
     def field_checks(self, round_id: int, side: Optional[str] = None,
                      page: int = 1, page_size: int = 30, include_resolved: bool = False) -> dict:
@@ -107,12 +147,8 @@ class QueryService:
         scan = self.scans.get(scan_id)
         if scan is None:
             return None
-        readings = self.scans.observations_of(scan_id)
+        raw = self.scans.observations_of(scan_id)
         cell = self.locations.cell_by_id(scan.cell_id) if scan.cell_id else None
-        stats = ScanStats(
-            total=len(readings),
-            with_call_no=sum(1 for o in readings if o.cls_raw),
-            complete=sum(1 for o in readings if o.is_complete))
 
         acts = self.scans.actions_of_scan(scan_id)
         revoked = {a.revokes for a in acts if a.type is ActionType.REVOKE}
@@ -129,10 +165,22 @@ class QueryService:
         # 0 本也可能是拍糊了还没人管（那时是 pending，不是 processed）。
         emptied = any(a.obs_id is None and a.type is ActionType.EMPTY for a in valid)
 
+        # 「不是书、也什么都没读到」的读数不进界面、不进本数（数据仍在库里）。
+        # 人碰过的不藏 —— by_obs 里有它就说明有人认为那里真有本书。
+        readings = tuple(o for o in raw if not is_noise(o, handled=o.obs_id in by_obs))
+        noise_count = len(raw) - len(readings)
+
+        stats = ScanStats(
+            total=len(readings),
+            with_call_no=sum(1 for o in readings if o.cls_raw),
+            complete=sum(1 for o in readings if o.is_complete))
+
         return ScanDetailView(scan=scan, stats=stats, cell=cell, readings=readings,
                               reviewed=reviewed, action_types=by_obs,
                               corrections=corrections,
-                              cell_empty=(emptied or extra_empty))
+                              cell_empty=(emptied or extra_empty),
+                              noise_count=noise_count,
+                              cell_suggestion=self._suggest_cell(scan, cell))
 
     # ── 轮次 ────────────────────────────────────────────────
 

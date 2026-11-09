@@ -42,6 +42,27 @@ class ScanView:
 
 
 @dataclass(frozen=True)
+class CellSuggestion:
+    """反推给的"这一格可能是别的格"建议 —— **只提示，不改数据**。
+
+    2026-11-09 起反推从"纠错器"降级为"报警器"：区间表是快照会过期，
+    没有资格自动改格号（`BOOKSYNC_AUTO_REBIND=1` 仍可切回自动改）。
+    只在"当前格一本都不落在本格区间、而反推又很确定"时才生成，
+    进详情页显示一行，人点一下才真的改（走 `PATCH /scans/{id}/cell`）。
+    """
+
+    cell_code: str
+    votes: int
+    total: int
+    fit_current: float
+    fit_suggested: Optional[float] = None
+
+    @property
+    def vote_rate(self) -> float:
+        return (self.votes / self.total) if self.total else 0.0
+
+
+@dataclass(frozen=True)
 class ScanDetailView:
     """单格详情：那次拍摄 + 读数（按 x 从左到右）。
 
@@ -76,6 +97,17 @@ class ScanDetailView:
     与 `reviewed` 分开：`reviewed` 只说明"有格级结论"，
     空架和"有书且看完了"是两种结论，界面要分开显示。
     """
+
+    noise_count: int = 0
+    """被隐藏的"不是书"的读数条数（详见 `model/noise.py`）。
+
+    **数据还在库里**，只是没进 `readings`、没进 `stats`。
+    界面可以用它说一句"另有 N 条无号无字的记录已隐藏"，免得人以为本数被吃掉了
+    （主人 2026-11-09："静默去掉，但数据库有记录"）。
+    """
+
+    cell_suggestion: Optional[CellSuggestion] = None
+    """反推认为"这一格可能是别的格"。**只提示，不改数据**（见 `CellSuggestion`）。"""
 
 
 @dataclass(frozen=True)
