@@ -11,15 +11,10 @@ __pycache__/
 *.pyc
 
 # 新库文件（可由 booksync/seed_positions.py 重建）
-# ⚠ 2026-11-09 主人改规则：**数据要跟着 git 走**（换机器/换会话时能同步），
-# 所以 booksync.db、scans/（拍摄原图）、_现场真号/ 入库；下面这些是运行时垃圾，仍然排除。
-data/runtime/tmp/
-data/runtime/cache/
-# WAL/SHM 是数据库的临时文件：提交它们等于提交半个事务，必须排除
-data/runtime/*.db-wal
-data/runtime/*.db-shm
-# 手工改库前的备份（10 个约 9MB），只在本地留
-data/runtime/*.bak-*
+# 2026-11-09 曾短暂入库（提交 c276b85：booksync.db + scans/ 129 张原图 + _现场真号/，共 200MB），
+# **当天撤回**：二进制数据库每改一次就存一份新副本、仓库涨到 327MB，两个人同时改库永远冲突。
+# 数据要同步请直接拷 data/runtime 整个目录（或用网盘），不要走 git。
+data/runtime/
 
 # ultralytics 首次训练自动下载的基础权重（5.5MB，yolo 实验用，不接入清点系统）
 /weights/yolo26n.pt
