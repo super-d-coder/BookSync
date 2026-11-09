@@ -109,6 +109,11 @@ class TitleIndex:
             hit = self._exact.get((base, vol))
             if hit:
                 return hit
+        else:
+            # 同 title_pick：不带卷次也要能命中清单里「无卷次」那条（补录时同样适用）
+            hit = self._exact.get((base, ""))
+            if hit:
+                return hit
         return self._bare.get(base)
 
     def variants(self, call_no) -> Tuple[str, ...]:
@@ -169,6 +174,15 @@ class TitleIndex:
         self._load()
         if vol:
             hit = self._exact.get((base, vol))
+            if hit:
+                return hit, False, "matched"
+        else:
+            # 2026-11-09 主人定：**号（不带卷次）能直接命中清单里「无卷次」那条，
+            # 就算反查成功**。清单里"没有卷次"本身就是一条独立记录
+            # （`I712.45/S177` → 《光年》，同号的 `(3)` 才是《这一切》），
+            # 原来 `if vol:` 把它整条跳过，于是界面只能报"未读到书名"。
+            # 全库实测：2171 条有号的读数里 68 条落到 no_hint，这一条能救回 28 条。
+            hit = self._exact.get((base, ""))
             if hit:
                 return hit, False, "matched"
         titles = self._by_base_titles.get(base)

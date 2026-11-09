@@ -141,6 +141,36 @@ def test_candidate_table_matches_engine():
     assert T.cutter_candidates(["1243", "12475", "1247.59", "著", "(1)"]) == ["L243", "L2475"]
 
 
+def test_glued_cutter_extracted():
+    """号被出版社名粘住时，能从段内捞出来（2026-11-09，32A-3-2 第 12 本）。
+
+    书标上出版社小字和号印在同一竖列，OCR 把两段并成一个检测框 →
+    `海南S177社`。同一本的另一复本却读成独立的 `S177`，所以这不是裁错，
+    是检测分块不稳定（放大/旋转/窄裁实测都分不开，见 HANDOFF §6）。
+    """
+    from booksync.core.domain.stocktake.model import title_text as T
+    assert T.cutter_in_glued("海南S177社") == ("S177",)
+    assert T.cutter_in_glued("北京十月文J170社") == ("J170",)
+    assert T.cutter_in_glued("北系十H969") == ("H969",)
+    # 不含中文的段一律不捞 —— 否则 `I712.45` 会被抠成 `I712` 冒充种次号
+    assert T.cutter_in_glued("I712.45") == ()
+    assert T.cutter_in_glued("1712.45") == ()
+    assert T.cutter_in_glued("I1 That Is") == ()
+    assert T.cutter_in_glued("S215A") == ()
+
+
+def test_glued_pick_nearest():
+    """捞出来还得和同格已有的号比一遍：同分类号、出现次数多的优先。"""
+    from booksync.core.domain.stocktake.model import title_text as T
+    # obs 2410 那次：段里同时有 S177（本格 3 本都是）和隔壁的 S215A（1 本）
+    pool = {"S177": (3, 3), "S215A": (1, 0), "J170": (2, 0)}
+    assert T.pick_nearest(("S177", "S215A"), pool) == "S177"
+    # 一个都对不上、编辑距离又远 → 不填（凭空造号比空着糟）
+    assert T.pick_nearest(("Z999",), pool) is None
+    # 差一个字符、且本格有这个号 → 认
+    assert T.pick_nearest(("S17A",), {"S177": (2, 2)}) == "S17A"
+
+
 def test_real_engine_same_rules():
     """real 引擎（整带直读）用同一套规则，别两套实现跑偏。"""
     assert R.repair_cutter_digits("JOOOL", "I") == "J000L"
@@ -159,6 +189,7 @@ def main():
              test_two_tail_letters, test_volume_never_leaks_into_cutter,
              test_four_digit_replaces_head_not_prepends,
              test_candidate_table_matches_engine,
+             test_glued_cutter_extracted, test_glued_pick_nearest,
              test_real_engine_same_rules]
     for t in tests:
         t()

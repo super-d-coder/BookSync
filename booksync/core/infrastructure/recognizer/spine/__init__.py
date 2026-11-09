@@ -34,6 +34,7 @@ import cv2
 import numpy as np
 
 from ....domain.stocktake.model.valobj import RecognizedBook, RecognizedCell, SeenText
+from ....domain.stocktake.model import title_text as G
 from . import parse as P
 from . import read as R
 from . import rectify as X
@@ -285,6 +286,53 @@ class SpineRecognizer:
                             others=tuple(dict.fromkeys(p_old.others + p_new.others)),
                             cutter_guessed_from=p_new.cutter_guessed_from,
                         ), toks)
+
+        # ── 粘连兜底（2026-11-09，32A-3-2 第 12 本 `海南S177社`）────────────
+        # 书标上「出版社名」和种次号印在同一竖列时，OCR 的检测框会把两段并成一个，
+        # 号就不再是独立文字块（放大 2×/3×、旋转 90°、只裁半宽，实测都分不开，
+        # 见 HANDOFF §6）。只能在文字层面把号捞出来。
+        # 只救这一类：整本**没号**、但原文里有"含中文且带号形状"的段。
+        # **捞出来不直接用** —— 同一次读数可能框进邻本（obs 2410 里就有隔壁的 S215A），
+        # 所以要和同格已读出的号比一遍：同分类号出现过 → 全格出现次数多 →
+        # 编辑距离近。一个都对不上就不填（凭空造号比空着糟）。
+        _glued = []
+        for i, (p, toks) in enumerate(parsed):
+            if p.cutter:
+                continue
+            cands, src = [], {}
+            for t in toks:
+                for v in G.cutter_in_glued(t.text):
+                    if v not in cands:
+                        cands.append(v)
+                        src[v] = t.text
+            if cands:
+                _glued.append((i, cands, src))
+        if _glued:
+            _all = Counter(p.cutter for p, _ in parsed if p.cutter)
+            _by_cls = {}
+            for p, _ in parsed:
+                if p.cutter:
+                    _by_cls.setdefault(p.cls, Counter())[p.cutter] += 1
+            for i, cands, src in _glued:
+                p_old, toks = parsed[i]
+                pool = {v: (n, _by_cls.get(p_old.cls, Counter()).get(v, 0))
+                        for v, n in _all.items()}
+                best = G.pick_nearest(cands, pool)
+                if not best:
+                    continue
+                log.warning("[粘连兜底] 第 %d 本：原文 %r → 号 %s（猜，标待确认）",
+                            i + 1, src.get(best), best)
+                parsed[i] = (P.Parsed(
+                    cls=p_old.cls,
+                    cls_conf=p_old.cls_conf,
+                    cutter=best,
+                    # 置信度给低：这是"从别人的字里捞出来的"，不是读出来的
+                    cutter_conf=min(p_old.cutter_conf or 0.0, 0.50),
+                    volume=p_old.volume,
+                    title=p_old.title,
+                    others=p_old.others,
+                    cutter_guessed_from=src.get(best),
+                ), toks)
 
         # ── 卷次补读（2026-11-08，现场 scan 82 的 `(31)`）────────────
         # 触发面很窄，只救这一类：cls/cutter 都读到、但 volume 空，
