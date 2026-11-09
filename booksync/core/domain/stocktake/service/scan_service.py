@@ -78,7 +78,13 @@ class ScanService:
 
         dup = self.scans.find_by_sha(round_id, sha)
         if dup and dup.scan_id is not None:
-            raise DuplicateImageError(dup.scan_id)
+            # 2026-11-09：**作废且没有任何读数**的那条不占位。
+            # `WORSE_RETAKE` 作废的拍摄读数根本没落库，却占着
+            # UNIQUE(round_id, image_sha256) —— 同一张图再传就永远 409，
+            # 人没法重试（25A-6-2 实测踩到）。有读数的作废记录仍然挡（那还是证据）。
+            if not (dup.status is ScanStatus.SUPERSEDED
+                    and self.scans.purge_void(dup.scan_id)):
+                raise DuplicateImageError(dup.scan_id)
 
         codes = self._cell_codes(self.barcode.read(image))
         reasons: Tuple[RejectReason, ...] = ()
@@ -237,10 +243,27 @@ class ScanService:
             # 以前一律报"这一格已经有拍摄了"，人看完只会放弃 —— 数据就卡在那里。
             rate = self._overlap(scan_id, other.scan_id)
             if rate >= MERGE_RATIO:
+                # 内容重合 = 同一格被拍了两次。**不再默认旧的赢**（主人 2026-11-09）：
+                # "第二次读出来的读数更多，就应该替代掉第一次 —— 漏读是最严重的情况。"
+                q_new, q_old = self._quality(scan_id), self._quality(other.scan_id)
+                if q_new > q_old:
+                    old_reason = RejectReason(
+                        RejectCode.MERGED,
+                        f"{code} 这一格刚拍过，两边读到的书重合 {rate:.0%}。"
+                        f"新的这张读得更全（{q_new[0]} 本 vs {q_old[0]} 本），已顶上来；"
+                        f"这是原来那张（scan {other.scan_id}），读数保留、暂不参与对账。")
+                    self.scans.supersede(other.scan_id, (old_reason,))
+                    self.scans.rebind_cell(scan_id, cell.cell_id)
+                    got = self.scans.get(scan_id)
+                    if got is None:
+                        raise NotFoundError(f"scan_id={scan_id} 换位后查不到")
+                    return replace(got, cell_code=code)
+
                 reason = RejectReason(
                     RejectCode.MERGED,
-                    f"{code} 这一格刚拍过，两边读到的书重合 {rate:.0%} —— "
-                    f"是同一格的重复拍摄。这一张不再计入（保留 scan {other.scan_id}）。")
+                    f"{code} 这一格刚拍过，两边读到的书重合 {rate:.0%}。"
+                    f"原来那张读得更全（{q_old[0]} 本 vs {q_new[0]} 本），"
+                    f"这一张不再计入（保留 scan {other.scan_id}）。")
                 self.scans.supersede(scan_id, (reason,))
                 got = self.scans.get(scan_id)
                 if got is None:
@@ -299,6 +322,21 @@ class ScanService:
                     self.cell_infer.fit(other_id, cell_code, side))
         except Exception:                    # noqa: BLE001 - 比不出来就当分不清
             return (None, None)
+
+    def _quality(self, scan_id: int) -> tuple:
+        """一条拍摄的"质量"，同格撞车时判谁留（主人 2026-11-09 定）。
+
+        先比 **读数条数**：漏读比错读严重 —— 少读一本，对账就报一次缺失，
+        而且没人分得清是"没读到"还是"本来就没有"；
+        条数一样，再比 **待处理数**（缺分类号或种次号的条数），越少越好。
+
+        只算 `source='ocr'`：补录是人后加的，不是这次识别的成绩，
+        否则"补得多"反而能赢过"读得好"的那一张。
+        """
+        obs = [o for o in self.scans.observations_of(scan_id) if o.source == "ocr"]
+        n = len(obs)
+        todo = sum(1 for o in obs if not (o.cls_raw and o.cutter_raw))
+        return (n, -todo)
 
     def _overlap(self, scan_id: int, other_id: int) -> float:
         """两条拍摄读到的索书号重合度（0~1），用来判断是不是同一格。

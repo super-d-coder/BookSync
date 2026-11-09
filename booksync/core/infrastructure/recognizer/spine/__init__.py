@@ -375,21 +375,27 @@ class SpineRecognizer:
     @staticmethod
     def _drop_slivers(books: tuple[RecognizedBook, ...],
                       spines: list) -> tuple[RecognizedBook, ...]:
-        """丢掉画面边缘那种"窄条假框"。
+        """丢掉画面边缘那种"窄到不像书"的细条。
 
-        分割在图像边界上偶尔会给出一个只有 20~30px 宽的细条（实测 25A-3-2
-        最左边那个，宽 26px，而同图真书 65px）。它读不出任何字，会变成
-        复核页里一行"有书但什么都没有"的幽灵记录。
+        **2026-11-09 大改：从"相对宽度"改成"绝对宽度"。**
+        旧判据是 `width_px < 0.5 × 同图中位数`。在一格书宽差别大的图上会误杀真书 ——
+        实测 25A-6-2（scan 77）：中位 232px、门槛 116px，把左边 4 本真书
+        （宽 52/71/84/53，书脊上印着 I247.59/L243）全丢了，本数从 38 掉到 34。
+        它们是**真书**，只是窄、书标小、这一趟没读出字。
 
-        判据要**两个条件同时成立**才丢：宽度不到同图中位数的一半，
-        且**既没有索书号也没有书名**。真书再窄也会读到点东西（书名总有）。
+        现在的判据（主人 2026-11-09："尽量不要丢，很多书比那些还窄"）：
+        **宽度 < 15px，且分类号、种次号、书名、读到的原文四样全空。**
+        读到过任何一个字就不丢 —— 那证明它是书脊，不是缝。
+
+        代价：画面边缘真出现 20~30px 的假框时会留着，变成一条"有书没号"的记录。
+        这条记录**在界面上不展示、不进本数统计**（见 §"无号无字的读数"），
+        库里留着可审计 —— 丢数据的代价比留一行看不见的记录大得多。
         """
         if not books or not spines:
             return books
-        widths = sorted(s.width_px for s in spines)
-        med = widths[len(widths) // 2]
         keep = [b for b, s in zip(books, spines)
-                if not (s.width_px < 0.5 * med and not b.call_no and not b.title)]
+                if not (s.width_px < 15 and not b.call_no and not b.title
+                        and not b.fragments)]
         return tuple(keep)
 
     @staticmethod

@@ -205,6 +205,18 @@ class IScanRepository(Protocol):
         """同一轮里这张图是不是传过了。用于给出人话提示，而不是抛数据库错误。"""
         ...
 
+    def purge_void(self, scan_id: int) -> bool:
+        """删掉一条**作废且一条读数都没有**的拍摄记录。删了返回 True。
+
+        为什么需要（2026-11-09）：`scans` 有 `UNIQUE(round_id, image_sha256)`。
+        `WORSE_RETAKE` 作废的那条**读数根本没落库**（`finish()` 里提前 return），
+        于是留下一行"占着 sha、什么内容都没有"的记录 —— 同一张图再传一次就会被
+        "这张图已经传过了（scan_id=79）"挡住，人永远没法重试（现场实测踩到）。
+
+        只允许删"作废 + 0 读数"的：有读数的记录是证据（哪怕已作废），不许删。
+        """
+        ...
+
     def mark_running(self, scan_id: int, at: str) -> None:
         ...
 

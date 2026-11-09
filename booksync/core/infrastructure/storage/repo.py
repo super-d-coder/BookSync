@@ -229,6 +229,26 @@ class SqliteScanRepository:
             (round_id, sha256)).fetchone()
         return self._to_scan(row) if row else None
 
+    def purge_void(self, scan_id: int) -> bool:
+        """删掉一条"作废 + 一条读数都没有"的拍摄（见端口注释）。
+
+        `WORSE_RETAKE` 作废的那条就是这个形状：`finish()` 里提前 return，
+        读数根本没落库。它占着 `UNIQUE(round_id, image_sha256)`，
+        人不删它就再也传不进同一张图。
+        """
+        with _atomic(self.conn):
+            n = self.conn.execute(
+                "SELECT count(*) FROM observations WHERE scan_id=?",
+                (scan_id,)).fetchone()[0]
+            if int(n or 0) > 0:
+                return False                      # 有读数 = 证据，不删
+            row = self.conn.execute(
+                "SELECT status FROM scans WHERE scan_id=?", (scan_id,)).fetchone()
+            if row is None or str(row[0]) != "superseded":
+                return False
+            self.conn.execute("DELETE FROM scans WHERE scan_id=?", (scan_id,))
+        return True
+
     def mark_running(self, scan_id: int, at: str) -> None:
         self.conn.execute(
             "UPDATE scans SET status='running', locked_at=?, attempts=attempts+1"
@@ -259,22 +279,41 @@ class SqliteScanRepository:
             " AND status='done' AND scan_id<>? ORDER BY scan_id DESC LIMIT 1",
             (scan.round_id, scan.cell_id, scan_id)).fetchone()
         if prev is not None:
-            new_full = sum(1 for o in observations if o.cls_raw and o.cutter_raw)
-            old_full = int(self.conn.execute(
-                "SELECT count(*) FROM observations WHERE scan_id=?"
-                " AND cls_raw IS NOT NULL AND cls_raw<>''"
-                " AND cutter_raw IS NOT NULL AND cutter_raw<>''",
-                (int(prev[0]),)).fetchone()[0])
-            if new_full < old_full:
+            # ⚠ 2026-11-09 改判据（主人定的口径："读数多为优先，读数一样比待处理少的"）。
+            #
+            # 旧判据只比"完整索书号个数"，而且 `old_full` 算的是**全部**读数
+            # （含 `source='manual'` 的人工补录）。结果就是：
+            #   scan 77 旧结果 = 34 条 ocr（33 个读全）+ 1 条人工补录 = 34 个完整；
+            #   重拍新结果 = 38 条 ocr（33 个读全）—— 多认出 4 本，
+            #   却因为 33 < 34 被判"更差"，**整条 38 本全丢**（scan 79 实测踩到）。
+            #
+            # 现在按 (读数条数, -缺号条数) 比：先看谁读得多，再看谁缺号少。
+            # 只算 `source='ocr'` —— 补录是人后加的，不是"上一次识别的成绩"，
+            # 否则人补一本，之后所有重拍都赢不了它。
+            new_n = len(observations)
+            new_todo = sum(1 for o in observations
+                           if not (o.cls_raw and o.cutter_raw))
+            row = self.conn.execute(
+                "SELECT count(*) AS n,"
+                " COALESCE(SUM(CASE WHEN cls_raw IS NULL OR cls_raw=''"
+                " OR cutter_raw IS NULL OR cutter_raw='' THEN 1 ELSE 0 END), 0)"
+                " FROM observations WHERE scan_id=? AND source='ocr'",
+                (int(prev[0]),)).fetchone()
+            # 按位置取（不按列名）：线上出现过 Row 按列名报 IndexError 的事故。
+            old_n = int(row[0] or 0)
+            old_todo = int(row[1] or 0)
+            if (new_n, -new_todo) < (old_n, -old_todo):
                 with _atomic(self.conn):
                     self.conn.execute(
                         "UPDATE scans SET status='superseded', locked_at=NULL,"
                         " reject_reasons=? WHERE scan_id=?",
                         (self._reasons_json([RejectReason(
                             RejectCode.WORSE_RETAKE,
-                            f"这次读出 {new_full} 个完整索书号，上一次是 {old_full} 个 ——"
-                            f" 已保留上一次的结果。若这次确实更准（比如书被拿走了），"
-                            f"请在复核页手动处理这一格。")]), scan_id))
+                            f"这次读到 {new_n} 本（缺号 {new_todo} 本），"
+                            f"上一次读到 {old_n} 本（缺号 {old_todo} 本）——"
+                            f" 这一次更差，已保留上一次的结果。"
+                            f"真觉得这次更准（比如书被拿走了），去复核页手动处理这一格。")]),
+                         scan_id))
                 return
 
         with _atomic(self.conn):
