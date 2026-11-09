@@ -69,6 +69,11 @@
   .detail-img { position:absolute; left:50%; top:50%;
                 transform:translate(-50%,-50%) rotate(-90deg);
                 background-repeat:no-repeat; background-color:#0b0f14; }
+  /* 放大图里的"哪一本"（2026-11-09 加）：窄书放大后一屏四五本，只有框没人分得清
+     哪一本是目标。这里按引擎给的 **mask 多边形**把目标书描出来、周围压暗 ——
+     不是画矩形：斜书、被挡的书沿真实边缘走。
+     SVG 和背景图同尺寸、同偏移，所以内部直接用**原图像素坐标**，不用换算。 */
+  .detail-ovl { position:absolute; pointer-events:none; overflow:visible; }
   .detail-cap { position:relative; flex:0 0 46px; padding:4px 8px 3px;
                 display:flex; flex-direction:column; justify-content:center;
                 background:rgba(10,14,20,.92);
@@ -285,7 +290,7 @@
   <div class="boxmark" id="box"></div>
   <div class="arrow" id="arrow"><div class="stem"></div><div class="head"></div></div>
   <div class="detail" id="detail" hidden>
-    <div class="detail-body"><div class="detail-img" id="detailImg"></div></div>
+    <div class="detail-body"><div class="detail-img" id="detailImg"><svg class="detail-ovl" id="detailOvl" preserveAspectRatio="none"></svg></div></div>
     <div class="detail-cap">
       <div class="callrow">
         <span class="src" id="detailSrc">识别</span>
@@ -1374,8 +1379,9 @@ function showDetail(g, box) {
   const bh = Math.max(6, (box.y1 - box.y0) * k);
 
   // 横放：书标上的索书号本来就是竖着印的，转 90 度才读得顺。
-  const pw = Math.max(260, Math.min(360, stage.clientWidth * 0.32));
-  const ph = Math.max(170, Math.min(220, stage.clientHeight * 0.42));
+  // 2026-11-09 加大一档：放大图还要容纳"整本书宽 + 左右各露一点邻居"，太小放不下。
+  const pw = Math.max(300, Math.min(460, stage.clientWidth * 0.38));
+  const ph = Math.max(190, Math.min(250, stage.clientHeight * 0.46));
   panel.style.width = pw + 'px';
   panel.style.height = ph + 'px';
   const bodyH = ph - PANEL_CAP;
@@ -1384,8 +1390,14 @@ function showDetail(g, box) {
   const bandTop = 0.78, bandBot = 1.00;
   const bandH = Math.max(8, (bandBot - bandTop) * bh);
   // 旋转后：书标带的高度变成横向，书宽变成纵向，两个方向都要放得下
-  const z = Math.max(2.2, Math.min(8,
-    Math.min(pw * 0.92 / bandH, bodyH * 0.88 / bw)));
+  /* ⚠ 2026-11-09 改：**先保证放得下，再谈放大**。
+     原来下限写死 2.2×，而书宽 107px 的书在 2.2× 下要占 235px，
+     面板高度只有 ~174px —— 两边各裁掉 30px，书标最外一列字直接没了
+     （主人："那个圈把索书号的字给切掉了，什么都看不见"）。
+     现在上限由**书宽**和**书标带高**共同决定，下限降到 1.0：
+     不够大就是不够大，别硬放大把字切掉。 */
+  const z = Math.max(1.0, Math.min(8,
+    Math.min(pw * 0.94 / bandH, bodyH * 0.94 / bw)));
 
   const cx = (box.x0 + box.x1) / 2 * k;
   const cy = (box.y0 + (bandTop + bandBot) / 2 * (box.y1 - box.y0)) * k;
@@ -1404,9 +1416,16 @@ function showDetail(g, box) {
   img.style.height = H + 'px';
   img.style.backgroundImage = `url(${url})`;
   img.style.backgroundSize = `${g.w * z}px ${g.h * z}px`;
-  // 让 (cx, cy) 这个点落在旋转后的面板中心
-  img.style.backgroundPosition =
-    `${(W / 2 - cx * z).toFixed(1)}px ${(H / 2 - cy * z).toFixed(1)}px`;
+  /* 让 (cx, cy) 这个点落在旋转后的面板中心。
+     ⚠ 2026-11-09 记一次差点改错的地方：我一度以为这里的 x/y 写反了，
+     改成 `W/2 - cy*z, H/2 - cx*z`，**那是错的** ——
+     `background-position` 是相对**元素自己**左上角的，元素整体 rotate(-90deg)
+     不改变"背景图在元素内的位置"，所以 (cx,cy) 在元素内的坐标
+     `(bpx + cx*z, bpy + cy*z)` 设成 `(W/2, H/2)` 就落在元素中心，与旋转无关。
+     别再动这两个式子；要动先拿一格的真实图验证"面板中心是不是目标书"。 */
+  const bpx = W / 2 - cx * z;
+  const bpy = H / 2 - cy * z;
+  img.style.backgroundPosition = `${bpx.toFixed(1)}px ${bpy.toFixed(1)}px`;
 
   panel.style.left = left + 'px';
   panel.style.top = top + 'px';
@@ -1414,6 +1433,62 @@ function showDetail(g, box) {
   panel.style.display = 'flex';
   setDetailCap(rows[cur], !hasOutline(rows[cur]));
   $('detailZoom').textContent = z.toFixed(1) + '×';
+
+  /* 放大图里标出"就是这一本"（2026-11-09）。
+     窄书放大后一屏挤四五本，光看框分不清哪本是目标 —— 尤其书标都差不多。
+     做法：SVG 和背景图**同尺寸、同偏移**（跟着 .detail-img 一起转），
+     所以内部直接用原图像素坐标画，不需要任何换算：
+       · 目标书的 **mask 多边形**（引擎给的 outline，斜书/被挡书也对）描橙线；
+       · 整块压暗、把这本书挖空（evenodd）—— 邻居还在，但一眼看出去只看它。
+     没有轮廓的老数据（real 引擎）退化成包围盒矩形，颜色也换灰一点。 */
+  const ovl = $('detailOvl');
+  const bx = bpx, by = bpy;
+  ovl.style.width = (g.w * z) + 'px';
+  ovl.style.height = (g.h * z) + 'px';
+  ovl.style.left = bx.toFixed(1) + 'px';
+  ovl.style.top = by.toFixed(1) + 'px';
+  ovl.setAttribute('viewBox', `0 0 ${IMG_W} ${IMG_H}`);
+  const b = rows[cur];
+  const poly = (outlineOf(b, cur) || []).filter(p => p && p.length >= 2);
+  const base = (poly.length >= 3)
+    ? poly
+    : [[box.x0, box.y0], [box.x1, box.y0], [box.x1, box.y1], [box.x0, box.y1]];
+
+  /* 用**四个角点重建一个平行四边形**，不要照抄 mask 的那 N 个点（2026-11-09 主人定）。
+     原因：mask 轮廓是沿着像素边缘走的，书脊有凹槽、被挡、或者分割稍微毛糙一点，
+     那个多边形就是**歪的** —— 用它描边，总有几个顶点会踩到书号上；再往外扩也不保险，
+     因为歪的是形状本身，不是大小。
+     做法（和补录框同一套）：靠包围盒四角取出 TL/TR/BR/BL，用它们的**平均方向**重画：
+       横向 u = 平均(TR-TL, BR-BL)   纵向 v = 平均(BL-TL, BR-TR)
+     这样得到的一定是**严格平行四边形**（书是斜的就跟着斜），不会有多余拐角。
+     再按 u 的长度往外扩 pad（每边），压暗挖空也用这个壳 —— 书 + 一圈留白全亮。 */
+  const q = quadOf(base.map(p => [+p[0], +p[1]]));
+  const cxq = (+q.TL[0] + +q.TR[0] + +q.BR[0] + +q.BL[0]) / 4;
+  const cyq = (+q.TL[1] + +q.TR[1] + +q.BR[1] + +q.BL[1]) / 4;
+  const ux = ((+q.TR[0] - +q.TL[0]) + (+q.BR[0] - +q.BL[0])) / 2;
+  const uy = ((+q.TR[1] - +q.TL[1]) + (+q.BR[1] - +q.BL[1])) / 2;
+  const vx = ((+q.BL[0] - +q.TL[0]) + (+q.BR[0] - +q.TR[0])) / 2;
+  const vy = ((+q.BL[1] - +q.TL[1]) + (+q.BR[1] - +q.TR[1])) / 2;
+  const lu = Math.hypot(ux, uy) || 1;          // 书宽
+  const lv = Math.hypot(vx, vy) || 1;          // 书高
+  // 2026-11-09 主人看实际效果后要"再扩 20%"：14% → 20%，上限放到 34
+  const pad = Number.isFinite(lu) ? Math.max(8, Math.min(34, lu * 0.20)) : 14;
+  const ku = (lu + 2 * pad) / lu;              // 两边各让 pad
+  const kv = (lv + 2 * pad) / lv;
+  const corner = (su, sv) => [
+    cxq + su * ux * ku / 2 + sv * vx * kv / 2,
+    cyq + su * uy * ku / 2 + sv * vy * kv / 2,
+  ];
+  const quad = [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)];   // 左上→右上→右下→左下
+  const d = 'M' + quad.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('L') + 'Z';
+
+  // 描边和压暗都调淡（2026-11-09 主人两次要求"再降 30%"）：它的作用是"指哪本"，不是把画面糊住
+  const color = hasOutline(b) ? 'rgba(255,180,77,.38)' : 'rgba(154,166,178,.35)';
+  ovl.innerHTML =
+    `<path d="M0,0H${IMG_W}V${IMG_H}H0Z${d}" fill="rgba(0,0,0,.15)" fill-rule="evenodd"></path>` +
+    `<path d="${d}" fill="none" stroke="${color}" stroke-width="2.5"` +
+    ` vector-effect="non-scaling-stroke" stroke-linejoin="round"></path>`;
+
 }
 
 /* 降级用：旧引擎只给 x、没有轮廓 —— 原来的黄框 + 方形放大镜 */
