@@ -317,7 +317,7 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="assets/api.js?v=20261104a"></script>
+<script src="assets/api.js?v=20261109b"></script>
 <script>
 const APIV = window.API;
 const QS = new URLSearchParams(location.search);
@@ -1170,14 +1170,18 @@ function hasOutline(b) {
 }
 
 /* 补录的书也要能"看见"（2026-11-07 主人提的）：人补录了，就说明那个位置确实有书。
-   框怎么算 —— **用左右两家之间的空隙**（主人给的思路，实测比"质心±邻宽"准）：
-   1001 处相邻缝的中位是 -2px（轮廓本来就略微外扩），所以"左家的右边 → 右家的左边"
-   就是那本书占的横向范围；上下边沿各家的上/下边线插值，框和邻居的框严丝合缝，
-   不会像矩形那样压到隔壁书脊上。
-   现场 1563 本交叉验证（每本轮流当"漏读"，跟真轮廓比 IoU）：
-     旧算法（质心±邻宽） mean 0.59 / p10 0.07
-     空隙法            mean 0.665 / p10 0.21   ← 最差的那批改善最多
-   只有一侧有邻居、或空档宽得离谱（漏了两本）时，才退回按宽度估。
+   框怎么算 —— **拿左右两本的相邻边围起来**（主人 2026-11-09 定）：
+       上边 = 左邻的右上角 → 右邻的左上角
+       下边 = 左邻的右下角 → 右邻的左下角
+       左边 = 左邻的右侧边（右下→右上）
+       右边 = 右邻的左侧边（左上→左下）
+   为什么不判"空档正负"（2026-11-09 改）：书脊是**斜的**（这批照片 15~20°），
+   包围盒的 x1 / x0 取到的是**不同高度**的极值点 —— 左邻的最右点在书顶、
+   右邻的最左点在书底，两点不同高度，相减没有几何意义。
+   实测 25A-6-2 第 14 本：包围盒法算出 -142（于是借左邻的 357 当框宽，横跨两本半）；
+   按角点连，同一条边是 +139 / +117，正好一本书宽。
+   **不做同高度插值**（主人定）：左右两条边对得上就够了，上下边差几像素无所谓。
+   只有左右两条边完全倒挂（真重叠，画出来是蝴蝶结）才退回"中点 + 半本书宽"。
    **画虚线**：位置是估的，不是引擎检出来的，不能装成一样可信。 */
 function quadOf(pts) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -1199,19 +1203,20 @@ function quadOf(pts) {
            x0, y0, x1, y1 };
 }
 
-/* 一条斜边在给定 x 处的高度（书脊常常是斜的，横平竖直的框会穿帮） */
-function edgeY(a, b, x) {
-  if (Math.abs(b[0] - a[0]) < 1e-6) return a[1];
-  return a[1] + (x - a[0]) / (b[0] - a[0]) * (b[1] - a[1]);
-}
+/* 两点距离：**量书宽只能用它量"上边长"**，不能量包围盒。 */
+const edgeLen = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
-/* 全图真实书宽的中位数：只有一侧有邻居时按它估宽度。算一次缓存住。 */
+/* 全图真实书宽的中位数：量的是**上边长（TL→TR）**。
+   ⚠ 2026-11-09 改：以前量包围盒宽（x1-x0），斜书会算出 2~3 倍差 ——
+   实测 25A-6-2：包围盒宽 357px，而同一本的上边长只有 107px。
+   书脊普遍是斜的（这批照片约倾斜 15~20°），包围盒的最右点可能在书顶、
+   最左点可能在书底，两点不同高度，差值没有几何意义。 */
 let _medW = 0;
 function medianWidth() {
   if (_medW) return _medW;
   const ws = rows.filter(hasOutline).map(b => {
     const q = quadOf(b.outline);
-    return q.x1 - q.x0;
+    return edgeLen(q.TL, q.TR);
   }).sort((a, b) => a - b);
   _medW = ws.length ? ws[ws.length >> 1] : BOOK_W_PX;
   return _medW;
@@ -1227,42 +1232,39 @@ function neighbourOutlined(i, step) {
 function synthOutline(b, i) {
   if (!b || !IMG_W) return null;
   const L = neighbourOutlined(i, -1), R = neighbourOutlined(i, +1);
-  const medW = medianWidth();
 
-  // 首选：左右两家的内边线之间就是它 —— 框和邻居的框共用一条边，看着才是"插进去一本"
+  // 首选：左右两家都在 —— 四个角直接连，天然嵌在两条斜边之间
   if (L && R) {
     const lq = quadOf(L.outline), rq = quadOf(R.outline);
-    let x0 = lq.x1, x1 = rq.x0;
-    if (x1 - x0 > 2.4 * medW) {          // 空档能塞下两三本 → 不硬撑成一个大框
-      const c = (x0 + x1) / 2;
-      x0 = c - medW / 2; x1 = c + medW / 2;
-    }
-    if (x1 - x0 >= 0.45 * medW) {
-      return [[x0, edgeY(lq.TL, lq.TR, x0)], [x1, edgeY(rq.TL, rq.TR, x1)],
-              [x1, edgeY(rq.BL, rq.BR, x1)], [x0, edgeY(lq.BL, lq.BR, x0)]];
-    }
+    // 两条边都倒挂 = 真重叠（不是倾斜），画出来是蝴蝶结，退回估一个
+    const inverted = lq.TR[0] > rq.TL[0] && lq.BR[0] > rq.BL[0];
+    if (!inverted) return [lq.TR, rq.TL, rq.BL, lq.BR];
+    const cx = (lq.TR[0] + rq.TL[0]) / 2;
+    const half = Math.max(20, medianWidth()) / 2;
+    return [[cx - half, lq.TR[1]], [cx + half, rq.TL[1]],
+            [cx + half, rq.BL[1]], [cx - half, lq.BR[1]]];
   }
 
-  // 只有一侧（或空档太窄）：横向按 x 居中、宽取那家的书宽；高度沿那家的边线插值。
+  // 只有一侧（补在整排头/尾）：贴着那一侧的边线，宽度 = 那一本的上边长
   const one = L || R;
-  let w = medW, q = null;
   if (one) {
-    q = quadOf(one.outline);
-    w = Math.max(20, q.x1 - q.x0);
+    const q = quadOf(one.outline);
+    const w = Math.max(20, edgeLen(q.TL, q.TR));
+    if (one === L) {            // 补在最后：从左邻的右侧边往右扩一本书宽
+      return [[q.TR[0], q.TR[1]], [q.TR[0] + w, q.TR[1]],
+              [q.BR[0] + w, q.BR[1]], [q.BR[0], q.BR[1]]];
+    }                           // 补在最前：从右邻的左侧边往左扩
+    return [[q.TL[0] - w, q.TL[1]], [q.TL[0], q.TL[1]],
+            [q.BL[0], q.BL[1]], [q.BL[0] - w, q.BL[1]]];
   }
+
+  // 一张轮廓都没有（老数据 / real 引擎）：只能按图高比例估，界面上会写"估"
+  const w = medianWidth();
   const half = w / 2;
   const cx = Math.max(half, Math.min(IMG_W - half, Number(b.x) || half));
-  const x0 = cx - half, x1 = cx + half;
-  let y0, y1;
-  if (q) {
-    y0 = edgeY(q.TL, q.TR, L ? x0 : x1);
-    y1 = edgeY(q.BL, q.BR, L ? x0 : x1);
-  } else {
-    // 一张轮廓都没有（老数据）：只能按图高比例估，误差大，界面上会写"估"
-    y0 = IMG_H * FALLBACK_LABEL_TOP;
-    y1 = y0 + IMG_H * 0.20;
-  }
-  return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  const y0 = IMG_H * FALLBACK_LABEL_TOP;
+  const y1 = y0 + IMG_H * 0.20;
+  return [[cx - half, y0], [cx + half, y0], [cx + half, y1], [cx - half, y1]];
 }
 
 /* 界面上"这一本在图上长什么样"：引擎轮廓 → 补录的估一个 → 没有。
@@ -1741,15 +1743,16 @@ function showAddBook() {
   const getG = () => ({ cls: I.cls.value.trim().toUpperCase(),
                         cut: I.cut.value.trim().toUpperCase(),
                         vol: I.vol.value.trim() });
-  // 同号的已经在了：补录是给"漏读"用的，漏读的书不会已经躺在列表里，
-  // 所以这多半是重复操作（或本来就该用改号）。边填边提示，别等到提交才说。
+  // 同号提示：**复本本来就并排放在一起**（主人 2026-11-09 当场说明），
+  // 所以这里只报"已有几本同号"，不再说"重复"、不弹确认框、不拦人。
+  // 判断只看「分类号 + 种次号」，**不比卷次** —— 补录时卷次常常留空，
+  // 比卷次会让这个提示时灵时不灵（同一种的不同卷反而更该提醒）。
   const sameBooks = g => {
     if (!g.cls || !g.cut) return [];
     return rows.filter(b => {
       const p = parseCall(b);
       return String(p.cls || '').toUpperCase() === g.cls &&
-             String(p.cut || '').toUpperCase() === g.cut &&
-             normVol(p.vol || '') === normVol(g.vol || '');
+             String(p.cut || '').toUpperCase() === g.cut;
     });
   };
   const renderCands = () => {
@@ -1761,8 +1764,8 @@ function showAddBook() {
       : `<span class="sedit-none">这一段没有可靠候选 —— 直接照着书标打</span>`;
     const same = sameBooks(g);
     warnEl.textContent = same.length
-      ? `这一格已经有 ${same.length} 本 ${joinCall(g)}（第 ${
-          same.map(b => rows.indexOf(b) + 1).join('、')} 本）—— 再补就是重复`
+      ? `这一格已有 ${same.length} 本 ${joinCall(g)}（第 ${
+          same.map(b => rows.indexOf(b) + 1).join('、')} 本）—— 复本可以并排，正常`
       : '';
   };
   const focusSeg = k => {
@@ -1800,13 +1803,9 @@ function showAddBook() {
     if (!g.cls) return focusSeg('cls');
     if (!g.cut) return focusSeg('cut');
     const v = joinCall(g);
-    // 同号已经在了：先问一句，别悄悄多出一本（界面上也一直在提示，这里再兜一道）
-    const same = sameBooks(g);
-    if (same.length) {
-      const at = same.map(b => rows.indexOf(b) + 1).join('、');
-      if (!window.confirm(`这一格已经有 ${same.length} 本 ${v}（第 ${at} 本）。\n` +
-                          '漏读的书不会已经在列表里 —— 确认还要再补一本？')) return;
-    }
+    // ⚠ 2026-11-09 删掉了这里的 window.confirm —— 它写着"漏读的书不会已经在列表里"，
+    // 但**复本恰恰会**（同一格三本 I247.57/Z318，漏了第三本，补进去就是"同号"）。
+    // 那句话会把正常的复本补录吓回去，界面上那行提示已经够了。
     // 插在**当前选中的那本之后**：漏读的书在架上有真实位置，一律补到末尾
     // 会让人核对时顺序整体错位（2026-11-05 负责人提的）。
     const after = (rows[cur] && rows[cur].obs_id) || null;

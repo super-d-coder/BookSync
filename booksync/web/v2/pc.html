@@ -138,7 +138,7 @@
 </aside>
 <div class="scrim" id="scrim"></div>
 
-<script src="assets/api.js"></script>
+<script src="assets/api.js?v=20261109b"></script>
 <script>
 const state = { rounds: [], round: null, filter: 'all', q: '', data: null };
 
@@ -158,31 +158,56 @@ async function boot() {
     ? want : pickRound(state.rounds);
   await load();
 
-  // 统计要跟着人工复核走：人在复核页改一个号，「识别率」就该往下掉。
-  // 以前这一页**根本不刷新**，只能按 F5 才看得到新数字（2026-11-05 补）。
-  // 60 秒一次就够 —— 页面之间跳转会自己刷新，这里只是兜住"开着不动"的情况。
+  // 统计要跟着现场和人工复核走：人在手机上拍一张、「识别率」就该动。
+  // 2026-11-09：60 秒 → **5 秒**（实测这条 130 面的聚合查询只要 0.5ms，5 秒一次可以忽略）。
+  // 但 render() 是**整表 innerHTML 重写**，不加限制地提速会让表格每 5 秒白闪一下 ——
+  // 所以配一个 sig 指纹：数字没变就只换 state.data、不重绘。
+  // 原来的 60 秒就是"人以为没传进来"的根源：拍完站在这儿等一分钟。
   setInterval(() => {
     if (document.hidden) return;         // 标签页在后台时不跑，省一次查询
     load();
-  }, 60000);
+  }, 5000);
+
+  // 从后台切回来立刻拉一次 —— 以前只能等下一次 tick，最长要等一整分钟
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) load(true);
+  });
 }
+
+/* 数据指纹：totals + 每面的已完成数/差异。一样就说明"没什么要重画的"。
+   只比数字，不比时间戳 —— 同一份数据重复下发不该触发重绘。 */
+function sigOf(d) {
+  const t = (d && d.totals) || {};
+  return [
+    t.cells_done, t.cells_reviewed, t.cells_total, t.diff_total,
+    t.read_total, t.read_ok, t.sides_reconciled, t.sides_no_catalog,
+  ].join('/') + '|' + ((d && d.sides) || [])
+    .map(s => [s.side_code, s.cells_done, s.cells_reviewed, s.diff, s.state].join(':'))
+    .join(',');
+}
+let lastSig = '';
 
 function pickRound(list) {
   const open = list.filter(r => r.status === 'open');
   return (open.length ? open[open.length - 1] : list[0]).round_id;
 }
 
-async function load() {
+async function load(force) {
   const cur = state.rounds.find(r => r.round_id === state.round);
   $('crumbRound').textContent = cur ? cur.name : '—';
 
   const d = await API.getSides(state.round);
   if (d.httpError) return fail(d.error.message);
-  state.data = d;
+  const sig = sigOf(d);
+  state.data = d;                       // 数据每次都换，画不画另说
+  $('err').innerHTML = '';              // 上次失败留下的红框，成功一次就撤掉
+  if (!force && sig === lastSig) return;  // 一模一样 → 不重绘，免得表格白闪
+  lastSig = sig;
   render();
 }
 
 function fail(msg) {
+  lastSig = '';        // 下次成功必须重画一次，否则这个红框会赖着不走
   $('err').innerHTML = '<div class="errbox">加载失败：' + esc(msg) + '</div>';
 }
 
@@ -428,7 +453,8 @@ async function refreshRounds(wantRound) {
     $('crumbRound').textContent = '—';
     return;
   }
-  await load();
+  lastSig = '';                 // 换轮 / 增删轮之后必须重画一次，别被指纹拦下
+  await load(true);
 }
 
 function closeDrawer() {

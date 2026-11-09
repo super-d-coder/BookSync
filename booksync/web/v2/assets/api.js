@@ -428,6 +428,13 @@ window.API = (() => {
       },
       books,
       reviewed: !!d.reviewed,
+      // 被隐藏的"不是书"的读数条数（无号无字、窄到不像书）。数据在库里，
+      // 只是后端没返回给前端；页面用它说一句"另有 N 条已隐藏"，免得人以为本数被吃了。
+      hidden_noise: d.hidden_noise || 0,
+      // 反推的「这一格可能是别的格」建议 —— **只提示，不改数据**。
+      // 后端只在证据很硬时才给（票率 ≥80%、有号本数 ≥5、当前格 fit≈0）；
+      // null = 没异议，或者更像"区间表过期"。人点按钮才真的改（patchScanCell）。
+      cell_suggestion: d.cell_suggestion || null,
     };
   }
 
@@ -656,6 +663,25 @@ window.API = (() => {
     };
   }
 
+  /* 改这一条拍摄的格号 —— 被拒的**救回**、已读完的**改绑**。
+   * 后端 `PATCH /scans/{id}/cell` 一直都有（状态机自己分流：rejected → 绑格号重排进队列，
+   * 其它 → 改绑），但**整个前端一处都没接**，于是现场"选错面被打回"只能重拍一张
+   * （2026-11-09 补）。返回结构和 createCapture 对齐，页面不用分叉。 */
+  async function patchScanCell(scanId, cellCode) {
+    if (MODE === 'mock') return toError('演示模式不支持改格号', 'NOT_SUPPORTED');
+    const code = String(cellCode || '').trim().toUpperCase();
+    if (!code) return toError('格号不能为空', 'BAD_CELL');
+    const r = await req(`/scans/${scanId}/cell`,
+      { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cell_code: code }) });
+    if (r && r.httpError) return r;
+    return {
+      scan_id: r.scan_id, status: r.status,
+      cell_id: r.cell_code || '', cell_path: r.cell_path || '',
+      reject_reason: [], can_manual: !!r.can_manual,
+    };
+  }
+
   // ══════════════════════════════════════════════════════════
   // 8. 格级备注 —— 没有落点
   //    cells 是"物理位置的描述，几乎不变"，备注是"这一轮为什么没处理"，
@@ -879,6 +905,7 @@ window.API = (() => {
     getRounds, openRound, closeRound, deleteRound,
     getGrid, getCell, getScan, getCellActions, getSides, getSideDetail,
     updateBook, setBookStatus, setCellStatus, markUnreadable, markEmpty, createCapture,
+    patchScanCell,
     updateCellNote, addBook, addBookUnknown, deleteBook, resetMock,
     currentSide, setSide,
   };
