@@ -81,3 +81,44 @@ def title_similar(ocr: Optional[str], catalog: Optional[str]) -> bool:
         return True
     import difflib
     return difflib.SequenceMatcher(None, a, b).ratio() >= 0.5
+
+
+# ── 种次号候选（2026-11-08）────────────────────────────────────
+_DIGIT_TO_HEAD = {"0": "D", "1": "L", "2": "Z", "5": "S", "8": "B"}
+"""首位数字被读成字母时的形近替换（按全库实测频率）。
+
+和 `spine/parse.py` 的 `DIGIT_TO_HEAD` 是同一张表 —— 那边负责**解析**
+（决定采用哪个号），这边只负责**列候选给人点**。两边要一起改，
+`tests/test_cutter_guess.py` 里有断言盯着。
+"""
+
+_CUT_SHAPE = re.compile(r"^[A-Z]\d{1,4}[A-Z]{0,2}(?:-[0-9A-Z]{1,4})?$")
+
+
+def cutter_candidates(texts, limit: int = 6):
+    """从**这本书读到的原文**里推出「可能是种次号」的候选（已修成形近字母）。
+
+    只用于改号时给人点：不参与判定、不改数据、**不需要馆藏范围**（不是去库里搜）。
+    实测：`1243` → `L243`、`1520` → `L520`、`12475` → `L2475`。
+    书名、汉字、`(27)` 这类一律不进候选 —— 不合正则的在这里就被挡掉。
+
+    为什么要有它：解析只留「最优」那个号，被丢掉的那块（比如 `1243`）其实
+    也是人眼能认出来的线索；现场 `I247.59/L2475` 的真实号是 `L243`。
+    """
+    out = []
+    for raw in texts or ():
+        t = clean(raw).strip(".,;:'\"()[]{}<> ")
+        if not t:
+            continue
+        cand = None
+        if _CUT_SHAPE.match(t):
+            cand = t
+        elif t.isdigit() and len(t) in (3, 4, 5):
+            head = _DIGIT_TO_HEAD.get(t[0])
+            if head:
+                cand = head + t[1:]
+                if not _CUT_SHAPE.match(cand):
+                    cand = None
+        if cand and cand not in out:
+            out.append(cand)
+    return out[:limit]

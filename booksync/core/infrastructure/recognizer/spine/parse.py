@@ -24,8 +24,16 @@ CLASS_RE = re.compile(r"^[A-Z]{1,3}\d{1,3}(?:\.\d{1,3})?(?:-[0-9A-Z]{1,3})?$")
 
 辅助号那段和种次号同一个坑（2026-11-07）：原来只认纯数字，
 `I247.5-1A` 这种带字母的辅助区分号会被拒。"""
-CUTTER_RE = re.compile(r"^[A-Z]\d{1,4}[A-Z]?(?:-[0-9A-Z]{1,4})?$")
+CUTTER_RE = re.compile(r"^[A-Z]\d{1,4}[A-Z]{0,2}(?:-[0-9A-Z]{1,4})?$")
 """种次号：`C591`、`C591A`、`C591-1`、`C591-1A`。
+
+★ 2026-11-08 修：尾字母从「最多 1 位」放到「最多 2 位」。
+依据不是猜：馆方 `3.4阅览室图书每列索书号--条形号.xlsx` 全表 **11248 个号**统计，
+两位尾字母的真号有 **92 条**（`F533AG`、`N677AG`、`R961BE-2`、`D675BC-2`…），
+现场 `I565.44` 那格的 `H895AB`/`S527CP` 就是这一族（著者号 + 同著者区分号）。
+改前 10695/11067 命中，改后 10782/11067，**涨 87 条、0 条被改坏**（影子对比实测）。
+索书号的「书次号」是各馆馆规、不是国标，形状只能按本馆全集定 —— 详见
+`docs/refactor/01-已核实的事实.md`。
 
 ★ 2026-11-07 修：辅助号那段原来只认纯数字（`-` 后面 1~3 位数字），
 于是 `C591-1A` 整条被拒、这本书的种次号直接读不出（现场 `25B-10-4` 第 4、5 本，
@@ -52,7 +60,30 @@ def class_re(main_class: str) -> re.Pattern:
     """
     pat = _CLASS_CACHE.get(main_class)
     if pat is None:
-        pat = re.compile(rf"^{re.escape(main_class)}\d{{1,3}}(?:\.\d{{1,3}})?(?:-\d{{1,3}})?$")
+        # ★ 2026-11-08：数字段改为可选 —— 中图法**一级类目可以只有字母**
+        # （`B`、`C`、`I`、`J`、`K`、`O`、`T`…），馆藏里 `B / L332`、`C / L945`
+        # 这种写法很多。原来强制要求至少 1 位数字，整格这类书的分类号会是空。
+        # 2026-11-08 按馆藏 11248 条实测放宽（原来只认 `字母+数字.数字` 一种）：
+        #   · `B-49`、`C8-43`     —— 字母后直接跟复分号
+        #   · `D922.291.914`      —— 点数超过一段（馆藏 4000+ 条是这种）
+        #   · `H319.4:I106`       —— 中图法的**冒号组配号**，H 类英语读物成片出现
+        #   · `B82-095.61`        —— 复分号后再带小数
+        # 这几类原来整条不认，表现为「分类号空、整本无号」。
+        # `[A-Z]?`：中图法 T 大类下有两位主类（TB/TD/TP/TN…），只传 `T`
+        # 时 `TB312` 原来整条不认 —— 理工院校 T 类占最大头（馆藏 3832 条）。
+        # 数字段放到 4 位：馆藏有 `K835.6161`、`A1712.45` 这种写法。
+        # 两个分支：
+        #   ① `TP311.138AC`、`TP311.138AC-43` —— 细分号（带小数点）后跟两个
+        #      字母的区分号，计算机书成片出现（馆藏 700+ 条）。**要求带点**，
+        #      否则 `H895AB` 这种著者号会被误当类号。
+        #   ② 其余常规写法。
+        M = re.escape(main_class)
+        pat = re.compile(
+            rf"^(?:{M}[A-Z]?\d{{1,4}}(?:\.\d{{1,4}}){{1,3}}[A-Z]{{2}}"
+            rf"(?:-[0-9A-Z]{{1,3}})?"
+            rf"|{M}[A-Z]?(?:\d{{1,4}}(?:\.\d{{1,4}}){{0,3}})?"
+            rf"(?:-[0-9A-Z]{{1,3}}(?:\.\d{{1,4}})?)?"
+            rf"(?::[0-9A-Z][0-9A-Z.]{{0,12}})?)$")
         _CLASS_CACHE[main_class] = pat
     return pat
 
@@ -114,6 +145,14 @@ def split_tokens(texts: Iterable[str]) -> list[str]:
             if head:
                 out.append(head)
             t = tail
+        # ★ 2026-11-08：类号与书次号**粘连**（馆方录入少了一个空格）：
+        # `B516.47N677K-2`、`I247.57X892`、`K204.1S703`。整串当成一个 token
+        # 时两边都不匹配，整本无号；这里切成两块再各自判形。
+        m2 = re.match(r"^([A-Z]{1,3}\d{1,3}(?:\.\d{1,3})?(?:-\d{1,3})?)"
+                      r"([A-Z]\d{1,4}[A-Z]{0,2}(?:-[0-9A-Z]{1,4})?)$", t)
+        if m2:
+            out.extend([m2.group(1), m2.group(2)])
+            continue
         for part in re.split(r"[/|\\]", t):
             part = part.strip(".,;:'\"()[]{}<>")
             if part:
@@ -130,7 +169,14 @@ def as_class(tok: str, main_class: str) -> str | None:
         return tok
     # 首字母被读成数字：I247.58 -> 1247.58
     first = tok[0]
-    if first.isdigit() and main_class in DIGIT_AS_LETTER.get(first, ""):
+    # 长度 >= 2：裸 `1` 不许被修成类号 `I`（2026-11-08，class_re 允许纯字母类号
+    # 之后，单个 `1` 会变成 `I`，把册次残片显示成分类号）。
+    # **纯数字不许修成类号**：`1520` 这种 4 位纯数字更可能是种次号丢了首位字母
+    # （`L520`，L 被读成 1），修成 `I520` 就变成假分类号 —— 真种次号永远读不出，
+    # 书名也查不到（2026-11-08 现场 `I247.59` 那格第 10 本）。纯数字交给
+    # `repair_cutter_digits` 的「首位替换」处理。`1247.59` 这种带点的不受影响。
+    if len(tok) >= 2 and not tok.isdigit() and first.isdigit() \
+            and main_class in DIGIT_AS_LETTER.get(first, ""):
         patched = (main_class + tok[1:]).replace(",", ".")
         if strict.match(patched):
             return patched
@@ -143,7 +189,10 @@ def as_class(tok: str, main_class: str) -> str | None:
 
 
 def as_cutter(tok: str, main_class: str) -> str | None:
-    if not tok or tok.startswith(main_class):
+    # 2026-11-08：原来用 `tok.startswith(main_class)` 一律拒 —— 但著者号首字母
+    # 恰好等于主类字母的情况很多（馆藏 `C912.1/C289C`、`B-49/D951A`），
+    # 整类书会丢种次号。现在只拒「完整的类号形状」，其余交给下面的形状判断。
+    if not tok or class_re(main_class).match(tok):
         return None
     if CUTTER_RE.match(tok):
         return tok
@@ -192,7 +241,21 @@ def repair_cutter_digits(tok: str, main_class: str,
     # 补哪个字母用**本格已读出的首字母**（同一排的号通常同段）；
     # 没有上下文就先不补 —— 纯随机补只会造脏数据。
     if tok.isdigit() and head_hint:
-        cand = head_hint + tok
+        # ★ 2026-11-08 二次修正（25A-1-2 现场，obs 2021）：
+        # **4 位纯数字是首位字母被读成数字**（`Z453` 读成 `7453`）→ 要
+        # **替换**首位，不能拼到前面。拼接会得到 `Z7453`（5 字符），
+        # 而种次号标准形状是「1 字母 + 3 位数字」，多一位整本错位
+        # （Z450 / Z7453 / Z455A 的排序直接乱掉）。
+        # 替换字母用 head_hint（本格已读出的首字母众数），**不用形近表**：
+        # `7` 在 DIGIT_AS_LETTER 里是 T，但那一格全是 Z，hint 才是强证据。
+        # 2~3 位才是「首位整个丢了」（`57` → `J57`），仍然拼接；
+        # 1 位没有信息（`(1)` 掉括号的册次），不猜。
+        if len(tok) == 4:
+            cand = head_hint + tok[1:]
+        elif len(tok) < 2:
+            return None
+        else:
+            cand = head_hint + tok
         return cand if CUTTER_RE.match(cand) else None
     if len(tok) < 3 or CUTTER_RE.match(tok):
         return None                                   # 已经合法 / 太短，不猜
@@ -283,6 +346,7 @@ def parse(tokens: list[Tok], main_class: str,
     """从一本书的文字里挑出分类号、种次号、卷次、书名。挑不到就留空。"""
     cls_pick: tuple[float, str, float] | None = None      # (排序键, 号, 置信度)
     cut_pick: tuple[float, str, float, str | None] | None = None
+    cls_cands: list[tuple[float, str, float]] = []        # 所有「类号形状」的块
     volume: str | None = None
     volume_score = 0.0
     others: list[str] = []
@@ -290,16 +354,33 @@ def parse(tokens: list[Tok], main_class: str,
 
     for t in tokens:
         raw = normalize(t.text)
-        if VOLUME_RE.match(raw) and t.score >= volume_score:
-            volume, volume_score = raw, t.score
-            continue          # ★ 卷次这一行不许再往下当分类号/种次号解析
+        if VOLUME_RE.match(raw):
+            # ★ 卷次这一行不许再往下当分类号/种次号解析。
+            # 2026-11-08：原来是 `and t.score >= volume_score` 才 continue，
+            # 于是「同一本册次被读成多块、分数不齐」时（现场 1927 是
+            # 0.999/0.999/0.998），低分那块漏下去 → strip 成 `1` → 补成 `H1`。
+            # 现在匹配就 continue，分数只用来决定「哪一块当 volume」。
+            if t.score > volume_score:
+                volume, volume_score = raw, t.score
+            continue
         for part in split_tokens([t.text]):
+            # ★ 纯数字书次号（3~4 位）**优先**：馆藏的 `081`/`052`/`2435`/`7203`
+            # 是这种取号法（四角号码/流水号）的原样号。必须排在 as_class /
+            # as_cutter 前面 —— 否则 as_cutter 会把 `2435` 猜成 `Z435`、
+            # `052` 直接丢掉（实测）。
+            # 3 位、或首位是 0 的 4 位（`0277`/`0595`，0 蒙不出唯一字母）
+            # 才按原样收；`2435`/`7203` 这种 4 位仍交给 repair —— 现场实测
+            # `Z775` 会被读成 `2775`，必须能补回 Z（基线 1处理.jpg 守住）。
+            if part.isdigit() and (len(part) == 3 or (len(part) == 4 and part[0] == "0")):
+                key = t.score - 95.0
+                if cut_pick is None or key > cut_pick[0]:
+                    cut_pick = (key, part, t.score, part)
+                continue
             c = as_class(part, main_class)
             if c is not None:
                 # 分类号优先取「带小数点的完整形」（J657.32 比 J657 可信），再比分数
                 key = t.score + (0.15 if "." in c else 0.0)
-                if cls_pick is None or key > cls_pick[0]:
-                    cls_pick = (key, c, t.score)
+                cls_cands.append((key, c, t.score))
                 continue
             u = as_cutter(part, main_class)
             if u is not None:
@@ -318,6 +399,23 @@ def parse(tokens: list[Tok], main_class: str,
             if len(part) >= 2 and not part.isdigit():
                 others.append(t.text)
                 title_by_text[t.text] = max(title_by_text.get(t.text, 0.0), t.h * t.score)
+
+    # 分类号：在候选里挑一个（带小数点的优先、分数高的优先）。
+    # ★ 2026-11-08：剩下的候选若也是合法种次号形状，就拿来当种次号 ——
+    # 一本书里出现两个「类号形状」的块时，第二块往往是**首字母与主类相同的
+    # 著者号**（馆藏 `B086/B168`、`B5/B403`、`C52/C074A`，共 219 条）。
+    # 之前它被当成「第二个类号」直接丢弃，整本就没有种次号。
+    if cls_cands:
+        cls_cands.sort(key=lambda x: x[0], reverse=True)
+        cls_pick = cls_cands[0]
+        seen_cls = {cls_pick[1]}          # 同一个串重复出现时不能自己当自己的种次号
+        for _, c, score in cls_cands[1:]:
+            if c in seen_cls:
+                continue
+            seen_cls.add(c)
+            if len(c) >= 4 and CUTTER_RE.match(c) \
+                    and (cut_pick is None or score > cut_pick[0]):
+                cut_pick = (score, c, score, None)
 
     # 书名：不在号里的文字里，字高最大的那一条（书名印得最大）
     title = None

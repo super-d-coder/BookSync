@@ -542,8 +542,15 @@ function openEdit(book, field) {
 
   // 候选：同格其它条目 + 同格出现过的值
   const cands = document.getElementById('editCands');
-  const pool = [...new Set(data.books.map(b => b[field]).filter(Boolean))]
-    .filter(v => v !== book[field]).slice(0, 12);
+  let pool = [...new Set(data.books.map(b => b[field]).filter(Boolean))]
+    .filter(v => v !== book[field]);
+  // 改种次号时，把**本书原文里推出来的候选**排在最前面（如 1243 → L243）——
+  // 那是书脊上真读到的东西，比"同格别的书的值"更贴近这一本。
+  if (field === 'cutter') {
+    const own = (book.cutter_candidates || []).filter(v => v && v !== book[field]);
+    pool = [...new Set([...own, ...pool])];
+  }
+  pool = pool.slice(0, 12);
   cands.innerHTML = pool.map(v => `<button class="cand">${v}</button>`).join('');
   cands.querySelectorAll('.cand').forEach(btn => {
     btn.addEventListener('click', () => { input.value = btn.textContent; });

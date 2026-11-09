@@ -1,0 +1,21 @@
+diff --git a/booksync/core/domain/stocktake/model/valobj.py b/booksync/core/domain/stocktake/model/valobj.py
+index bc5fc34..78d4827 100644
+--- a/booksync/core/domain/stocktake/model/valobj.py
++++ b/booksync/core/domain/stocktake/model/valobj.py
+@@ -72,6 +72,16 @@ class RecognizedBook:
+     alternatives: Tuple[str, ...] = ()
+     """歧义候选（同一位置多路读数不一致时）。给前端做点选，不自动采信。"""
+ 
++    outline: Tuple[Tuple[float, float], ...] = ()
++    """这本书在图上的**轮廓**（原图像素坐标，顺时针 4 个点就够）。
++
++    存在的理由只有一个：**复核页要把这一本框出来给人看**。
++    旧引擎只能给一个 x（一根竖线），所以界面上的框是硬编码经验值，整图上会偏；
++    能给出每本书真实边界的引擎，才画得出"就是这一本"。
++
++    它是**可选的**：实现方给不出（或觉得没必要）就留空，业务层/前端必须能降级
++    成"只有 x"。所以它不参与任何判断，只喂展示。"""
++
+     @property
+     def has_call_no(self) -> bool:
+         return bool(self.call_no)

@@ -109,6 +109,17 @@ def _shelf_levels(spines, height: int) -> int:
     return max(1, levels)
 
 
+def _vol_number(v: str | None) -> int | None:
+    """`(27)` → 27。`(1)1` / `(2)` 之外的写法一律 None（不参与序列校验）。"""
+    if not v or not v.startswith("("):
+        return None
+    k = v.find(")")
+    if k < 0:
+        return None
+    s = v[1:k]
+    return int(s) if s.isdigit() else None
+
+
 class SpineRecognizer:
     """IRecognizerPort 的实现（分割 + 逐本直读）。"""
 
@@ -275,10 +286,86 @@ class SpineRecognizer:
                             cutter_guessed_from=p_new.cutter_guessed_from,
                         ), toks)
 
+        # ── 卷次补读（2026-11-08，现场 scan 82 的 `(31)`）────────────
+        # 触发面很窄，只救这一类：cls/cutter 都读到、但 volume 空，
+        # 而**同格同种次号的其他本有卷次**（说明这是一套多卷书，卷次本该存在）。
+        # 册次有两种读不到的原因（2026-11-08 实测，scan 82 / 84）：
+        #   ① 字高只有索书号一半，1280 缩放后 det 框不出来 → 2600 能救（`(31)`）；
+        #   ② 印在书脊**最边缘**，按轮廓裁会把半个括号切掉 → 必须宽裁 + 按框位置筛
+        #      （`(33)`/`(37)`：(31) 那种透视裁法在 2600 下仍然读不到）。
+        # 只补 volume，不动 cls/cutter。
+        _has_vol = {p.cutter for p, _ in parsed if p.volume and p.cutter}
+        _need_vol = [i for i, (p, _) in enumerate(parsed)
+                     if p.cls and p.cutter and not p.volume and p.cutter in _has_vol]
+        if _need_vol:
+            _mark("卷次补读 %d本" % len(_need_vol))
+            for i in _need_vol:
+                sp = spines[i]
+                _v = R.read_volume_strip(bgr, float(sp.x), float(sp.width_px))
+                if not _v:
+                    continue
+                p_old, toks_old = parsed[i]
+                # 序列校验：补出来的卷次必须和左右**同种次号**的邻居连得上
+                # （左 +1 = 右 −1）。连不上说明多半读到了邻本的册次 —— 宁可空着，
+                # 假卷次比没卷次糟（会把书归到错误的卷）。只在左右都是纯 `(n)`
+                # 时校验；`(1)1`/`(1)2` 这种册次型跳过，免得误杀。
+                _n = _vol_number(_v)
+                if _n is not None:
+                    _l = _r = None
+                    for j in range(i - 1, -1, -1):
+                        pj, _ = parsed[j]
+                        if pj.cutter == p_old.cutter and _vol_number(pj.volume) is not None:
+                            _l = _vol_number(pj.volume)
+                            break
+                    for j in range(i + 1, len(parsed)):
+                        pj, _ = parsed[j]
+                        if pj.cutter == p_old.cutter and _vol_number(pj.volume) is not None:
+                            _r = _vol_number(pj.volume)
+                            break
+                    if _l is not None and _r is not None and not (_n == _l + 1 == _r - 1):
+                        continue
+                    if _l is not None and _r is None and _n != _l + 1:
+                        continue
+                    if _l is None and _r is not None and _n != _r - 1:
+                        continue
+                parsed[i] = (P.Parsed(
+                    cls=p_old.cls,
+                    cls_conf=p_old.cls_conf,
+                    cutter=p_old.cutter,
+                    cutter_conf=p_old.cutter_conf,
+                    volume=_v,
+                    title=p_old.title,
+                    others=p_old.others,
+                    cutter_guessed_from=p_old.cutter_guessed_from,
+                ), toks_old)
+
+        # ── 书名补读（2026-11-08）：同号多卷、卷次又没读到时，只补这几本 ──
+        # 场景：一格里 7 本都是 `I247.59/L520`，卷次被书标盖住看不到；
+        # 而书目库里这个号对应 5 卷不同的书（画中消失/水中消失/…），只能靠书名对。
+        # 全量开书名趟要多 8 秒/格（CPU 实测），这里只读需要的几本。
+        titles: dict = {}
+        _multi = Counter((p.cls, p.cutter) for p, _ in parsed
+                         if p.cls and p.cutter and not p.volume)
+        _need_title = [i for i, (p, _) in enumerate(parsed)
+                       if p.cls and p.cutter and not p.title
+                       and _multi[(p.cls, p.cutter)] >= 2]
+        if _need_title and _skip_title(profile):
+            _tc = []
+            for i in _need_title:
+                c = self._crop(spines[i], bgr, TITLE_BAND, TITLE_MIN_SIDE, TITLE_MAX_SIDE)
+                if c is not None:
+                    _tc.append((i, c))
+            if _tc:
+                _tp = R.read([c for _, c in _tc], profile=profile)
+                _mark("书名补读 %d本" % len(_tc))
+                for (i, _), toks in zip(_tc, _tp):
+                    if toks:
+                        # 塞进 `titles`，下面 `_to_book` 会挑字高最大的那条当书名
+                        titles[i] = toks
+
         # ── 第二趟：书脊上部，专门读书名（低分辨率，只为"人核对时有线索"）──
         # CPU 上这一趟要占掉整格一半的时间（2026-11-04 实测），而书名不参与
         # 对账也不参与判错 → 降档时默认跳过，读完的号一个不少。
-        titles = {}
         if not _skip_title(profile):
             title_crops = [self._crop(sp, bgr, TITLE_BAND, TITLE_MIN_SIDE, TITLE_MAX_SIDE)
                            for sp in spines]
@@ -292,7 +379,8 @@ class SpineRecognizer:
         # 复核的人会把它当成真的书名看（2026-11-04 实测反馈）。
         books = tuple(
             self._to_book(sp, p, toks, titles.get(i, []),
-                          keep_title=not _skip_title(profile))
+                          # 书名趟跳过时，只有**按需补读**过的那几本才保留书名
+                          keep_title=(not _skip_title(profile)) or (i in titles))
             for i, (sp, (p, toks)) in enumerate(zip(spines, parsed)))
         books = self._drop_slivers(books, spines)
         code, bpx = self._cell_code(image)

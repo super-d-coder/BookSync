@@ -122,6 +122,11 @@ class ReadingOut(BaseModel):
         False, description="true = 清单题名可以直接当书名显示（两者够像，或识别为空）；"
                            "false = 清单题名只作提示 —— 例如同一索书号下是一整套书的不同卷，"
                            "清单只登记了其中一卷，照抄会把整排都标成同一本书。")
+    title_state: str = Field(
+        "", description="书名为什么是这个（或为什么空）：`matched` = 查到了；"
+                        "`no_hint` = **识别没读到书名**（该提示补读/重拍）；"
+                        "`no_catalog` = **书目库没有这个号**（清单本身没有）。"
+                        "空串 = 没接书目库。")
     title_variants: List[str] = Field(
         default_factory=list,
         description="这个索书号在清单里对应**多个**题名时全部列在这里（一套书的多卷）。"
@@ -135,6 +140,11 @@ class ReadingOut(BaseModel):
     cutter_conf: Optional[float] = None
     alternatives: List[str] = Field(default_factory=list,
                                     description="歧义候选，给前端做点选")
+    cutter_candidates: List[str] = Field(
+        default_factory=list,
+        description="从**这本书读到的原文**里推出的种次号候选（已是合法形状）："
+                    "原文 `1243` → `L243`、`1520` → `L520`。"
+                    "只给人点着改号用，**不参与判定、不改数据、也不查馆藏**。")
     orphan: bool = Field(False, description="true = 没归位的碎片，不是独立的一本书")
 
     outline: List[List[float]] = Field(

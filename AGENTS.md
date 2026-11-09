@@ -81,7 +81,10 @@
 - 提交前必须：跑 `python tests/test_architecture.py` 和 `python tests/test_domain_rules.py`；
   改了前端跑一遍 JS 语法检查；改了引擎跑基线。
 - 一个提交只讲一件事；提交信息写**为什么**，不是罗列文件名。
-- 提交前 `git status` 看一遍：`data/runtime/`、`__pycache__`、`.workbuddy/`、`weights/` 不许入库；
+- 提交前 `git status` 看一遍：`__pycache__`、`.workbuddy/`、`weights/` 不许入库；
+  **`data/runtime/` 已由主人 2026-11-09 改成入库**（`booksync.db` + `scans/` + `_现场真号/`，理由是"数据要同步"），
+  但仍排除 `tmp/`、`cache/`、`*.db-wal`、`*.db-shm`、`*.bak-*`（详见 `.gitignore` 里的注释）。
+  提交库之前先 `PRAGMA wal_checkpoint(TRUNCATE)`，否则最新数据还在 WAL 里、没进主库。
   工作区里如果有**别人（另一个会话）没提交的改动**，先问清楚再动，别一起裹进去。
 
 ### ③ 改完先 review 自己

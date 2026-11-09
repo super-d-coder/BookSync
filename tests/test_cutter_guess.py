@@ -91,18 +91,74 @@ def test_parse_splits_glued_tail():
     assert P.split_tokens(["中国工人3177"]) == ["中国工人3177"]
 
 
+def test_two_tail_letters():
+    """馆藏真号有两位尾字母（2026-11-08，11248 条全表统计出 92 条）。"""
+    assert P.as_cutter("H895AB", "I") == "H895AB"
+    assert P.as_cutter("S527CP", "I") == "S527CP"
+    assert P.as_cutter("R961BE-2", "I") == "R961BE-2"
+    p = P.parse([P.Tok("I565.44", 1.0, 30), P.Tok("H895AB", 1.0, 30)], "I")
+    assert p.cutter == "H895AB" and p.cutter_guessed_from is None
+
+
+def test_volume_never_leaks_into_cutter():
+    """册次读成多块、分数不齐时，不许漏成裸 `1` 再补成 `H1`（现场 1927）。"""
+    toks = [P.Tok("I565.44", 1.0, 30), P.Tok("H895AB", 1.0, 30),
+            P.Tok("(1)", 0.999, 30), P.Tok("(1)", 0.998, 30)]
+    p = P.parse(toks, "I", head_hint="H")
+    assert p.cls == "I565.44"
+    assert p.cutter == "H895AB", p.cutter
+    assert p.volume == "(1)"
+    assert p.cutter_guessed_from is None
+    # 1 位裸数字永远不补；2 位仍按原规则补（真号 J57 那种）
+    assert P.repair_cutter_digits("1", "I", "H") is None
+    assert P.repair_cutter_digits("57", "I", "J") == "J57"
+
+
+def test_four_digit_replaces_head_not_prepends():
+    """4 位纯数字 = 首位字母被读成数字，要**替换**不是拼接（25A-1-2 obs 2021）。
+
+    原文 `7453`，本格全是 Z 开头 → 真号 `Z453`；旧逻辑拼成 `Z7453`（多一位，
+    排序直接错位）。2~3 位仍是「首位丢了」→ 拼接。
+    """
+    assert P.repair_cutter_digits("7453", "I", "Z") == "Z453"
+    assert P.repair_cutter_digits("2354", "I", "Z") == "Z354"
+    # 2~3 位拼接（真号 J57 / Z453）
+    assert P.repair_cutter_digits("57", "I", "J") == "J57"
+    assert P.repair_cutter_digits("453", "I", "Z") == "Z453"
+    # 1 位不猜
+    assert P.repair_cutter_digits("1", "I", "Z") is None
+
+
+def test_candidate_table_matches_engine():
+    """domain 的「候选」表和引擎的「解析」表必须是同一张。
+
+    两条路各有一份：解析决定采用哪个号，候选只负责列给人点。表一旦漂移，
+    人点出来的候选和系统认的号就会打架（`1243→L243` 一边对一边错）。
+    """
+    from booksync.core.domain.stocktake.model import title_text as T
+    assert T._DIGIT_TO_HEAD == P.DIGIT_TO_HEAD
+    # 候选是**修好之后**再给出去，绝不把 `1243` 原样列出来
+    assert T.cutter_candidates(["1243", "12475", "1247.59", "著", "(1)"]) == ["L243", "L2475"]
+
+
 def test_real_engine_same_rules():
     """real 引擎（整带直读）用同一套规则，别两套实现跑偏。"""
     assert R.repair_cutter_digits("JOOOL", "I") == "J000L"
     assert R.repair_cutter_digits("JOOOB", "I") == "J000B"
     assert R.repair_cutter_digits("0705-3", "I") == "D705-3"
     assert R.repair_cutter_digits("玖月晞著", "I") is None
+    # 两位尾字母两边都得认（2026-11-08，馆藏 92 条实测）
+    assert R.looks_like_cutter("H895AB") and R.looks_like_cutter("R961BE-2")
+    assert P.as_cutter("H895AB", "I") == "H895AB"
 
 
 def main():
     tests = [test_spine_repairs_real_cases, test_spine_head_digit_picks_by_frequency,
              test_spine_tail_letter_rules, test_spine_refuses_junk,
              test_parse_marks_guess, test_parse_splits_glued_tail,
+             test_two_tail_letters, test_volume_never_leaks_into_cutter,
+             test_four_digit_replaces_head_not_prepends,
+             test_candidate_table_matches_engine,
              test_real_engine_same_rules]
     for t in tests:
         t()

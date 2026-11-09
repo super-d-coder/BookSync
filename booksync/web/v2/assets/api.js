@@ -22,6 +22,11 @@ function displayTitle(b) {
   // 书名列**只出清单题名**（识别原文留在 titleTip 里对照）；
   // 反查连号都对不上时，才退到"这个号的候选第一卷"。
   if (b.title_catalog) return b.title_catalog;
+  // 书名为空时要分清是哪一种，别都显示成空白（2026-11-08 主人要求）：
+  //   no_hint    = 识别没读到书名 → 该补读/重拍
+  //   no_catalog = 书目库里没有这个索书号 → 清单本身就没有
+  if (b.title_state === 'no_hint') return '（未读到书名）';
+  if (b.title_state === 'no_catalog') return '（书目库无此号）';
   const vs = b.title_variants || [];
   if (vs.length) return vs[0] + (vs.length > 1 ? `（共 ${vs.length} 卷）` : '');
   return '';
@@ -335,6 +340,8 @@ window.API = (() => {
         // 清单只有其中一卷的名字，照抄会把整排标成同一本）。
         title_catalog: r.title_catalog || '',
         title_from_catalog: !!r.title_from_catalog,
+        // matched / no_hint（没读到书名）/ no_catalog（书目库无此号）
+        title_state: r.title_state || '',
         // 一个索书号对应好几个题名（一套多卷书）时，后端把候选全给过来。
         // 识别没读到书名 + 卷次也没读到的时候，界面靠它至少能显示"第一卷（共 5 卷）"。
         title_variants: r.title_variants || [],
@@ -347,6 +354,8 @@ window.API = (() => {
         // 猜的号照样参与对账（主人 2026-11-07：错了也比空着好），
         // 但界面必须标「待确认」，绝不能显示成"正确"。
         alternatives: Array.isArray(r.alternatives) ? r.alternatives : [],
+        // 原文里推出的种次号候选（已是合法形状，如 1243 → L243）；只用于改号时点选
+        cutter_candidates: Array.isArray(r.cutter_candidates) ? r.cutter_candidates : [],
         guessed: Array.isArray(r.alternatives) && r.alternatives.length > 0,
         status: needsReview ? 'pending' : 'done',
         complete: !!r.complete,

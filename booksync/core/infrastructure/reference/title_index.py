@@ -148,47 +148,57 @@ class TitleIndex:
     def title_pick(self, call_no, volume=None, hint=None):
         """书名列只出清单题名：唯一直查、多个用识别原文匹配。
 
-        三级：①（号,卷）精确命中 → 直接用；② 这个号只有一个题名 → 直接用；
-        ③ 多个题名 → 先看识别原文尾部卷号（「魔幻侦探系列2」→ (2)），再比书名，
-        都比不上就取号内第一个（同架位的另一种叫法）—— **绝不下沉到按分类号**。
-        返回 `(题名, 是否匹配出来的)`。
+        顺序：①（号,卷）精确命中 → ② 这个号只有一本 → ③ 识别原文尾部卷号
+        （「魔幻侦探系列2」→ (2)）→ ④ 读到书名就按相似度**取最大**（不比阈值、
+        并列取第一个）→ ⑤ 一点书名都没读到 → None。
+        **绝不下沉到按分类号**。
+
+        返回 `(题名, 是否靠匹配得来, 原因)`。原因三种，必须和「没查到」分开：
+
+        - `matched`：命中（含精确/唯一/卷号/相似度）；
+        - `no_hint`：号对上了，但**识别没读到书名** —— 界面该提示"未读到书名"；
+        - `no_catalog`：清单里**根本没有这个号**（或号不全）—— 界面该说"书目库无此号"。
+
+        2026-11-08 主人定：不再"相似度不到 0.5 就取第一个" —— 那等于凭空挑一本
+        （`I247.59/L520` 会稳定错成「人间消失」）。有书名就取最像的，没书名就说没读到。
         """
         base, vol_in_call = split_call(call_no)
         if not base:
-            return None, False
+            return None, False, "no_catalog"
         vol = norm_vol(volume) or vol_in_call
         self._load()
         if vol:
             hit = self._exact.get((base, vol))
             if hit:
-                return hit, False
+                return hit, False, "matched"
         titles = self._by_base_titles.get(base)
         if not titles:
-            return None, False
+            return None, False, "no_catalog"
         if len(titles) == 1:
-            return next(iter(titles)), False
+            return next(iter(titles)), False, "matched"
         # ① 书脊尾巴常带卷号，而卷次那一列是空的 —— 能对上 (N) 就直接用
         m = re.search(r"[系列第]?\s*(\d{1,2})\s*$", str(hint or ""))
         if m:
             hit = self._exact.get((base, "(%d)" % int(m.group(1))))
             if hit:
-                return hit, False
-        # ② 按识别原文挑最像的一个
+                return hit, False, "matched"
+        # ② 读到书名：取最像的一本。**不看阈值** —— 只要最大就用；
+        #    并列时 sorted 保证顺序稳定，先出现的留着（`>` 不替换）。
         a = _compact(hint or "")
-        if a:
-            import difflib
-            best, best_r = None, 0.0
-            for t in titles:
-                b = _compact(t)
-                if not b:
-                    continue
-                r = 1.0 if (a in b or b in a) else difflib.SequenceMatcher(None, a, b).ratio()
-                if r > best_r:
-                    best, best_r = t, r
-            if best and best_r >= 0.5:
-                return best, True
-        # ③ 都不像：仍在这个号里选一个
-        return sorted(titles)[0], False
+        if not a:
+            return None, False, "no_hint"
+        import difflib
+        best, best_r = None, -1.0
+        for t in sorted(titles):
+            b = _compact(t)
+            if not b:
+                continue
+            r = 1.0 if (a in b or b in a) else difflib.SequenceMatcher(None, a, b).ratio()
+            if r > best_r:
+                best, best_r = t, r
+        if best is not None:
+            return best, True, "matched"
+        return None, False, "no_hint"
 
     def title_guess(self, cls, volume, hint):
         """同类号 + 同卷次的候选里，按书名碎片挑最像的一本（没读到种次号时用）。"""

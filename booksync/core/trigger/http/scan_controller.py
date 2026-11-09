@@ -14,7 +14,7 @@ from ...api.schemas import (FragmentOut, ManualBookIn, ManualBookOut, ReadingOut
 from ...domain.stocktake.adapter.port import (IFileStoragePort,
                                               ILocationRepository,
                                               ITitleLookupPort)
-from ...domain.stocktake.model.title_text import split_call
+from ...domain.stocktake.model.title_text import split_call, cutter_candidates
 from ...domain.stocktake.model.view import ScanDetailView, ScanView
 from ...domain.stocktake.service.query_service import QueryService
 from ...domain.stocktake.service.manual_book_service import ManualBookService
@@ -83,18 +83,26 @@ def detail_out(v: ScanDetailView,
             _base, _vol = split_call(corr)
             vol_for_title = _vol or o.volume_raw
         cat_title = None
+        # 书名为什么空：`no_hint` = 识别没读到书名；`no_catalog` = 书目库没这个号。
+        # 两者必须分开报 —— 一个该去重拍/补读，一个是清单里就没有。
+        title_state = "no_catalog"
         if titles is not None:
             # ①（号 + 卷次）精确 → ② 这个号只有一个题名 → ③ 号内多题名按书名匹配
-            #   （含"书脊尾部卷号"的补救），都不上就取号内第一个 —— 绝不跨号。
-            picked = titles.title_pick(call_for_title, vol_for_title, o.title_raw) or (None, False)
-            cat_title = picked[0]
+            #   （含"书脊尾部卷号"的补救）；读到书名就取最像的，没读到就报没读到。
+            picked = titles.title_pick(call_for_title, vol_for_title, o.title_raw) \
+                or (None, False, "no_catalog")
+            cat_title, _matched, title_state = picked
             # ④ 号不全（没读到种次号）：同类号 + 同卷次里挑最像的
             if not cat_title and not o.cutter_raw:
                 g = titles.title_guess(o.cls_raw, o.volume_raw, o.title_raw)
                 if g:
                     cat_title = g[0]
-            # ⑤ 连卷次都没有：只剩分类号，就在这一类里挑（碎片是杂字就不给）
-            if not cat_title and o.cls_raw:
+            # ⑤ 只剩分类号（种次号也没读到）时才在这一类里挑 —— 碎片是杂字就不给。
+            # ★ 2026-11-08：必须带 `not o.cutter_raw`。原来漏了它，于是
+            # 「号是**全的**、只是清单里没有这个种次号」（如 OCR 读错成 `L2475`）
+            # 也会下沉到按分类号猜，凭空给一个书名（现场给了《旧址》）——
+            # 一个分类号底下几百本，这么猜几乎必错。
+            if not cat_title and not o.cutter_raw and o.cls_raw:
                 g2 = titles.title_by_class(o.cls_raw, o.title_raw)
                 if g2:
                     cat_title = g2[0]
@@ -110,11 +118,16 @@ def detail_out(v: ScanDetailView,
             obs_id=o.obs_id or 0, x=o.x, call_no=o.call_no,
             cls=o.cls_raw, cutter=o.cutter_raw, title=o.title_raw,
             title_catalog=cat_title, title_from_catalog=use_catalog,
+            title_state=("matched" if cat_title else title_state),
             title_variants=list(variants),
             source=o.source or 'ocr',
             volume=o.volume_raw,
             complete=o.is_complete, cls_conf=o.cls_conf, cutter_conf=o.cutter_conf,
             alternatives=list(o.alternatives),
+            # 原文里被解析丢掉的那几块，修成形近字母后列出来给人点
+            # （`1243` → `L243`）。纯展示，不进任何判定。
+            cutter_candidates=cutter_candidates(
+                [f.text for f in (o.fragments or ())]),
             orphan=o.cls_raw is None,
             action_type=(a.type.value if a else None),
             # 最近一条改号优先于"最近一条处置"：改完再确认，号不能丢

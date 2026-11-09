@@ -1,0 +1,6709 @@
+{
+ "scan01_25A-3-2": {
+  "scan_id": 1,
+  "cell": "25A-3-2",
+  "fit": 1.0,
+  "books": [
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(27)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(28)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(29)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(30)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(31)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(32)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(33)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(34)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(35)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(36)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(37)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(38)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(39)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(40)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(41)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425C",
+    "vol": "(1)1",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425C",
+    "vol": "(1)1",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425C",
+    "vol": "(1)2",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425C",
+    "vol": "(1)2",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F556",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F556",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F556",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F556",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F556",
+    "vol": "(4)",
+    "title": null
+   }
+  ]
+ },
+ "scan02_25A-1-2": {
+  "scan_id": 2,
+  "cell": "25A-1-2",
+  "fit": 1.0,
+  "books": [
+   {
+    "cls": "I247.57",
+    "cutter": "Z318",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z318",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z322",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z333A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z333A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z339A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z340",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z348",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z348",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z353",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z353",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z354",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z354",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z428",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z428",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z428A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z428A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z437A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z432",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z450",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z450",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z453",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z455A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z456A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z456A",
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan03_25B-10-2": {
+  "scan_id": 3,
+  "cell": "25B-10-2",
+  "fit": 0.91,
+  "books": [
+   {
+    "cls": "I253.4",
+    "cutter": "V868",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.4",
+    "cutter": "B868",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.4",
+    "cutter": "Y952",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.4",
+    "cutter": "Y952",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.4",
+    "cutter": "Z222",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.4",
+    "cutter": "Z222",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.4",
+    "cutter": "Z263",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.4",
+    "cutter": "Z846",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.4",
+    "cutter": "Z846",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.5",
+    "cutter": "A421",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.5",
+    "cutter": "F556",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.5",
+    "cutter": "F556",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.5",
+    "cutter": "L606",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.5",
+    "cutter": "L606",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.5",
+    "cutter": "P573",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.5",
+    "cutter": "P573",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.5",
+    "cutter": "Y741",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.5",
+    "cutter": "Y741",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.5",
+    "cutter": "Z218",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.5",
+    "cutter": "Z218",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.5",
+    "cutter": "Z989",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.5",
+    "cutter": "Z989",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.6",
+    "cutter": "C112",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.6",
+    "cutter": "C112",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.6",
+    "cutter": "C246",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.6",
+    "cutter": "C246",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.6",
+    "cutter": "G108",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": "G108",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.6",
+    "cutter": "J158",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.6",
+    "cutter": "J806",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.6",
+    "cutter": "J806",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.6",
+    "cutter": "L194",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.6",
+    "cutter": "L194",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.6",
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.6",
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.6",
+    "cutter": "L2168",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan04_25A-1-3": {
+  "scan_id": 4,
+  "cell": "25A-1-3",
+  "fit": 1.0,
+  "books": [
+   {
+    "cls": "I247.57",
+    "cutter": "Z477",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z477",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z479",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z481",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z481",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z490",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z490",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z493A",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z493A",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z493A",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z493A",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z654",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z654",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z726",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z726",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z729",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z729",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z730",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z730",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z732",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z732",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z732A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z732A",
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan05_25A-1-4": {
+  "scan_id": 5,
+  "cell": "25A-1-4",
+  "fit": 1.0,
+  "books": [
+   {
+    "cls": "I247.57",
+    "cutter": "Z733A",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z734",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z734",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z735",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z735",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z736",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z736",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z736A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z736A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z740A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z754A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z754A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z756",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z756",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z757A-2",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z757A-2",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z757C",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z757C",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z757F",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z757F",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z762",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z762",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z767",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z767",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z770",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z770",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan06_25A-1-5": {
+  "scan_id": 6,
+  "cell": "25A-1-5",
+  "fit": 1.0,
+  "books": [
+   {
+    "cls": "I247.57",
+    "cutter": "Z773",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z773",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z774A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z774A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z774B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z774B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z775",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z775",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z777A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z777A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z784",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z784",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z785",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z785",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z786",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z786",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z786",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z786",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z796",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z796",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z802",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z802",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z802A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z802A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z802B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z802B",
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan07_25B-1-4": {
+  "scan_id": 7,
+  "cell": "25B-1-4",
+  "fit": 0.0,
+  "books": [
+   {
+    "cls": "I247.7",
+    "cutter": "C531A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "C531A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "C591",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "C591",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "C744",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "C744",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "F115",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "F115",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "F262A",
+    "vol": "(5)",
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "F262A",
+    "vol": "(5)",
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "F973",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "F973",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "G190",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "G190",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "H027",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "H030",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "H030",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "H184",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "H184",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "H812",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "H822",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "H822",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "H822",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "H822A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "H822A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "J159",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "J159",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "J824",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "J824",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "K762",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "L204",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan08_25A-1-6": {
+  "scan_id": 8,
+  "cell": "25A-1-6",
+  "fit": 1.0,
+  "books": [
+   {
+    "cls": "I247.57",
+    "cutter": "Z802C",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z803",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z804",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z804",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z805",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z805",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z808",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z808",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z808A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z808A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z810",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z810",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z815",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z815",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z815",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z815",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z815B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z815B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z842",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z842",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z842B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z843",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z843",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z873",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z873",
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan09_25B-10-5": {
+  "scan_id": 9,
+  "cell": "25B-10-5",
+  "fit": 1.0,
+  "books": [
+   {
+    "cls": "I253.7",
+    "cutter": "L235",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "L294",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "L294",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "L401",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "L401",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "L401A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "L401A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "L404",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "L404",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "L645",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "L645",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "L695",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "L695",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "L862",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "Q727",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "Q727",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "S427",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "S427",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "W129",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "W129",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "W854",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "W854",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "X067",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "X067",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "X502",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "X502",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "X584",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "X584",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.7",
+    "cutter": "X733",
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan10_25A-2-2": {
+  "scan_id": 10,
+  "cell": "25A-2-2",
+  "fit": 1.0,
+  "books": [
+   {
+    "cls": "I247.57",
+    "cutter": "Z873B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z873B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z874A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z874A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z874B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z874B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z877",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z877",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z882",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z882",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z884",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z884",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z888",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z888",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z895A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z895A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z895B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z898",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z898",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z898",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z898",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z905",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "Z905",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan11_25B-9-2": {
+  "scan_id": 11,
+  "cell": "25B-9-2",
+  "fit": 1.0,
+  "books": [
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.1",
+    "cutter": "Z963",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.1",
+    "cutter": "Z963",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "A707",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "A707",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "C427",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "C427",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "C427",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "C427",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "C535",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "C535",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "C738",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "C738",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "C899-2",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "C899-2",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "D685",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "D685",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "D685",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "D685",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "F079",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "F079",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "F412",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "F412",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "F537",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "F537",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "G545",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "G545",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "G545D",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "G545D",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "H050",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "H050",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "H138",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I253.2",
+    "cutter": "H138",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan12_25A-3-2": {
+  "scan_id": 12,
+  "cell": "25A-3-2",
+  "fit": 1.0,
+  "books": [
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(27)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(28)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(29)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(30)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(31)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(32)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(33)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(34)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(35)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(37)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(38)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(39)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425A",
+    "vol": "(41)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425C",
+    "vol": "(1)1",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425C",
+    "vol": "(1)1",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425C",
+    "vol": "(1)2",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F425C",
+    "vol": "(1)2",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F556",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F556",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F556",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F556",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "F556",
+    "vol": "(4)",
+    "title": null
+   }
+  ]
+ },
+ "scan13_25A-4-2": {
+  "scan_id": 13,
+  "cell": "25A-4-2",
+  "fit": 0.0,
+  "books": [
+   {
+    "cls": "I247.58",
+    "cutter": "W372",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "W372",
+    "vol": "(4)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "W372",
+    "vol": "(5)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "W391",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "W391",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "W391",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "W391",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "W622",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "W622",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "W622",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "W622",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": null,
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": null,
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": null,
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": null,
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "W373",
+    "vol": null,
+    "title": ""
+   },
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "M895B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.58",
+    "cutter": "W621",
+    "vol": null,
+    "title": ""
+   },
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": "J822-2",
+    "vol": "(29)",
+    "title": null
+   }
+  ]
+ },
+ "scan14_25A-8-6": {
+  "scan_id": 14,
+  "cell": "25A-8-6",
+  "fit": 0.97,
+  "books": [
+   {
+    "cls": "I247.7",
+    "cutter": "J243",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J243",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J245",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J245",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J245A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J245A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J245E",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J245F",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J245F",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J245G",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J245G",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J245H",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J245H",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J245J",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J245J",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J245J",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J245J",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J245J",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J245J",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J245J",
+    "vol": "(4)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J245J",
+    "vol": "(4)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J264",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J276",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J276",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J3568",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J3568",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J560",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J598",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J598",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J603A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J6038",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J6058",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J6058",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "J6060",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.1",
+    "cutter": "J6060",
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan15_25A-8-3": {
+  "scan_id": 15,
+  "cell": "25A-8-3",
+  "fit": 0.0,
+  "books": [
+   {
+    "cls": "I247.7",
+    "cutter": "A151",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151",
+    "vol": "(5)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151",
+    "vol": "(6)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151",
+    "vol": "(6)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151",
+    "vol": "(7)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151",
+    "vol": "(7)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151",
+    "vol": "(8)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151",
+    "vol": "(8)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151",
+    "vol": "(9)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151",
+    "vol": "(9)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151",
+    "vol": "(10)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151",
+    "vol": "(10)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151",
+    "vol": "(11)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151",
+    "vol": "(11)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151A",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151A",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151A",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151A",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151A",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151A",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151A",
+    "vol": "(4)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151A",
+    "vol": "(4)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151A",
+    "vol": "(5)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151A",
+    "vol": "(5)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151A",
+    "vol": "(6)",
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "A151A",
+    "vol": "(6)",
+    "title": null
+   }
+  ]
+ },
+ "scan16_23A-1-2": {
+  "scan_id": 16,
+  "cell": "23A-1-2",
+  "fit": 1.0,
+  "books": [
+   {
+    "cls": "I247.53",
+    "cutter": "L695",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "L695",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "L756",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "L756",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "L764A",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "L764A",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "L764",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "L764A",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "L764A",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "L764B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "L902A",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "L902A",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "L934",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "L934",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M019",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M019",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M019",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M019",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M019",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M019",
+    "vol": "(4)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M019",
+    "vol": "(4)",
+    "title": null
+   }
+  ]
+ },
+ "scan17_23B-10-2": {
+  "scan_id": 17,
+  "cell": "23B-10-2",
+  "fit": 1.0,
+  "books": [
+   {
+    "cls": "I247.57",
+    "cutter": "H958",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H958",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H958A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H958A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H958B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H958B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H958B",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H958B",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H958B",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H958B",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H969",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J000",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": null,
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": null,
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J111",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J111",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J158A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J158A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J159",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J159",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J170",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J177",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J193",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J193",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J193",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J193",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J241",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J242",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J242",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245A",
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan18_23A-1-3": {
+  "scan_id": 18,
+  "cell": "23A-1-3",
+  "fit": 0.97,
+  "books": [
+   {
+    "cls": "I247.53",
+    "cutter": "M019A",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M019A",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M019A",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "C5",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M019B",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M019B",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M019B",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M019B",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M019C",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M019C",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M019C",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M019C",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M019D",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M019D",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M019F",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M019F",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M019F",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M193",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M193",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M305",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M305",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M305",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M305",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M638",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M638",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M953",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "M953",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "N088",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "N088",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "P336",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan19_23B-10-3": {
+  "scan_id": 19,
+  "cell": "23B-10-3",
+  "fit": 0.82,
+  "books": [
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245C",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245D",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245D",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245E",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245E",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245E",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245F",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245F",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245G",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245H",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245H",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J2451",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J2451",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245L",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245M",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245M",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245N",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245N",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245N",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245N",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J2450",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J2450",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245P-2",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245P-2",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245T",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245T",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245U",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245U",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J245W",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J357",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J357",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J362B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "J362B",
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan20_23A-2-2": {
+  "scan_id": 20,
+  "cell": "23A-2-2",
+  "fit": 1.0,
+  "books": [
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W142",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W216",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W216",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W301",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W301",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W327",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W356",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W356",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W356",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W356",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W356",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W356",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W356",
+    "vol": "(4)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W356",
+    "vol": "(4)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W390",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W390",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W447",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W447",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W452",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W452",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W452-2",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W452-2",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W452A-2",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W452A-2",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W461A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W461A",
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan21_23B-9-2": {
+  "scan_id": 21,
+  "cell": "23B-9-2",
+  "fit": 1.0,
+  "books": [
+   {
+    "cls": "I247.57",
+    "cutter": "H110A",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H110A",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H110A",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H110D",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H110D",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H114",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H114",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H137",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H137",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H152A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H152A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H160",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H160",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H165A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H165A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169A",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169A",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169A",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169A",
+    "vol": "(3)",
+    "title": null
+   }
+  ]
+ },
+ "scan22_23A-2-3": {
+  "scan_id": 22,
+  "cell": "23A-2-3",
+  "fit": 1.0,
+  "books": [
+   {
+    "cls": "I247.53",
+    "cutter": "W521",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W521",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W521",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W521",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W625",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W625",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W681",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W681",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W681",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W681",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W681",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W681",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W737",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W883A",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W883A",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W883A",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "W883A",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "X194",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "X194",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "X602",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "X602",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "X611",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "X611",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "X655",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "X655",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "X655",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "X655",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "X655",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "X655",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "X655",
+    "vol": "(4)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "X655",
+    "vol": "(4)",
+    "title": null
+   }
+  ]
+ },
+ "scan23_23B-9-3": {
+  "scan_id": 23,
+  "cell": "23B-9-3",
+  "fit": 0.89,
+  "books": [
+   {
+    "cls": "I247.57",
+    "cutter": "H169B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169B",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169B",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169B",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169B",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169E",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169E",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169F",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169F",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169G",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169G",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169G",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169G",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169G",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169G",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169H",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169H",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H1691",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H1691",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H1691",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169M",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H169M",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H182",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H188B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H188B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H222B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "H222B",
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan24_23A-3-2": {
+  "scan_id": 24,
+  "cell": "23A-3-2",
+  "fit": 0.89,
+  "books": [
+   {
+    "cls": "I247.53",
+    "cutter": "Z342",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z342",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": null,
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z342A",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z346",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z346",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z736",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z736",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z736",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z736",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z750",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z750",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z762",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z762",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z772",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z772",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z772",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z772",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z772A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z772A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z782",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z782",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z782",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z782",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z011",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z818",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z818",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z847",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z847",
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan25_23B-8-2": {
+  "scan_id": 25,
+  "cell": "23B-8-2",
+  "fit": 1.0,
+  "books": [
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G545",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G545",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G546",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G546",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G549",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": "G549",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G550C",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G550C",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G550E",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G554",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G554",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G554",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G554",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G554",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G554",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G554",
+    "vol": "(4)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G554",
+    "vol": "(4)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G554",
+    "vol": "(5)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G554",
+    "vol": "(5)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G554",
+    "vol": "(6)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G554",
+    "vol": "(6)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G567",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G567",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G572",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G703",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G703",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G710",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G710",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G791",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G796",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G796",
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan26_23B-8-3": {
+  "scan_id": 26,
+  "cell": "23B-8-3",
+  "fit": 0.91,
+  "books": [
+   {
+    "cls": "I247.57",
+    "cutter": "G801",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G801",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G804",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": "G804",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G804B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G804B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G804C",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G804C",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G807",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G807",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G808",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G808",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G812A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G812A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G822",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G822",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G826",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G826A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G826A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "G832",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.7",
+    "cutter": "G832",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G850C",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "G850C",
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan27_23A-3-3": {
+  "scan_id": 27,
+  "cell": "23A-3-3",
+  "fit": 1.0,
+  "books": [
+   {
+    "cls": "I247.53",
+    "cutter": "Z872",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z872",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z872",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z872",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z880",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z880",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z959",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.53",
+    "cutter": "Z959",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "B808",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "B808",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "C450",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "C450",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "C598",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "C598",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "C626",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "C626",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "C631",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "C631",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "D194",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "D194",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "D543",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "D543",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "F831",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "F831",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "F831A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "G131",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "G131",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "G131A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "G131A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "G131B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "G131B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "H102",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "H102",
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan28_23B-7-2": {
+  "scan_id": 28,
+  "cell": "23B-7-2",
+  "fit": 0.95,
+  "books": [
+   {
+    "cls": "I247.57",
+    "cutter": "F1450",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F145F",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F145H",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F145H",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F156",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F156",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F156",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F156",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F186",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F186",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F192",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F192",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F192A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F192A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F192C",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F192C",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F192F",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F192F",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F213",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F213",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I241.57",
+    "cutter": "F213",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F213",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F223",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F223",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F262",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F262",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F267B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F313A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F316",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F327",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F327",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F415",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F415",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F415",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F415",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F415B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F416",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F416",
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan29_23A-4-2": {
+  "scan_id": 29,
+  "cell": "23A-4-2",
+  "fit": 0.51,
+  "books": [
+   {
+    "cls": "I247.54",
+    "cutter": "Z786K",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "Z786K",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "Z786L",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.54",
+    "cutter": "Z786L",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "A128",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "A128",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "A128",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I241.55",
+    "cutter": "A128",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "A151",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "A151A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "A151A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "B192",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "B192",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "B251A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "B314",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "B314",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "C021",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "C021",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "C066",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "C066",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "C380",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "C389",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "C389",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "F000",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "F000",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "F192",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "F256",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "F256",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "F317",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "F317",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "F317A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "F392",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "F392",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "F392",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "F392",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "F535",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "F535",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "F831A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "F831A",
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan30_23B-7-3": {
+  "scan_id": 30,
+  "cell": "23B-7-3",
+  "fit": 1.0,
+  "books": [
+   {
+    "cls": null,
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F417A",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F417A",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F417B",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F417B",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F417B",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F417B",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F417B",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F417B",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F470A",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F470A",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F470A",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F475A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F475A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F475B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F475B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F479",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F479",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F518A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F518A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F522",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F522",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F522",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F522",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F522A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F522A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F522B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F522B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F522E",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F522E",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F522F",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F522F",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F522G",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F522G",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F532",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F532",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F557",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F557",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F557",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F557",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F557A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F557A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "F557A",
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan31_23A-4-3": {
+  "scan_id": 31,
+  "cell": "23A-4-3",
+  "fit": 0.78,
+  "books": [
+   {
+    "cls": "I247.55",
+    "cutter": null,
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": null,
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": null,
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": null,
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "G170",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "G170",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "G488",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "G488",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "G877",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "G877",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H049",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H049",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H092",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H137A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H137A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H137B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H137B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H137C",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H328",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H328",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H338",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H338",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H375",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H375",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H375",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H375",
+    "vol": "(5)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H375",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H375",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H375",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H375",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H779",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H779",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H779",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H844",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H844",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H901",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H901",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H908",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H908",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H938",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "H938",
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan32_23B-6-2": {
+  "scan_id": 32,
+  "cell": "23B-6-2",
+  "fit": 0.92,
+  "books": [
+   {
+    "cls": "I247.57",
+    "cutter": "C973-3",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "C973-3",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "C973",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "C973",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D008",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D008",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D012",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D012",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D028A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D028A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D029A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D068",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D068",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D091",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D091",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D105",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D105",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D118",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": null,
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D118",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D118",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D118A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D118A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D127",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D145",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D145",
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan33_23A-5-2": {
+  "scan_id": 33,
+  "cell": "23A-5-2",
+  "fit": 1.0,
+  "books": [
+   {
+    "cls": "I247.55",
+    "cutter": "P533",
+    "vol": "(5)",
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": "P533",
+    "vol": "(5)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "P533",
+    "vol": "(6)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "P533",
+    "vol": "(6)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "P533",
+    "vol": "(7)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "P533",
+    "vol": "(7)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "P533",
+    "vol": "(8)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "P533",
+    "vol": "(8)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "P811",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "P811",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "Q001",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "Q001",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "Q002",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "Q002",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "Q211",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "Q211",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "R952",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S024",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S024",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S024",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S024",
+    "vol": "(4)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S024",
+    "vol": "(5)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S024",
+    "vol": "(6)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S024",
+    "vol": "(7)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S024",
+    "vol": "(8)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S024",
+    "vol": "(9)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S024",
+    "vol": "(10)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S024",
+    "vol": "(11)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S024",
+    "vol": "(12)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S024A",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S024B",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S024B",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S024B",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S024B",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": "S024B",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S024B",
+    "vol": "(3)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S024B",
+    "vol": "(4)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S024B",
+    "vol": "(4)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S024B",
+    "vol": "(5)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S024B",
+    "vol": "(5)",
+    "title": null
+   }
+  ]
+ },
+ "scan34_23B-6-6": {
+  "scan_id": 34,
+  "cell": "23B-6-6",
+  "fit": 1.0,
+  "books": [
+   {
+    "cls": "I247.57",
+    "cutter": "D284",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D284",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D300",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D300",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D312",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D312",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D331",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D331",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D331A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D331A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D331B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D331B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D331G",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D331G",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D331H",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D331H",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D3311",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D3311",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D3311",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D3311",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D336",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D336",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D380A",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D380B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D380B",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D380C",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.57",
+    "cutter": "D380C",
+    "vol": null,
+    "title": null
+   }
+  ]
+ },
+ "scan35_23A-5-3": {
+  "scan_id": 35,
+  "cell": "23A-5-3",
+  "fit": 0.9,
+  "books": [
+   {
+    "cls": "I247.55",
+    "cutter": "S529",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S529",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S562",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S683",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S683",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S699",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S699",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S699",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S699",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S890",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "S890",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "T479",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "T479",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "T593",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "T593",
+    "vol": "(1)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "T593",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "T593",
+    "vol": "(2)",
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "T851",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "T851",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "W063",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "W063",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "W068",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "W068",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "W141",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "W141",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "W182",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "W182",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "W233",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": null,
+    "cutter": "W233",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "W233D",
+    "vol": null,
+    "title": null
+   },
+   {
+    "cls": "I247.55",
+    "cutter": "W233D",
+    "vol": null,
+    "title": null
+   }
+  ]
+ }
+}
