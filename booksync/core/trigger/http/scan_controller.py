@@ -5,16 +5,18 @@
 """
 from typing import Optional
 
+import logging
+
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 
-from ...api.schemas import (FragmentOut, ManualBookIn, ManualBookOut, ReadingOut,
-                            RejectReasonOut, RescueIn, ScanDetailOut,
+from ...api.schemas import (CellSuggestionOut, FragmentOut, ManualBookIn, ManualBookOut,
+                            ReadingOut, RejectReasonOut, RescueIn, ScanDetailOut,
                             ScanListOut, ScanOut, SubmitOut)
 from ...domain.stocktake.adapter.port import (IFileStoragePort,
                                               ILocationRepository,
                                               ITitleLookupPort)
-from ...domain.stocktake.model.title_text import split_call, cutter_candidates
+from ...domain.stocktake.model.title_text import split_call
 from ...domain.stocktake.model.view import ScanDetailView, ScanView
 from ...domain.stocktake.service.query_service import QueryService
 from ...domain.stocktake.service.manual_book_service import ManualBookService
@@ -59,6 +61,7 @@ def detail_out(v: ScanDetailView,
             n_readings=0, n_with_call_no=0, n_complete=0,
             reviewed=False,
             cell_empty=v.cell_empty,
+            hidden_noise=0,
             readings=[])
 
     # 复用列表的序列化，但必须把 reviewed 一起带上 —— 漏传过一次，
@@ -67,68 +70,62 @@ def detail_out(v: ScanDetailView,
                          reviewed=v.reviewed)).model_dump()
 
     readings = []
-    for o in v.readings:
+    # 标了「已删除」的读数**照样返回**，只是 `action_type='deleted'`、不进本数。
+    # 为什么不藏起来（2026-11-16 主人定）：删除是软删，记录还在库里；
+    # 界面要把这一行留着、画成灰的「已删除」，人才能看见"我删过它"、也才能撤销。
+    # 藏起来 = 看起来像被物理删了，反而吓人（当天实测就是这样被误解的）。
+    for o in (*v.readings, *v.deleted):
         a = v.action_types.get(o.obs_id or 0)
-        # 题名反查：人改过的号优先（改号就是人确认过的正确索书号）。
-        # **书名列只出清单题名**，识别原文只在悬停里作对照。
-        corr = v.corrections.get(o.obs_id or 0)
-        call_for_title = corr or o.call_no
-        # 反查用的卷次：**改号里带了卷次就以改号为准**。
-        # 现场踩过（25A-6-2 第 30 本）：引擎读到 (3)、人改成 (8)，号显示 (8)，
-        # 但这里仍把引擎的 (3) 传下去，而 title_pick 里是
-        # `norm_vol(volume) or vol_in_call`（传进来的优先），于是书名停在第 Ⅲ 卷 ——
-        # 同一格里出现"号一样、书名不一样"。改号没带卷次时才退回引擎卷次。
-        vol_for_title = o.volume_raw
-        if corr:
-            _base, _vol = split_call(corr)
-            vol_for_title = _vol or o.volume_raw
-        cat_title = None
-        # 书名为什么空：`no_hint` = 识别没读到书名；`no_catalog` = 书目库没这个号。
-        # 两者必须分开报 —— 一个该去重拍/补读，一个是清单里就没有。
-        title_state = "no_catalog"
+        # 题名反查：人改过的号优先（改号就是人确认过的正确索书号），查不到就留空。
+        call_for_title = v.corrections.get(o.obs_id or 0) or o.call_no
+        # 四条规则（主人 2026-11-16 定，实现见 TitleIndex.resolve）：
+        #   ① 号命中（唯一题名 / 号+卷次精确）→ 直接用，**不看卷次**
+        #   ② 一号多卷、没读到卷次      → 用读到的书名在该号所有卷里**推举最像的一卷**
+        #   ③ 缺种次号（只有分类号）    → 用读到的书名在该分类号下所有号里推举
+        #   ④ 清单里没这个号 / 没读到书名 → 不猜，交给界面说话
+        cat_title: Optional[str] = None
+        how = "missing"
         if titles is not None:
-            # ①（号 + 卷次）精确 → ② 这个号只有一个题名 → ③ 号内多题名按书名匹配
-            #   （含"书脊尾部卷号"的补救）；读到书名就取最像的，没读到就报没读到。
-            picked = titles.title_pick(call_for_title, vol_for_title, o.title_raw) \
-                or (None, False, "no_catalog")
-            cat_title, _matched, title_state = picked
-            # ④ 号不全（没读到种次号）：同类号 + 同卷次里挑最像的
-            if not cat_title and not o.cutter_raw:
-                g = titles.title_guess(o.cls_raw, o.volume_raw, o.title_raw)
-                if g:
-                    cat_title = g[0]
-            # ⑤ 只剩分类号（种次号也没读到）时才在这一类里挑 —— 碎片是杂字就不给。
-            # ★ 2026-11-08：必须带 `not o.cutter_raw`。原来漏了它，于是
-            # 「号是**全的**、只是清单里没有这个种次号」（如 OCR 读错成 `L2475`）
-            # 也会下沉到按分类号猜，凭空给一个书名（现场给了《旧址》）——
-            # 一个分类号底下几百本，这么猜几乎必错。
-            if not cat_title and not o.cutter_raw and o.cls_raw:
-                g2 = titles.title_by_class(o.cls_raw, o.title_raw)
-                if g2:
-                    cat_title = g2[0]
-        # 多卷候选留着（界面上仍可摆出来给人对照）
+            cls_part, cut_part = o.cls_raw, o.cutter_raw
+            if call_for_title:
+                head, _, tail = call_for_title.partition("/")
+                cls_part, cut_part = head or cls_part, (tail or cut_part)
+            try:
+                cat_title, how = titles.resolve(
+                    call_no=call_for_title, cls=cls_part, cutter=cut_part,
+                    volume=o.volume_raw, ocr_title=o.title_raw)
+            except AttributeError:                 # 老实现没这个方法 → 退回旧口径
+                cat_title = titles.title_of(call_for_title, o.volume_raw)
+                how = "exact" if cat_title else "missing"
+        # 需要推举却没读到书名时，把候选摆出来让人自己认（规则的兜底，不是猜）
         variants: tuple = ()
-        if titles is not None:
+        if cat_title is None and how == "no_title" and titles is not None:
             try:
                 variants = tuple(titles.variants(call_for_title) or ())
             except (AttributeError, TypeError):   # 实现没这个方法就当作没有
                 variants = ()
-        use_catalog = bool(cat_title)
+        # `picked` / `picked_class` 是**推举**出来的：号不一定对，书名是猜的，
+        # 但比空着强（主人 2026-11-16："必须推举出来一个"）。界面要能看出这个区别。
+        use_catalog = cat_title is not None and how in ("exact", "picked", "picked_class")
         readings.append(ReadingOut(
             obs_id=o.obs_id or 0, x=o.x, call_no=o.call_no,
             cls=o.cls_raw, cutter=o.cutter_raw, title=o.title_raw,
             title_catalog=cat_title, title_from_catalog=use_catalog,
-            title_state=("matched" if cat_title else title_state),
+            title_match=how,
             title_variants=list(variants),
             source=o.source or 'ocr',
             volume=o.volume_raw,
             complete=o.is_complete, cls_conf=o.cls_conf, cutter_conf=o.cutter_conf,
             alternatives=list(o.alternatives),
-            # 原文里被解析丢掉的那几块，修成形近字母后列出来给人点
-            # （`1243` → `L243`）。纯展示，不进任何判定。
-            cutter_candidates=cutter_candidates(
-                [f.text for f in (o.fragments or ())]),
-            orphan=o.cls_raw is None,
+            # `orphan` = "**不是一本书**，是归不到书的文字碎片" —— 前端据此把它从
+            # 书列表里滤掉（`api.js` 的 `usable`）。判据必须是"有没有轮廓"，
+            # **不能是"有没有分类号"**（2026-11-09 修）：
+            # spine 引擎是逐本裁图读的，每一本（哪怕一个字没读到）都有自己的
+            # outline 和 x，`RecognizedCell.orphans` 永远是空的；按"无号"判，
+            # 会把"整本书但读不出号"的当成碎片直接从界面上抹掉 ——
+            # 25A-6-2 实测：后端落了 39 条，界面只显示 37 条，人以为还在漏书。
+            # 真正的碎片（real 引擎的 orphans / 老数据）没有轮廓，照样能认出来。
+            orphan=(o.cls_raw is None and not o.outline),
             action_type=(a.type.value if a else None),
             # 最近一条改号优先于"最近一条处置"：改完再确认，号不能丢
             corrected_call_no=v.corrections.get(o.obs_id or 0),
@@ -144,6 +141,14 @@ def detail_out(v: ScanDetailView,
                         for r in v.scan.reject_reasons],
         error=v.scan.error,
         cell_empty=v.cell_empty,
+        hidden_noise=v.noise_count,
+        n_deleted=v.deleted_count,
+        cell_suggestion=(None if v.cell_suggestion is None else CellSuggestionOut(
+            cell_code=v.cell_suggestion.cell_code,
+            votes=v.cell_suggestion.votes,
+            total=v.cell_suggestion.total,
+            fit_current=v.cell_suggestion.fit_current,
+            fit_suggested=v.cell_suggestion.fit_suggested)),
         readings=readings,
     )
 
@@ -151,16 +156,17 @@ def detail_out(v: ScanDetailView,
 def build_router(*, query: QueryService, scan_service: ScanService,
                  files: IFileStoragePort, locations: ILocationRepository,
                  titles: Optional[ITitleLookupPort] = None,
-                 manual: Optional[ManualBookService] = None) -> APIRouter:
+                 manual: Optional[ManualBookService] = None,
+                 library=None) -> APIRouter:
     r = APIRouter(prefix="/api/v1", tags=["scans"])
 
     # ── 列表 ────────────────────────────────────────────────
 
     # ── 人工补录 / 删除 ──────────────────────────────────────
     #
-    # 识图只会**少读**，所以复核页要能补一本；补错了要能删。
-    # 但**只有补录的能删** —— 这条规矩住在 service 里（SQL 里也再写一遍），
-    # 不是靠界面把按钮藏起来。
+    # 识别**两个方向都会错**：少读（漏掉的书）→ 补一本；
+    # 多读（架子/缝隙/异物被当成书）→ 标成「已删除」（软删，可撤销）。
+    # 两个方向都住在 service 里，不是靠界面把按钮藏起来。
 
     @r.post("/scans/{scan_id}/books", response_model=ManualBookOut,
             summary="补录一本书（识别漏读）")
@@ -181,7 +187,8 @@ def build_router(*, query: QueryService, scan_service: ScanService,
             raise HTTPException(400, str(e))
         return ManualBookOut(obs_id=obs_id, call_no=body.call_no.strip().upper())
 
-    @r.delete("/scans/{scan_id}/books/{obs_id}", summary="删掉补录的书（识别出来的删不了）")
+    @r.delete("/scans/{scan_id}/books/{obs_id}",
+              summary="把一条读数标成「已删除」（记录保留，可撤销）")
     def delete_book(scan_id: int, obs_id: int) -> dict:
         if manual is None:
             raise HTTPException(503, "删除功能没装配")
@@ -292,6 +299,18 @@ def build_router(*, query: QueryService, scan_service: ScanService,
             raise HTTPException(e.http_status, e.message)
         except InvalidInputError as e:
             raise HTTPException(e.http_status, e.message)
+        # 标准图库跟着改：改绑走了的旧格要删文件（**只在它本来是 done 时删** ——
+        # 被拒的拍摄从来没往图库里放过东西，删了就是误删别人的图），
+        # 新格如果是 done 就写进去。图库是派生目录，失败只记日志，不影响接口返回。
+        if library is not None:
+            try:
+                if old.status.value == "done" and old.cell_code and \
+                        old.cell_code.strip().upper() != (scan.cell_code or "").strip().upper():
+                    library.drop(old.cell_code)
+                library.sync_scan(scan)
+            except Exception as e:                # noqa: BLE001
+                logging.getLogger("booksync.library").warning(
+                    "图库同步失败（不影响改格）scan=%s：%s", scan_id, e)
         cell = locations.cell_by_id(scan.cell_id) if scan.cell_id else None
         return SubmitOut(
             scan_id=scan.scan_id or 0, status=scan.status.value,

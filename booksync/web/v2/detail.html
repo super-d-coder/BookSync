@@ -25,6 +25,18 @@
   }
   .retake:empty { display: none; }
 
+  /* 反推建议条（2026-11-09）：只在"当前格一本都不在区间里、反推又很确定"时出现。
+     黄底是提醒，不是错误 —— 区间表是快照会过期，所以系统只提，不自己改。 */
+  .suggest {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    margin: 14px 0 0; padding: 12px 16px;
+    background: #fff8e8; border: 1px solid #e6a817; border-radius: 10px;
+    color: #6b4200; font-size: 14px;
+  }
+  .suggest[hidden] { display: none; }
+  .suggest span { flex: 1 1 320px; line-height: 1.55; }
+  .suggest .btn { white-space: nowrap; }
+
   /* 上半：原图 + 单本裁剪 */
   .viewer {
     display: grid;
@@ -175,6 +187,7 @@
   <div class="cell-title">
     <span class="mono" id="cellId">—</span>
     <span class="range" id="cellRange"></span>
+    <span class="range" id="cellNoise"></span>
     <span class="retake" id="cellRetake"></span>
   </div>
 
@@ -185,6 +198,12 @@
 </header>
 
 <main class="page">
+
+  <!-- 反推的「这一格可能是别的格」建议（只在证据很硬时出现，只提示不改数据） -->
+  <div class="suggest" id="suggestBar" hidden>
+    <span id="suggestText"></span>
+    <button class="btn" id="btnSuggestApply">改过去</button>
+  </div>
 
   <section class="viewer">
     <div class="pane orig">
@@ -314,7 +333,7 @@
 </div>
 
 <script src="data/mock.js?v=20261028e"></script>
-<script src="assets/api.js?v=20261105a"></script>
+<script src="assets/api.js?v=20261116c"></script>
 <script>
 /* 书名可能带引号（《“…”》），塞进 title 属性前必须转义；正文里原样输出，
    和这个页面其它字段的处理方式一致（它本来就不做 HTML 转义）。 */
@@ -352,6 +371,27 @@ async function load() {
   const rt = document.getElementById('cellRetake');
   rt.textContent = (cell.capture_count || 1) > 1 ? `重拍 ${cell.capture_count} 次` : '';
   if ((cell.capture_count || 1) > 1) rt.title = '多次拍摄的结果已清洗，只保留识别效果最好的一次';
+
+  // 分割出来的"不是书"的读数：**后端没返回**，只说一句有多少条（数据还在库里）。
+  // 不说的话，人会拿界面本数去对架子本数，永远差几条，还以为系统丢了书。
+  const noiseEl = document.getElementById('cellNoise');
+  noiseEl.textContent = data.hidden_noise ? `另 ${data.hidden_noise} 条已隐藏` : '';
+  noiseEl.title = data.hidden_noise
+    ? '这些读数：没有分类号、没有种次号、没有书名，也没读到任何文字，轮廓又很窄 —— '
+      + '判定为分割在书立/缝隙上给出的假框。数据仍在数据库里，只是不展示、不计入本数。'
+    : '';
+
+  // 反推的「这一格可能是别的格」—— 只提示，人点「改过去」才真的改（区间表是快照会过期）。
+  const sugBar = document.getElementById('suggestBar');
+  const sug = data.cell_suggestion;
+  if (sug) {
+    document.getElementById('suggestText').textContent =
+      `读数一本都不在 ${cell.cell_id} 的区间里 —— 系统认为这一格是 ${sug.cell_code}`
+      + `（${sug.votes}/${sug.total} 本落在它的区间）。先对一下层板上的条码再决定。`;
+    sugBar.hidden = false;
+  } else {
+    sugBar.hidden = true;
+  }
 
   const cs = document.getElementById('cellState');
   cs.className = 'cellstate ' + cell.state;
@@ -542,15 +582,8 @@ function openEdit(book, field) {
 
   // 候选：同格其它条目 + 同格出现过的值
   const cands = document.getElementById('editCands');
-  let pool = [...new Set(data.books.map(b => b[field]).filter(Boolean))]
-    .filter(v => v !== book[field]);
-  // 改种次号时，把**本书原文里推出来的候选**排在最前面（如 1243 → L243）——
-  // 那是书脊上真读到的东西，比"同格别的书的值"更贴近这一本。
-  if (field === 'cutter') {
-    const own = (book.cutter_candidates || []).filter(v => v && v !== book[field]);
-    pool = [...new Set([...own, ...pool])];
-  }
-  pool = pool.slice(0, 12);
+  const pool = [...new Set(data.books.map(b => b[field]).filter(Boolean))]
+    .filter(v => v !== book[field]).slice(0, 12);
   cands.innerHTML = pool.map(v => `<button class="cand">${v}</button>`).join('');
   cands.querySelectorAll('.cand').forEach(btn => {
     btn.addEventListener('click', () => { input.value = btn.textContent; });
@@ -719,6 +752,28 @@ document.getElementById('btnBack').addEventListener('click', () => {
   if (fromState) p.set('state', fromState);
   if (fromQ) p.set('q', fromQ);
   location.href = 'pc.html' + (p.toString() ? '?' + p.toString() : '');
+});
+
+/* ── 采纳反推建议：改绑这一条拍摄（PATCH /scans/{id}/cell）─────────
+   2026-11-09：反推降级成"报警器"，改不改由人点。区间表是快照会过期，
+   所以系统永远不自己动手；这里也不弹确认框 —— 上面那行字已经说清后果了，
+   改错了再点一次反推/在复核页改回来就行（改格是可逆的）。 */
+document.getElementById('btnSuggestApply').addEventListener('click', async () => {
+  const sug = data && data.cell_suggestion;
+  const sid = data && data.cell && data.cell.scan_id;
+  if (!sug || !sid) return;
+  const btn = document.getElementById('btnSuggestApply');
+  btn.disabled = true;
+  btn.textContent = '改…';
+  const r = await API.patchScanCell(sid, sug.cell_code);
+  if (r.httpError) {
+    btn.disabled = false;
+    btn.textContent = '改过去';
+    alert(r.error.message);
+    return;
+  }
+  // 格号变了，跳到新的那一格看结果（同一页面 reload 会回到旧格）
+  location.href = 'detail.html?cell=' + encodeURIComponent(r.cell_id || sug.cell_code);
 });
 
 window.addEventListener('resize', () => {

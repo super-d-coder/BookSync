@@ -109,12 +109,35 @@ def test_unknown_book_flow():
         assert len(man) == 1 and man[0]["call_no"] == ""
         assert man[0]["action"] == "unreadable"
 
-        # ⑤ 可删（只有 manual 能删），删的时候 actions 一起走
+        # ⑤ 删除是**软删**（2026-11-16 改）：读数一行都不动，只追加一条 deleted 处置。
+        #    理由：删错了要能撤销，撤销的前提是记录还在（主人："可能有误删"）。
         manual.remove(s.scan_id, oid, "复核")
-        assert conn.execute("SELECT 1 FROM observations WHERE obs_id=?", (oid,)).fetchone() is None
-        assert conn.execute("SELECT 1 FROM actions WHERE obs_id=?", (oid,)).fetchone() is None
+        assert conn.execute("SELECT 1 FROM observations WHERE obs_id=?", (oid,)).fetchone() \
+            is not None, "软删不该物理删掉读数"
+        last_type = conn.execute(
+            "SELECT type FROM actions WHERE obs_id=? ORDER BY action_id DESC LIMIT 1",
+            (oid,)).fetchone()["type"]
+        assert last_type == ActionType.DELETED.value
 
-        # ⑥ 回归：正常补录（有号）仍是 correct
+        # 软删之后：不进本数、不进详情、不进导出
+        v2 = query.scan_detail(s.scan_id)
+        assert oid not in {o.obs_id for o in v2.readings}, "已删除的读数还留在列表里"
+        assert oid in {o.obs_id for o in v2.deleted}, "已删除的读数没有进 deleted"
+        assert v2.stats.total == 3, v2.stats          # 原 4 条（3 读到 + 1 补录），删掉 1 条
+        assert v2.deleted_count == 1
+        exp2 = query.export_rows(scan.round_id, "25A")
+        assert len(exp2) == 2, exp2                     # 补录那行被标删后不再导出
+        assert not [r for r in exp2 if r["source"] == "manual"], "已删除的还导出了"
+
+        # ⑥ 撤销 = 再追加一条 revoke，读数原样回来
+        acts = conn.execute("SELECT action_id FROM actions WHERE obs_id=? AND type='deleted'",
+                            (oid,)).fetchone()
+        actions.revoke(s.scan_id, int(acts["action_id"]), "复核")
+        v3 = query.scan_detail(s.scan_id)
+        assert oid in {o.obs_id for o in v3.readings}, "撤销之后没有回到列表"
+        assert v3.stats.total == 4
+
+        # ⑦ 回归：正常补录（有号）仍是 correct
         oid2 = manual.add(s.scan_id, "I247.57/Z901", "复核", after_obs_id=last)
         a2 = conn.execute("SELECT type FROM actions WHERE obs_id=?", (oid2,)).fetchone()
         assert a2["type"] == ActionType.CORRECT.value

@@ -115,8 +115,8 @@ class Observation:
     source: str = "ocr"
     """`ocr` = 引擎读的；`manual` = 人补录的（漏读）。
 
-    **只有 manual 允许删除**：识图只会少读不会多读，删一条 ocr 读数等于
-    把"这本书当时被读到了"这件事抹掉，那不是纠错，是毁证据。
+    两种都允许删除：补录的（补错了）、识别的（**多识别** —— 架子、立书板、缝隙、
+    异物被分割当成一本书，这种读数架上根本没有，改号只会凭空造出一条假记录）。
     """
     alternatives: Tuple[str, ...] = ()
     outline: Tuple[Tuple[float, float], ...] = ()

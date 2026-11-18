@@ -207,26 +207,17 @@ BACKEND = (os.environ.get("BOOKSYNC_OCR_BACKEND") or "onnx").strip().lower()
 GPU 上用 paddle 更快、且已跑过基线，所以留着这条路，只是不默认开。"""
 
 _RAPID = None
-_RAPID_HI = None
 _RAPID_LOCK = threading.Lock()
 
 
-def _get_rapid(hires: bool = False):
-    """惰性构建 rapidocr（onnxruntime）。模型首次运行会自动下载。
-
-    `hires=True` 是**卷次补读专用**（2026-11-08，现场 scan 82 的 `(31)`）：
-    检测长边放到 2600。册次的字高通常只有索书号一半，1280 长边缩放后
-    det 框不出来 —— 实测同一张图：1280 读不到 `(31)`，2000/2600 能读到。
-    **只在需要时用**，别当默认：单格耗时 13s → 24s，慢一倍。
-    """
-    global _RAPID, _RAPID_HI
-    cached = _RAPID_HI if hires else _RAPID
-    if cached is not None:
-        return cached
+def _get_rapid():
+    """惰性构建 rapidocr（onnxruntime）。模型首次运行会自动下载。"""
+    global _RAPID
+    if _RAPID is not None:
+        return _RAPID
     with _RAPID_LOCK:
-        cached = _RAPID_HI if hires else _RAPID
-        if cached is not None:
-            return cached
+        if _RAPID is not None:
+            return _RAPID
         try:
             from rapidocr import RapidOCR
             from rapidocr.utils.typings import ModelType
@@ -246,27 +237,21 @@ def _get_rapid(hires: bool = False):
         # 两个一起改，33 本从 31s → 12s（真值格仍然 21/32）。
         threads = int(os.environ.get("BOOKSYNC_ONNX_THREADS") or 0) \
             or min(8, os.cpu_count() or 4)
-        ocr = RapidOCR(params={
+        _RAPID = RapidOCR(params={
             "Det.model_type": m,
             "Det.limit_type": "max",
-            "Det.limit_side_len": int(os.environ.get(
-                "BOOKSYNC_DET_LIMIT_HI" if hires else "BOOKSYNC_DET_LIMIT",
-                "2600" if hires else "1280")),
+            "Det.limit_side_len": int(os.environ.get("BOOKSYNC_DET_LIMIT", "1280")),
             "Rec.model_type": m,
             "Global.use_cls": False,
             "EngineConfig.onnxruntime.enable_cpu_mem_arena": True,
             "EngineConfig.onnxruntime.intra_op_num_threads": threads,
         })
-        if hires:
-            _RAPID_HI = ocr
-        else:
-            _RAPID = ocr
-        return ocr
+        return _RAPID
 
 
-def _read_onnx(images: list[np.ndarray], hires: bool = False) -> list[list[Tok]]:
+def _read_onnx(images: list[np.ndarray]) -> list[list[Tok]]:
     """ONNX 后端：det 找框 -> rec 逐框，产出与 paddle 后端相同的 Tok。"""
-    ocr = _get_rapid(hires)
+    ocr = _get_rapid()
     out: list[list[Tok]] = []
     for img in images:
         toks: list[Tok] = []
@@ -289,47 +274,7 @@ def _read_onnx(images: list[np.ndarray], hires: bool = False) -> list[list[Tok]]
     return out
 
 
-def read_volume_strip(bgr: np.ndarray, x: float, width: float,
-                      hi: int = 2600) -> str | None:
-    """宽裁一条书脊（左右各约 0.9 个书脊宽）读册次 `(n)`。
-
-    为什么不用 `_crop` 的透视裁剪：册次常印在书脊**最边缘**，按轮廓裁会把
-    左右半个括号切掉 —— 现场 scan 84 的 `(33)`/`(37)` 就是这样，1280 和
-    2600 都读不到，宽裁后两个都能读到（2026-11-08 实测）。
-    代价是会连邻本的册次一起读到（`(34)`/`(38)`），所以用
-    **框中心是否落在本本书脊范围内**来筛。
-    """
-    h, w = bgr.shape[:2]
-    half = width * 0.9
-    x0 = max(0, int(x - half))
-    x1 = min(w, int(x + half))
-    if x1 - x0 < 20:
-        return None
-    strip = bgr[:, x0:x1]
-    sh, sw = strip.shape[:2]
-    scale = hi / float(sh)
-    img = cv2.resize(strip, (max(1, int(sw * scale)), hi),
-                     interpolation=cv2.INTER_CUBIC)
-    ocr = _get_rapid(hires=True)
-    try:
-        r = ocr(img)
-    except Exception:                          # noqa: BLE001
-        return None
-    boxes = list(r.boxes) if r.boxes is not None else []
-    lx = (x - width / 2.0 - x0) * scale       # 本本书脊左边界的放大图坐标
-    rx = (x + width / 2.0 - x0) * scale
-    for txt, box in zip(list(r.txts or []), boxes):
-        t = str(txt).strip()
-        if not (t.startswith("(") and t.endswith(")") and t[1:-1].isdigit()):
-            continue
-        cx = sum(float(p[0]) for p in box) / max(1, len(box))
-        if lx <= cx <= rx:                     # 只认落在本本范围内的
-            return t
-    return None
-
-
-def read(images: list[np.ndarray], profile: str | None = None,
-         hires: bool = False) -> list[list[Tok]]:
+def read(images: list[np.ndarray], profile: str | None = None) -> list[list[Tok]]:
     """批量 OCR。返回与 images 等长的列表，每项是该图的文字块。
 
     单张失败不影响整批（返回空列表）—— 一本书读不出来是正常结果，
@@ -342,7 +287,7 @@ def read(images: list[np.ndarray], profile: str | None = None,
     if not images:
         return []
     if BACKEND == "onnx":
-        return _read_onnx(images, hires)
+        return _read_onnx(images)
     ocr = get_ocr(profile=profile)
     try:
         pages = list(ocr.predict(images))

@@ -41,6 +41,22 @@ def _atomic(conn: sqlite3.Connection):
         raise
 
 
+def _not_deleted(alias: str) -> str:
+    """SQL 片段：排除「人标成已删除」的读数（`actions.type='deleted'` 且未被撤销）。
+
+    `deleted` 是**只追加**的处置（2026-11-16 起，删除不再物理删行），
+    所以"这一条还在不在"必须算一次 —— 不能只看有没有那一行 actions。
+    撤销之后又会出现，这里自动跟着变（因为判的是"有没有未被撤销的 deleted"）。
+
+    `alias` 是主查询里 observations 的别名；本文件里既有别名 `o` 也有直接用表名
+    的写法，所以做成参数，不写死。
+    """
+    return (f" AND NOT EXISTS (SELECT 1 FROM actions dl"
+            f" WHERE dl.obs_id={alias}.obs_id AND dl.type='deleted'"
+            f" AND NOT EXISTS (SELECT 1 FROM actions rv"
+            f" WHERE rv.type='revoke' AND rv.revokes=dl.action_id))")
+
+
 def _frags_to_json(frags) -> Optional[str]:
     """书读到的全部文字 → JSON `[[x,text,score],...]`。
 
@@ -229,6 +245,26 @@ class SqliteScanRepository:
             (round_id, sha256)).fetchone()
         return self._to_scan(row) if row else None
 
+    def purge_void(self, scan_id: int) -> bool:
+        """删掉一条"作废 + 一条读数都没有"的拍摄（见端口注释）。
+
+        `WORSE_RETAKE` 作废的那条就是这个形状：`finish()` 里提前 return，
+        读数根本没落库。它占着 `UNIQUE(round_id, image_sha256)`，
+        人不删它就再也传不进同一张图。
+        """
+        with _atomic(self.conn):
+            n = self.conn.execute(
+                "SELECT count(*) FROM observations WHERE scan_id=?",
+                (scan_id,)).fetchone()[0]
+            if int(n or 0) > 0:
+                return False                      # 有读数 = 证据，不删
+            row = self.conn.execute(
+                "SELECT status FROM scans WHERE scan_id=?", (scan_id,)).fetchone()
+            if row is None or str(row[0]) != "superseded":
+                return False
+            self.conn.execute("DELETE FROM scans WHERE scan_id=?", (scan_id,))
+        return True
+
     def mark_running(self, scan_id: int, at: str) -> None:
         self.conn.execute(
             "UPDATE scans SET status='running', locked_at=?, attempts=attempts+1"
@@ -259,22 +295,42 @@ class SqliteScanRepository:
             " AND status='done' AND scan_id<>? ORDER BY scan_id DESC LIMIT 1",
             (scan.round_id, scan.cell_id, scan_id)).fetchone()
         if prev is not None:
-            new_full = sum(1 for o in observations if o.cls_raw and o.cutter_raw)
-            old_full = int(self.conn.execute(
-                "SELECT count(*) FROM observations WHERE scan_id=?"
-                " AND cls_raw IS NOT NULL AND cls_raw<>''"
-                " AND cutter_raw IS NOT NULL AND cutter_raw<>''",
-                (int(prev[0]),)).fetchone()[0])
-            if new_full < old_full:
+            # ⚠ 2026-11-09 改判据（主人定的口径："读数多为优先，读数一样比待处理少的"）。
+            #
+            # 旧判据只比"完整索书号个数"，而且 `old_full` 算的是**全部**读数
+            # （含 `source='manual'` 的人工补录）。结果就是：
+            #   scan 77 旧结果 = 34 条 ocr（33 个读全）+ 1 条人工补录 = 34 个完整；
+            #   重拍新结果 = 38 条 ocr（33 个读全）—— 多认出 4 本，
+            #   却因为 33 < 34 被判"更差"，**整条 38 本全丢**（scan 79 实测踩到）。
+            #
+            # 现在按 (读数条数, -缺号条数) 比：先看谁读得多，再看谁缺号少。
+            # 只算 `source='ocr'` —— 补录是人后加的，不是"上一次识别的成绩"，
+            # 否则人补一本，之后所有重拍都赢不了它。
+            new_n = len(observations)
+            new_todo = sum(1 for o in observations
+                           if not (o.cls_raw and o.cutter_raw))
+            row = self.conn.execute(
+                "SELECT count(*) AS n,"
+                " COALESCE(SUM(CASE WHEN cls_raw IS NULL OR cls_raw=''"
+                " OR cutter_raw IS NULL OR cutter_raw='' THEN 1 ELSE 0 END), 0)"
+                " FROM observations o WHERE o.scan_id=? AND o.source='ocr'"
+                + _not_deleted("o"),
+                (int(prev[0]),)).fetchone()
+            # 按位置取（不按列名）：线上出现过 Row 按列名报 IndexError 的事故。
+            old_n = int(row[0] or 0)
+            old_todo = int(row[1] or 0)
+            if (new_n, -new_todo) < (old_n, -old_todo):
                 with _atomic(self.conn):
                     self.conn.execute(
                         "UPDATE scans SET status='superseded', locked_at=NULL,"
                         " reject_reasons=? WHERE scan_id=?",
                         (self._reasons_json([RejectReason(
                             RejectCode.WORSE_RETAKE,
-                            f"这次读出 {new_full} 个完整索书号，上一次是 {old_full} 个 ——"
-                            f" 已保留上一次的结果。若这次确实更准（比如书被拿走了），"
-                            f"请在复核页手动处理这一格。")]), scan_id))
+                            f"这次读到 {new_n} 本（缺号 {new_todo} 本），"
+                            f"上一次读到 {old_n} 本（缺号 {old_todo} 本）——"
+                            f" 这一次更差，已保留上一次的结果。"
+                            f"真觉得这次更准（比如书被拿走了），去复核页手动处理这一格。")]),
+                         scan_id))
                 return
 
         with _atomic(self.conn):
@@ -377,6 +433,8 @@ class SqliteScanRepository:
             WHERE s.round_id=? AND s.status='done'
               AND (? IS NULL OR k.stack_no || si.code=?)
               AND EXISTS (SELECT 1 FROM actions a WHERE a.obs_id=o.obs_id AND a.type='unreadable')
+              AND NOT EXISTS (SELECT 1 FROM valid v
+                               WHERE v.obs_id=o.obs_id AND v.type='deleted')
             ORDER BY k.stack_no, si.code, c.col_no, c.row_no, o.x, o.obs_id
         """, (round_id, side, side)).fetchall()
         return tuple(dict(r) for r in rows)
@@ -415,22 +473,6 @@ class SqliteScanRepository:
         row = self.conn.execute(
             "SELECT source FROM observations WHERE obs_id=?", (obs_id,)).fetchone()
         return (row["source"] or "ocr") if row else None
-
-    def delete_observation(self, obs_id: int) -> bool:
-        # 只删 source='manual'。**判断必须放在事务里的第一句**：
-        # 旧写法先 `DELETE actions` 再按 source 删读数 —— 遇到 ocr 行时读数删 0 行、
-        # 事务却照常提交，结果"处置没了、读数还在"，正好毁掉"这本书被读到过"的证据
-        # （实测 before actions=1/obs=1 → after actions=0/obs=1）。服务层先查过 source，
-        # 所以正常路径碰不到；但这条 SQL 是最后一道门，门本身不能有洞。
-        # 删除顺序仍是 actions → observations：`actions.obs_id` 有外键指过来。
-        with self.conn.transaction() as c:
-            row = c.execute(
-                "SELECT source FROM observations WHERE obs_id=?", (obs_id,)).fetchone()
-            if row is None or (row["source"] or "ocr") != "manual":
-                return False            # 一个字节都不动
-            c.execute("DELETE FROM actions WHERE obs_id=?", (obs_id,))
-            c.execute("DELETE FROM observations WHERE obs_id=?", (obs_id,))
-        return True
 
     def next_x(self, scan_id: int, after_obs_id: Optional[int] = None) -> float:
         """补录的书排在哪：给了 after_obs_id 就插在它和下一本**中间**，否则排最后。
@@ -491,7 +533,7 @@ class SqliteScanRepository:
               FROM observations o
               JOIN scans s ON s.scan_id = o.scan_id
              WHERE s.round_id = ? AND s.status = 'done' AND o.source = 'ocr'
-            """,
+            """ + _not_deleted("o"),
             (round_id,)).fetchone()
         return {"total": int(row["total"] or 0), "ok": int(row["ok"] or 0)}
 
@@ -616,6 +658,8 @@ class SqliteScanRepository:
             "   ORDER BY a4.action_id DESC LIMIT 1)"
             " WHERE s.round_id = ? AND s.status = 'done'"
             "   AND k.stack_no = ? AND sd.code = ?"
+            # 被人标成「已删除」的读数不进对账（a = 这一条最近一条有效处置）
+            "   AND (a.type IS NULL OR a.type <> 'deleted')"
             " ORDER BY c.col_no, c.row_no, o.x",
             (round_id, stack_no, side_code))
         return tuple(SideReading(
@@ -682,6 +726,8 @@ class SqliteScanRepository:
             "        OR TRIM(COALESCE(o.cutter_raw, '')) <> ''"
             "        OR o.source = 'manual')"
             "   AND (? IS NULL OR k.stack_no || sd.code = ?)"
+            # 被人标成「已删除」的不导出（a = 这一条最近一条有效处置）
+            "   AND (a.type IS NULL OR a.type <> 'deleted')"
             " ORDER BY k.stack_no, sd.code, c.col_no, c.row_no, o.x, o.obs_id",
             (round_id, side_code, side_code))
         return tuple(dict(r) for r in rows)
@@ -716,7 +762,9 @@ class SqliteScanRepository:
             f" SUM(CASE WHEN cls_raw IS NOT NULL THEN 1 ELSE 0 END) AS n_cls,"
             f" SUM(CASE WHEN cls_raw IS NOT NULL AND cutter_raw IS NOT NULL"
             f"          THEN 1 ELSE 0 END) AS n_full"
-            f" FROM observations WHERE scan_id IN ({q}) GROUP BY scan_id", ids)
+            f" FROM observations o WHERE o.scan_id IN ({q})"
+            + _not_deleted("o")
+            + " GROUP BY o.scan_id", ids)
         return {int(r["scan_id"]): (int(r["n"]), int(r["n_cls"] or 0), int(r["n_full"] or 0))
                 for r in rows}
 
@@ -767,7 +815,8 @@ class SqliteScanRepository:
         return int(self.conn.execute(
             "SELECT COUNT(*) FROM observations o"
             " JOIN scans s ON s.scan_id = o.scan_id"
-            " WHERE s.round_id=? AND s.status='done' AND o.cls_raw IS NOT NULL",
+            " WHERE s.round_id=? AND s.status='done' AND o.cls_raw IS NOT NULL"
+            + _not_deleted("o"),
             (round_id,)).fetchone()[0])
 
     def latest_done_of_cell(self, round_id: int, cell_id: int) -> Optional[Scan]:

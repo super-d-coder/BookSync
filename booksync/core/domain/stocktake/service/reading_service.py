@@ -37,20 +37,28 @@ from ....types.constants import now_iso
 
 log = logging.getLogger("booksync.reading")
 
-AUTO_REBIND = (os.environ.get("BOOKSYNC_AUTO_REBIND") or "1").strip().lower() \
+AUTO_REBIND = (os.environ.get("BOOKSYNC_AUTO_REBIND") or "0").strip().lower() \
     not in ("0", "false", "no", "off")
-"""读完以后要不要**改格**。**默认开**（`BOOKSYNC_AUTO_REBIND=0` 关）。
+"""读完以后要不要**自动改格**。**2026-11-09 起默认关**（新策略）。
 
-这条规则来回改过两次，最终形态是 2026-11-07 定的：
+两套策略，一个开关，随时切回：
 
+  · `BOOKSYNC_AUTO_REBIND=0`（**默认，新策略**）—— 人选优先，反推只报警。
+    区间表是**快照**、会随馆藏变化而失效，没资格自动改格号；
+    而且现场每格层板下贴了条码（写着 `25A-1-2`），人低头看一眼就能选对。
+    反推留着做两件事：没条码也没人选时**兜底定格**；证据很硬时在详情页给一行提示
+    （见 `QueryService._suggest_cell`），人点一下才改（`PATCH /scans/{id}/cell`）。
+
+  · `BOOKSYNC_AUTO_REBIND=1`（旧策略）—— 反推比 `fit`，反推格明显更贴合就自动改绑。
+    适合**没贴条码**的馆，或者临时救急。
+
+历史（别重复踩）：
   · 2026-11-05 定"以读数为准"—— 反推 83% 是对的，让机器改、人只看红圈。
-  · 2026-11-07 上午因为"选对的格被改错"**关掉**。
-  · 2026-11-07 下午主人驳回："自动改格就是防止人选错，我那天就全部选错了，
-    就靠程序纠正。"——查了库才明白：那两条被改的（scan 38 / 44）反推都是
-    **100% 命中**，人选的那格 `fit=0.00`（一本都不在区间里），**改得是对的**。
+  · 2026-11-07 上午因为"选对的格被改错"关掉；下午主人驳回："我那天就全部选错了，
+    就靠程序纠正"——查库确认 scan 38/44 反推 100% 命中、人选 `fit=0.00`，改得对。
+  · 2026-11-09 主人重新定：**人选优先**（层板有码可看），反推降级为提示。
+    那天"全部选错"的根因是**没有参照物、格号规则有的左一有的右一**，不是人不行。
 
-所以规则不是"改"或"不改"，而是**比贴合度**：把读数分别喂给"当前格"和"反推格"的区间，
-算命中比例 `fit`，**反推格明显更高才改**（现场 35 条实测，7 条改格全部改对）。
 ⚠ 别用"fit(当前) ≥ 0.5 就不改"：相邻格的索书号区间有重叠，人选错的格也能混到 0.62~0.85。"""
 
 # 架号 → 主类字母。**这张表只是个兜底，主力是引擎的主类自检**
@@ -95,12 +103,15 @@ class ReadingService:
                  recognizer: IRecognizerPort,
                  locations: Optional[ILocationRepository] = None,
                  catalog: Optional[ICatalogPort] = None,
-                 cell_infer=None, binder=None):
+                 cell_infer=None, binder=None, library=None):
         self.files = files
         self.scans = scans
         self.recognizer = recognizer
         self.locations = locations
         self.catalog = catalog
+        # 每格一张的「标准图库」（交接用）。可以是 None：没配就不同步，
+        # 识别流程一个字都不受影响 —— 图库是派生目录，不是清点的一部分。
+        self.library = library
         # 读完以后"以读数为准重新定格"用的两个协作者。
         # 都允许为 None：没装配时退回旧行为（人标的格号说了算），
         # 测试和离线脚本不用被迫构造它们。
@@ -142,7 +153,20 @@ class ReadingService:
         got = self.scans.get(scan_id)
         if got is None:
             raise LookupError(f"scan_id={scan_id} 落库后查不到")
-        return self._rebind_by_content(got)
+        # 撞车、作废都已经定案了，这时候才知道"这一格的标准照片是不是它"。
+        # 放在最后一步、且不抛异常：图库是交接用的派生目录，
+        # 它出问题绝不能把一次成功的识别变成 failed。
+        result = self._rebind_by_content(got)
+        self._sync_library(result)
+        return result
+
+    def _sync_library(self, scan) -> None:
+        if self.library is None or scan is None:
+            return
+        try:
+            self.library.sync_scan(scan)
+        except Exception as e:                     # noqa: BLE001
+            log.warning("图库同步失败（不影响识别）scan=%s：%s", scan.scan_id, e)
 
     def _rebind_by_content(self, scan: Scan) -> Scan:
         """读完以后，判断**人选的那一格站不站得住**，站不住才改。
@@ -208,6 +232,7 @@ class ReadingService:
                     guess.cell_code, guess.votes, guess.total)
                 return scan
 
+        old_code = scan.cell_code
         try:
             self.binder.rebind_cell(scan.scan_id, guess.cell_code)
             log.warning("自动定格：scan=%s %s → %s（贴合度 当前 %s vs 反推 %s，%d/%d 票）",
@@ -221,6 +246,13 @@ class ReadingService:
             log.warning("自动定格失败 scan=%s → %s", scan.scan_id, guess.cell_code,
                         exc_info=True)
             return scan
+        # 改绑走了：原格那份标准照片已经不归它，删掉（放在 put 之前，
+        # 否则新的写进去之后这里会把同名文件误删 —— 两个格号不可能同名，但顺序清楚些）
+        if self.library is not None and old_code:
+            try:
+                self.library.drop(old_code)
+            except Exception as e:                 # noqa: BLE001
+                log.warning("图库删除旧格失败（不影响识别）%s：%s", old_code, e)
         return self.scans.get(scan.scan_id) or scan
 
     def _main_class_for(self, scan: Scan) -> str:

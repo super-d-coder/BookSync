@@ -24,7 +24,7 @@ class RejectCode(str, Enum):
 
     NO_BARCODE = "NO_BARCODE"              # 一个格位码都没解出来
     MULTI_BARCODE = "MULTI_BARCODE"        # 解出多个，不知道拍的是哪一格
-    BARCODE_TOO_SMALL = "BARCODE_TOO_SMALL"  # 码太窄，字也一定看不清
+    BARCODE_TOO_SMALL = "BARCODE_TOO_SMALL"  # 码太窄（**2026-11-16 起不再用于拒收**）
     CELL_NOT_FOUND = "CELL_NOT_FOUND"      # 码解出来了，但 cells 表里没有这个格位
     IMAGE_UNREADABLE = "IMAGE_UNREADABLE"  # 图打不开 / 不是图片
 
@@ -61,4 +61,5 @@ class ActionType(str, Enum):
     UNREADABLE = "unreadable"    # 人手也读不出（书标被挡、破损）
     RESHELVED = "reshelved"      # 已归位
     EMPTY = "empty"              # 这一格确实是空的（只能整格级，0 本书）
+    DELETED = "deleted"          # 这条读数不成立（多识别：架子/缝隙/异物被当成书）
     REVOKE = "revoke"            # 撤销前面某一条

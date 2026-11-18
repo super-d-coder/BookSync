@@ -34,7 +34,6 @@ import cv2
 import numpy as np
 
 from ....domain.stocktake.model.valobj import RecognizedBook, RecognizedCell, SeenText
-from ....domain.stocktake.model import title_text as G
 from . import parse as P
 from . import read as R
 from . import rectify as X
@@ -108,17 +107,6 @@ def _shelf_levels(spines, height: int) -> int:
                 levels += 1
             last = i
     return max(1, levels)
-
-
-def _vol_number(v: str | None) -> int | None:
-    """`(27)` → 27。`(1)1` / `(2)` 之外的写法一律 None（不参与序列校验）。"""
-    if not v or not v.startswith("("):
-        return None
-    k = v.find(")")
-    if k < 0:
-        return None
-    s = v[1:k]
-    return int(s) if s.isdigit() else None
 
 
 class SpineRecognizer:
@@ -287,133 +275,10 @@ class SpineRecognizer:
                             cutter_guessed_from=p_new.cutter_guessed_from,
                         ), toks)
 
-        # ── 粘连兜底（2026-11-09，32A-3-2 第 12 本 `海南S177社`）────────────
-        # 书标上「出版社名」和种次号印在同一竖列时，OCR 的检测框会把两段并成一个，
-        # 号就不再是独立文字块（放大 2×/3×、旋转 90°、只裁半宽，实测都分不开，
-        # 见 HANDOFF §6）。只能在文字层面把号捞出来。
-        # 只救这一类：整本**没号**、但原文里有"含中文且带号形状"的段。
-        # **捞出来不直接用** —— 同一次读数可能框进邻本（obs 2410 里就有隔壁的 S215A），
-        # 所以要和同格已读出的号比一遍：同分类号出现过 → 全格出现次数多 →
-        # 编辑距离近。一个都对不上就不填（凭空造号比空着糟）。
-        _glued = []
-        for i, (p, toks) in enumerate(parsed):
-            if p.cutter:
-                continue
-            cands, src = [], {}
-            for t in toks:
-                for v in G.cutter_in_glued(t.text):
-                    if v not in cands:
-                        cands.append(v)
-                        src[v] = t.text
-            if cands:
-                _glued.append((i, cands, src))
-        if _glued:
-            _all = Counter(p.cutter for p, _ in parsed if p.cutter)
-            _by_cls = {}
-            for p, _ in parsed:
-                if p.cutter:
-                    _by_cls.setdefault(p.cls, Counter())[p.cutter] += 1
-            for i, cands, src in _glued:
-                p_old, toks = parsed[i]
-                pool = {v: (n, _by_cls.get(p_old.cls, Counter()).get(v, 0))
-                        for v, n in _all.items()}
-                best = G.pick_nearest(cands, pool)
-                if not best:
-                    continue
-                log.warning("[粘连兜底] 第 %d 本：原文 %r → 号 %s（猜，标待确认）",
-                            i + 1, src.get(best), best)
-                parsed[i] = (P.Parsed(
-                    cls=p_old.cls,
-                    cls_conf=p_old.cls_conf,
-                    cutter=best,
-                    # 置信度给低：这是"从别人的字里捞出来的"，不是读出来的
-                    cutter_conf=min(p_old.cutter_conf or 0.0, 0.50),
-                    volume=p_old.volume,
-                    title=p_old.title,
-                    others=p_old.others,
-                    cutter_guessed_from=src.get(best),
-                ), toks)
-
-        # ── 卷次补读（2026-11-08，现场 scan 82 的 `(31)`）────────────
-        # 触发面很窄，只救这一类：cls/cutter 都读到、但 volume 空，
-        # 而**同格同种次号的其他本有卷次**（说明这是一套多卷书，卷次本该存在）。
-        # 册次有两种读不到的原因（2026-11-08 实测，scan 82 / 84）：
-        #   ① 字高只有索书号一半，1280 缩放后 det 框不出来 → 2600 能救（`(31)`）；
-        #   ② 印在书脊**最边缘**，按轮廓裁会把半个括号切掉 → 必须宽裁 + 按框位置筛
-        #      （`(33)`/`(37)`：(31) 那种透视裁法在 2600 下仍然读不到）。
-        # 只补 volume，不动 cls/cutter。
-        _has_vol = {p.cutter for p, _ in parsed if p.volume and p.cutter}
-        _need_vol = [i for i, (p, _) in enumerate(parsed)
-                     if p.cls and p.cutter and not p.volume and p.cutter in _has_vol]
-        if _need_vol:
-            _mark("卷次补读 %d本" % len(_need_vol))
-            for i in _need_vol:
-                sp = spines[i]
-                _v = R.read_volume_strip(bgr, float(sp.x), float(sp.width_px))
-                if not _v:
-                    continue
-                p_old, toks_old = parsed[i]
-                # 序列校验：补出来的卷次必须和左右**同种次号**的邻居连得上
-                # （左 +1 = 右 −1）。连不上说明多半读到了邻本的册次 —— 宁可空着，
-                # 假卷次比没卷次糟（会把书归到错误的卷）。只在左右都是纯 `(n)`
-                # 时校验；`(1)1`/`(1)2` 这种册次型跳过，免得误杀。
-                _n = _vol_number(_v)
-                if _n is not None:
-                    _l = _r = None
-                    for j in range(i - 1, -1, -1):
-                        pj, _ = parsed[j]
-                        if pj.cutter == p_old.cutter and _vol_number(pj.volume) is not None:
-                            _l = _vol_number(pj.volume)
-                            break
-                    for j in range(i + 1, len(parsed)):
-                        pj, _ = parsed[j]
-                        if pj.cutter == p_old.cutter and _vol_number(pj.volume) is not None:
-                            _r = _vol_number(pj.volume)
-                            break
-                    if _l is not None and _r is not None and not (_n == _l + 1 == _r - 1):
-                        continue
-                    if _l is not None and _r is None and _n != _l + 1:
-                        continue
-                    if _l is None and _r is not None and _n != _r - 1:
-                        continue
-                parsed[i] = (P.Parsed(
-                    cls=p_old.cls,
-                    cls_conf=p_old.cls_conf,
-                    cutter=p_old.cutter,
-                    cutter_conf=p_old.cutter_conf,
-                    volume=_v,
-                    title=p_old.title,
-                    others=p_old.others,
-                    cutter_guessed_from=p_old.cutter_guessed_from,
-                ), toks_old)
-
-        # ── 书名补读（2026-11-08）：同号多卷、卷次又没读到时，只补这几本 ──
-        # 场景：一格里 7 本都是 `I247.59/L520`，卷次被书标盖住看不到；
-        # 而书目库里这个号对应 5 卷不同的书（画中消失/水中消失/…），只能靠书名对。
-        # 全量开书名趟要多 8 秒/格（CPU 实测），这里只读需要的几本。
-        titles: dict = {}
-        _multi = Counter((p.cls, p.cutter) for p, _ in parsed
-                         if p.cls and p.cutter and not p.volume)
-        _need_title = [i for i, (p, _) in enumerate(parsed)
-                       if p.cls and p.cutter and not p.title
-                       and _multi[(p.cls, p.cutter)] >= 2]
-        if _need_title and _skip_title(profile):
-            _tc = []
-            for i in _need_title:
-                c = self._crop(spines[i], bgr, TITLE_BAND, TITLE_MIN_SIDE, TITLE_MAX_SIDE)
-                if c is not None:
-                    _tc.append((i, c))
-            if _tc:
-                _tp = R.read([c for _, c in _tc], profile=profile)
-                _mark("书名补读 %d本" % len(_tc))
-                for (i, _), toks in zip(_tc, _tp):
-                    if toks:
-                        # 塞进 `titles`，下面 `_to_book` 会挑字高最大的那条当书名
-                        titles[i] = toks
-
         # ── 第二趟：书脊上部，专门读书名（低分辨率，只为"人核对时有线索"）──
         # CPU 上这一趟要占掉整格一半的时间（2026-11-04 实测），而书名不参与
         # 对账也不参与判错 → 降档时默认跳过，读完的号一个不少。
+        titles = {}
         if not _skip_title(profile):
             title_crops = [self._crop(sp, bgr, TITLE_BAND, TITLE_MIN_SIDE, TITLE_MAX_SIDE)
                            for sp in spines]
@@ -427,8 +292,7 @@ class SpineRecognizer:
         # 复核的人会把它当成真的书名看（2026-11-04 实测反馈）。
         books = tuple(
             self._to_book(sp, p, toks, titles.get(i, []),
-                          # 书名趟跳过时，只有**按需补读**过的那几本才保留书名
-                          keep_title=(not _skip_title(profile)) or (i in titles))
+                          keep_title=not _skip_title(profile))
             for i, (sp, (p, toks)) in enumerate(zip(spines, parsed)))
         books = self._drop_slivers(books, spines)
         code, bpx = self._cell_code(image)
@@ -511,21 +375,27 @@ class SpineRecognizer:
     @staticmethod
     def _drop_slivers(books: tuple[RecognizedBook, ...],
                       spines: list) -> tuple[RecognizedBook, ...]:
-        """丢掉画面边缘那种"窄条假框"。
+        """丢掉画面边缘那种"窄到不像书"的细条。
 
-        分割在图像边界上偶尔会给出一个只有 20~30px 宽的细条（实测 25A-3-2
-        最左边那个，宽 26px，而同图真书 65px）。它读不出任何字，会变成
-        复核页里一行"有书但什么都没有"的幽灵记录。
+        **2026-11-09 大改：从"相对宽度"改成"绝对宽度"。**
+        旧判据是 `width_px < 0.5 × 同图中位数`。在一格书宽差别大的图上会误杀真书 ——
+        实测 25A-6-2（scan 77）：中位 232px、门槛 116px，把左边 4 本真书
+        （宽 52/71/84/53，书脊上印着 I247.59/L243）全丢了，本数从 38 掉到 34。
+        它们是**真书**，只是窄、书标小、这一趟没读出字。
 
-        判据要**两个条件同时成立**才丢：宽度不到同图中位数的一半，
-        且**既没有索书号也没有书名**。真书再窄也会读到点东西（书名总有）。
+        现在的判据（主人 2026-11-09："尽量不要丢，很多书比那些还窄"）：
+        **宽度 < 15px，且分类号、种次号、书名、读到的原文四样全空。**
+        读到过任何一个字就不丢 —— 那证明它是书脊，不是缝。
+
+        代价：画面边缘真出现 20~30px 的假框时会留着，变成一条"有书没号"的记录。
+        这条记录**在界面上不展示、不进本数统计**（见 §"无号无字的读数"），
+        库里留着可审计 —— 丢数据的代价比留一行看不见的记录大得多。
         """
         if not books or not spines:
             return books
-        widths = sorted(s.width_px for s in spines)
-        med = widths[len(widths) // 2]
         keep = [b for b, s in zip(books, spines)
-                if not (s.width_px < 0.5 * med and not b.call_no and not b.title)]
+                if not (s.width_px < 15 and not b.call_no and not b.title
+                        and not b.fragments)]
         return tuple(keep)
 
     @staticmethod

@@ -81,9 +81,7 @@
 - 提交前必须：跑 `python tests/test_architecture.py` 和 `python tests/test_domain_rules.py`；
   改了前端跑一遍 JS 语法检查；改了引擎跑基线。
 - 一个提交只讲一件事；提交信息写**为什么**，不是罗列文件名。
-- 提交前 `git status` 看一遍：`data/runtime/`、`__pycache__`、`.workbuddy/`、`weights/` 不许入库
-  （`data/runtime/` 在 2026-11-09 短暂入库过一次、当天撤回，理由见 `.gitignore` 里的注释）；
-  要同步数据就整个目录拷过去，别走 git。
+- 提交前 `git status` 看一遍：`data/runtime/`、`__pycache__`、`.workbuddy/`、`weights/` 不许入库；
   工作区里如果有**别人（另一个会话）没提交的改动**，先问清楚再动，别一起裹进去。
 
 ### ③ 改完先 review 自己

@@ -30,6 +30,7 @@ from ..infrastructure.reference.catalog_xlsx import XlsxCatalog
 from ..infrastructure.reference.cell_ranges import XlsxCellRanges
 from ..infrastructure.reference.title_index import TitleIndex
 from ..infrastructure.seed.positions import ensure_seeded
+from ..infrastructure.storage.library import CellPhotoLibrary
 from ..infrastructure.storage.repo import (LocalFileStorage,
                                           SqliteLocationRepository,
                                           SqliteScanRepository)
@@ -55,6 +56,13 @@ class Container:
     titles: ITitleLookupPort
     reconcile_service: ReconcileService
     cell_infer: CellInferService
+    library: Optional[object] = None
+    """每格一张的「标准图库」（`<面>/<格号>.jpg`，交接用）。
+
+    可以是 None：`BOOKSYNC_LIBRARY=0` 或初始化失败时就不装。
+    **它不在任何业务判断里** —— 只在这两个点被调用：
+    识别完成（`ReadingService`）、人工改格（`PATCH /scans/{id}/cell`）。
+    """
 
 
 def build(db_path: Optional[Path] = None,
@@ -107,6 +115,17 @@ def build(db_path: Optional[Path] = None,
                                scans=scans, barcode=barcode, policy=policy,
                                cell_infer=cell_infer)
 
+    # 每格一张的「标准图库」：`<面>/<格号>.jpg`，一格一张、同名覆盖。
+    # **它是派生目录**，识别/复核一个字都不依赖它 —— 所以构造失败也不该拦启动，
+    # 记一条日志、当没装（`library=None`）就行。
+    library = None
+    if settings.LIBRARY_ON:
+        try:
+            library = CellPhotoLibrary(settings.LIBRARY_DIR, files,
+                                       mode=settings.LIBRARY_MODE)
+        except Exception as e:                     # noqa: BLE001
+            log.warning("标准图库没装上（不影响识别/复核）：%s", e)
+
     return Container(
         conn=conn, files=files, locations=locations, scans=scans,
         barcode=barcode, recognizer=recognizer,
@@ -116,9 +135,10 @@ def build(db_path: Optional[Path] = None,
         reading_service=ReadingService(files=files, scans=scans,
                                       recognizer=recognizer,
                                       locations=locations, catalog=catalog,
-                                      cell_infer=cell_infer, binder=scan_service),
+                                      cell_infer=cell_infer, binder=scan_service,
+                                      library=library),
         query_service=QueryService(scans=scans, locations=locations,
-                                   titles=titles),
+                                   titles=titles, cell_infer=cell_infer),
         action_service=ActionService(scans=scans),
         manual_service=ManualBookService(scans=scans, titles=titles,
                                          actions=ActionService(scans=scans)),
@@ -127,4 +147,5 @@ def build(db_path: Optional[Path] = None,
         reconcile_service=ReconcileService(scans=scans, locations=locations,
                                           catalog=catalog),
         cell_infer=cell_infer,
+        library=library,
     )

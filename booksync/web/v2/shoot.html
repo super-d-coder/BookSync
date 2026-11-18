@@ -195,6 +195,31 @@
   .review .use { background: #fff; color: #000; }
   .review .use[disabled] { opacity: .55; }
 
+  /* 被打回 / 参数矛盾时的"救回"面板（2026-11-09 加）。
+     以前这里只弹一句 toast 就完了，人只能重拍 —— 但绝大多数情况图是好的，
+     只是格号没对上。这张图**已经存下来了**（或还在 pendingBlob 里），
+     填对格号就能直接识别。 */
+  .review .rescue {
+    margin: 0 20px 6px; padding: 12px 14px;
+    background: rgba(255,255,255,.07);
+    border: 1px solid rgba(255,180,80,.55);
+    border-radius: 12px;
+  }
+  .review .rescue[hidden] { display: none; }
+  .review .rescue p { margin: 0 0 10px; font-size: 13.5px; line-height: 1.55; color: #ffd9a0; }
+  .review .rescue input {
+    width: 100%; height: 46px; margin-bottom: 8px; box-sizing: border-box;
+    border: 1px solid rgba(255,255,255,.28); border-radius: 10px;
+    background: rgba(255,255,255,.1); color: #fff;
+    font-size: 17px; text-align: center; letter-spacing: 1px;
+  }
+  .review .rescue input::placeholder { color: rgba(255,255,255,.45); font-size: 14px; }
+  .review .rescue button {
+    width: 100%; height: 46px; border: 0; border-radius: 10px;
+    background: #ffb44d; color: #1a1200; font-size: 15.5px; font-weight: 600;
+  }
+  .review .rescue button[disabled] { opacity: .6; }
+
   /* 上传中 */
   .busy {
     position: absolute; inset: 0; z-index: 30;
@@ -290,6 +315,14 @@
   <!-- 预览确认 -->
   <div class="review" id="review">
     <div class="pic"><img id="reviewImg" alt="预览"></div>
+    <!-- 被打回 / 面选错时的救回：这张图不用重拍，改对格号就行 -->
+    <div class="rescue" id="rescue" hidden>
+      <p id="rescueMsg"></p>
+      <input id="rescueCode" placeholder="这一格的格号，例如 25A-6-2"
+             autocapitalize="characters" autocomplete="off" spellcheck="false"
+             inputmode="text">
+      <button id="btnRescue">用这个格号识别</button>
+    </div>
     <div class="actions">
       <button class="retake" id="btnRetake">重拍</button>
       <button class="use" id="btnUse">使用这张</button>
@@ -312,7 +345,7 @@
 <input type="file" id="fileAlbum" accept="image/*" hidden>
 
 <script src="data/mock.js?v=20261028c"></script>
-<script src="assets/api.js?v=20261028c"></script>
+<script src="assets/api.js?v=20261116c"></script>
 <script>
 const video = document.getElementById('video');
 const placeholder = document.getElementById('placeholder');
@@ -391,6 +424,7 @@ function showReview(url, blob) {
   pendingBlob = blob;
   reviewImg.src = url;
   review.classList.add('show');
+  hideRescue();                                 // 换了新图，上一张的救回提示要收掉
   document.getElementById('btnUse').disabled = false;
 }
 
@@ -398,6 +432,7 @@ document.getElementById('btnRetake').addEventListener('click', () => {
   review.classList.remove('show');
   reviewImg.src = '';
   pendingBlob = null;
+  hideRescue();
 });
 
 /* ── 这一格是哪一格（没有条码的架子靠它）────────────────
@@ -416,6 +451,58 @@ if (CELL_CODE) {
 }
 
 /* ── 使用这张：上传识别 ───────────────────────────── */
+
+/* 错误分型（2026-11-09）：以前一律 toast('网络错误')，人对着业务提示去找路由器。
+   HTTP_400 = 请求自相矛盾（面选错 / 格号不存在，后端**不入库**）
+   HTTP_409 = 这张图已经传过（后端把 scan_id 塞在 message 里）
+   其它 HTTP_ = 服务端故障；只有 fetch 抛出来才是真断网 */
+function explainError(r) {
+  const code = (r.error && r.error.code) || '';
+  const msg = (r.error && r.error.message) || '未知错误';
+  if (code === 'HTTP_409') {
+    const m = msg.match(/scan_id=(\d+)/);
+    return { kind: 'dup', scanId: m ? Number(m[1]) : null, text: '这张图已经传过了' };
+  }
+  if (code === 'HTTP_400') return { kind: 'bad', text: msg };
+  if (code.indexOf('HTTP_') === 0) return { kind: 'server', text: msg };
+  return { kind: 'net', text: '连不上服务：' + msg };
+}
+
+/* 救回面板：救的是"图好、格号不对"，不是"图拍糊了" */
+let rescueScanId = null;
+function showRescue(lines, preset, scanId) {
+  rescueScanId = scanId || null;
+  const msg = document.getElementById('rescueMsg');
+  msg.textContent = '';
+  lines.forEach((t, i) => {
+    if (i) msg.appendChild(document.createElement('br'));
+    msg.appendChild(document.createTextNode(t));
+  });
+  document.getElementById('rescueCode').value = preset || '';
+  document.getElementById('rescue').hidden = false;
+  document.getElementById('btnUse').disabled = true;   // 别让人重复点"使用这张"
+}
+function hideRescue() {
+  rescueScanId = null;
+  document.getElementById('rescue').hidden = true;
+}
+
+function failSubmit(r) {
+  const ex = explainError(r);
+  if (ex.kind === 'dup') {
+    showRescue([ex.text + '，已经入库了。', '改对格号就能直接看结果，不用重拍。'],
+               '', ex.scanId);
+    return;
+  }
+  if (ex.kind === 'bad') {
+    // 400 时后端没建记录，但**图还在 pendingBlob 里**，换个面重传就行
+    const m = ex.text.match(/([0-9]{1,3}[A-Z]?)-\d+-\d+/);
+    showRescue([ex.text, '这张图还在，填对格号可以直接重传。'], m ? m[0] : '', null);
+    return;
+  }
+  toast(ex.text);
+}
+
 document.getElementById('btnUse').addEventListener('click', async () => {
   if (!pendingBlob) return;
   const btn = document.getElementById('btnUse');
@@ -428,20 +515,54 @@ document.getElementById('btnUse').addEventListener('click', async () => {
       manualCode: CELL_CODE || undefined,
       sideCode: SIDE_CODE || undefined,
     });
-    stopCamera();
+    busy.classList.remove('show');
+
+    if (r.httpError) { btn.disabled = false; failSubmit(r); return; }
 
     if (r.status === 'rejected') {
-      busy.classList.remove('show');
       btn.disabled = false;
-      toast('被打回：' + (r.reject_reason || []).join('；'));
+      showRescue(['被打回：' + ((r.reject_reason || []).join('；') || '原因不明'),
+                  '这张图已经存下来了，填对格号可以直接识别，不用重拍。'],
+                 CELL_CODE || '', r.scan_id);
       return;
     }
+    stopCamera();
     // 识别完成 → 进格位详情
     location.href = `detail.html?cell=${encodeURIComponent(r.cell_id || CELL_CODE || '')}`;
   } catch (err) {
     busy.classList.remove('show');
     btn.disabled = false;
-    toast('网络错误：' + err.message);
+    toast('连不上服务：' + err.message);
+  }
+});
+
+/* 救回：已入库的走 PATCH（被拒救回 / 已读完改绑），没入库的用同一张图重传 */
+document.getElementById('btnRescue').addEventListener('click', async () => {
+  const code = document.getElementById('rescueCode').value.trim().toUpperCase();
+  if (!code) return toast('先填格号，例如 25A-6-2');
+  const btn = document.getElementById('btnRescue');
+  const old = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '提交中…';
+  try {
+    let r;
+    if (rescueScanId) {
+      r = await API.patchScanCell(rescueScanId, code);
+    } else {
+      if (!pendingBlob) { btn.disabled = false; btn.textContent = old; return toast('这张图已经不在了，只能重拍'); }
+      r = await API.createCapture(pendingBlob, {
+        manualCode: code, sideCode: code.split('-')[0],
+      });
+    }
+    if (r.httpError) { btn.disabled = false; btn.textContent = old; return failSubmit(r); }
+    if (r.status === 'rejected') {
+      btn.disabled = false; btn.textContent = old;
+      return toast('还是被打回：' + ((r.reject_reason || []).join('；') || '原因不明'));
+    }
+    location.href = `detail.html?cell=${encodeURIComponent(r.cell_id || code)}`;
+  } catch (e) {
+    btn.disabled = false; btn.textContent = old;
+    toast('连不上服务：' + e.message);
   }
 });
 

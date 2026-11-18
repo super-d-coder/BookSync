@@ -55,6 +55,54 @@ def test_spine_tail_letter_rules():
     assert P.repair_cutter_digits("JOOOL", "I") == "J000L"
 
 
+def test_two_tail_letters_are_legal():
+    """**两个尾字母是真号**（2026-11-16）。
+
+    依据：馆方清单 33781 条里，尾字母 0 个 13323 / 1 个 8269 / **2 个 589**，
+    没有 3 个的。现场 32A-3-2 有一排 `S527AE`、`S527CP` —— 旧正则只允许 1 个
+    尾字母，这些号直接被判成"不是种次号"，种次号空着标待确认。
+    实测同一张图：读全 32 → **35**（36 本里）。
+    """
+    for real in ("S527AE", "S527CP", "M449AO", "C555AB", "D675CH"):
+        assert P.CUTTER_RE.match(real), f"{real} 被当成非法种次号"
+    assert not P.CUTTER_RE.match("S527AEB"), "3 个尾字母不合法（清单里一条都没有）"
+
+
+def test_spine_uses_shelf_head_hint():
+    """首位读成数字时，先信"本格多数首字母"，再退回形近表。
+
+    实测 32A-3-2：真号 `S527AE` 被读成 `8527E` / `852ZAE`。8 的形近候选是 B，
+    但这一排的首字母全是 S（同架著者号同段）—— 用 hint 才对。
+    """
+    assert P.repair_cutter_digits("8527E", "I", head_hint="S") == "S527E"
+    assert P.repair_cutter_digits("852ZAE", "I", head_hint="S") == "S522AE"
+    # 没有 hint 时退回旧行为（8→B），别把旧路堵死
+    assert P.repair_cutter_digits("8527E", "I") == "B527E"
+    # hint 正好是主类字母时不能采用（那是分类号的地盘）
+    assert P.repair_cutter_digits("8527E", "I", head_hint="I") == "B527E"
+
+
+def test_overlong_digits_become_tail_letter():
+    """「字母 + 4 位数字」= 末位其实是尾字母（2026-11-17）。
+
+    依据：馆方清单 13787 个种次号，数字位数 1 位 14 / 2 位 485 / 3 位 12928 /
+    **4 位 0 条** —— 读到 4 位数字，末位几乎一定是尾字母被认成了数字。
+    现场 23A-1-3：书标 `I247.53/M019D` 被读成 `M0190`，书名因此查不到。
+    """
+    assert P.repair_cutter_digits("M0190", "I") == "M019D"
+    assert P.repair_cutter_digits("L2045", "I") == "L204S"
+    assert P.repair_cutter_digits("K0188", "I") == "K018B"
+    # 9 没有像样的形近字母 → 不猜（宁可空着让别人改）
+    assert P.repair_cutter_digits("M0199", "I") is None
+    # 3 位数字的合法号不许动
+    assert P.as_cutter("G543", "I") == "G543"
+    assert P.as_cutter("R495D", "I") == "R495D"
+    # 4 位数字的不当"读对了"，要过 repair（这样才会标「待确认」）
+    assert P.as_cutter("M0190", "I") is None
+    p = P.parse([P.Tok("I247.53", 1.0, 30), P.Tok("M0190", 0.99, 30)], "I")
+    assert p.cutter == "M019D" and p.cutter_guessed_from == "M0190"
+
+
 def test_spine_refuses_junk():
     """完全不像号的文字，不许蒙（否则整格几十本假号）。"""
     for junk in ["玖月晞著", "生长", "消书", "(2)", "1247.57", "57", "J", ""]:
@@ -91,105 +139,20 @@ def test_parse_splits_glued_tail():
     assert P.split_tokens(["中国工人3177"]) == ["中国工人3177"]
 
 
-def test_two_tail_letters():
-    """馆藏真号有两位尾字母（2026-11-08，11248 条全表统计出 92 条）。"""
-    assert P.as_cutter("H895AB", "I") == "H895AB"
-    assert P.as_cutter("S527CP", "I") == "S527CP"
-    assert P.as_cutter("R961BE-2", "I") == "R961BE-2"
-    p = P.parse([P.Tok("I565.44", 1.0, 30), P.Tok("H895AB", 1.0, 30)], "I")
-    assert p.cutter == "H895AB" and p.cutter_guessed_from is None
-
-
-def test_volume_never_leaks_into_cutter():
-    """册次读成多块、分数不齐时，不许漏成裸 `1` 再补成 `H1`（现场 1927）。"""
-    toks = [P.Tok("I565.44", 1.0, 30), P.Tok("H895AB", 1.0, 30),
-            P.Tok("(1)", 0.999, 30), P.Tok("(1)", 0.998, 30)]
-    p = P.parse(toks, "I", head_hint="H")
-    assert p.cls == "I565.44"
-    assert p.cutter == "H895AB", p.cutter
-    assert p.volume == "(1)"
-    assert p.cutter_guessed_from is None
-    # 1 位裸数字永远不补；2 位仍按原规则补（真号 J57 那种）
-    assert P.repair_cutter_digits("1", "I", "H") is None
-    assert P.repair_cutter_digits("57", "I", "J") == "J57"
-
-
-def test_four_digit_replaces_head_not_prepends():
-    """4 位纯数字 = 首位字母被读成数字，要**替换**不是拼接（25A-1-2 obs 2021）。
-
-    原文 `7453`，本格全是 Z 开头 → 真号 `Z453`；旧逻辑拼成 `Z7453`（多一位，
-    排序直接错位）。2~3 位仍是「首位丢了」→ 拼接。
-    """
-    assert P.repair_cutter_digits("7453", "I", "Z") == "Z453"
-    assert P.repair_cutter_digits("2354", "I", "Z") == "Z354"
-    # 2~3 位拼接（真号 J57 / Z453）
-    assert P.repair_cutter_digits("57", "I", "J") == "J57"
-    assert P.repair_cutter_digits("453", "I", "Z") == "Z453"
-    # 1 位不猜
-    assert P.repair_cutter_digits("1", "I", "Z") is None
-
-
-def test_candidate_table_matches_engine():
-    """domain 的「候选」表和引擎的「解析」表必须是同一张。
-
-    两条路各有一份：解析决定采用哪个号，候选只负责列给人点。表一旦漂移，
-    人点出来的候选和系统认的号就会打架（`1243→L243` 一边对一边错）。
-    """
-    from booksync.core.domain.stocktake.model import title_text as T
-    assert T._DIGIT_TO_HEAD == P.DIGIT_TO_HEAD
-    # 候选是**修好之后**再给出去，绝不把 `1243` 原样列出来
-    assert T.cutter_candidates(["1243", "12475", "1247.59", "著", "(1)"]) == ["L243", "L2475"]
-
-
-def test_glued_cutter_extracted():
-    """号被出版社名粘住时，能从段内捞出来（2026-11-09，32A-3-2 第 12 本）。
-
-    书标上出版社小字和号印在同一竖列，OCR 把两段并成一个检测框 →
-    `海南S177社`。同一本的另一复本却读成独立的 `S177`，所以这不是裁错，
-    是检测分块不稳定（放大/旋转/窄裁实测都分不开，见 HANDOFF §6）。
-    """
-    from booksync.core.domain.stocktake.model import title_text as T
-    assert T.cutter_in_glued("海南S177社") == ("S177",)
-    assert T.cutter_in_glued("北京十月文J170社") == ("J170",)
-    assert T.cutter_in_glued("北系十H969") == ("H969",)
-    # 不含中文的段一律不捞 —— 否则 `I712.45` 会被抠成 `I712` 冒充种次号
-    assert T.cutter_in_glued("I712.45") == ()
-    assert T.cutter_in_glued("1712.45") == ()
-    assert T.cutter_in_glued("I1 That Is") == ()
-    assert T.cutter_in_glued("S215A") == ()
-
-
-def test_glued_pick_nearest():
-    """捞出来还得和同格已有的号比一遍：同分类号、出现次数多的优先。"""
-    from booksync.core.domain.stocktake.model import title_text as T
-    # obs 2410 那次：段里同时有 S177（本格 3 本都是）和隔壁的 S215A（1 本）
-    pool = {"S177": (3, 3), "S215A": (1, 0), "J170": (2, 0)}
-    assert T.pick_nearest(("S177", "S215A"), pool) == "S177"
-    # 一个都对不上、编辑距离又远 → 不填（凭空造号比空着糟）
-    assert T.pick_nearest(("Z999",), pool) is None
-    # 差一个字符、且本格有这个号 → 认
-    assert T.pick_nearest(("S17A",), {"S177": (2, 2)}) == "S17A"
-
-
 def test_real_engine_same_rules():
     """real 引擎（整带直读）用同一套规则，别两套实现跑偏。"""
     assert R.repair_cutter_digits("JOOOL", "I") == "J000L"
     assert R.repair_cutter_digits("JOOOB", "I") == "J000B"
     assert R.repair_cutter_digits("0705-3", "I") == "D705-3"
     assert R.repair_cutter_digits("玖月晞著", "I") is None
-    # 两位尾字母两边都得认（2026-11-08，馆藏 92 条实测）
-    assert R.looks_like_cutter("H895AB") and R.looks_like_cutter("R961BE-2")
-    assert P.as_cutter("H895AB", "I") == "H895AB"
 
 
 def main():
     tests = [test_spine_repairs_real_cases, test_spine_head_digit_picks_by_frequency,
-             test_spine_tail_letter_rules, test_spine_refuses_junk,
+             test_spine_tail_letter_rules, test_two_tail_letters_are_legal,
+             test_overlong_digits_become_tail_letter,
+             test_spine_uses_shelf_head_hint, test_spine_refuses_junk,
              test_parse_marks_guess, test_parse_splits_glued_tail,
-             test_two_tail_letters, test_volume_never_leaks_into_cutter,
-             test_four_digit_replaces_head_not_prepends,
-             test_candidate_table_matches_engine,
-             test_glued_cutter_extracted, test_glued_pick_nearest,
              test_real_engine_same_rules]
     for t in tests:
         t()

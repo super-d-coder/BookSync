@@ -23,7 +23,15 @@ from ..adapter.port import ICatalogPort, ILocationRepository, IScanRepository
 from ..model.valobj import (ExtraBook, MissingBook, SideInfo, SideReconcile)
 from ....types.exception import NotFoundError
 
-_BRACKET = re.compile(r"\s*\(\s*\d+\s*\)\s*$")
+_BRACKET = re.compile(r"\s*[（(]\s*\d+\s*[)）]\s*[0-9A-Z]*\s*$")
+r"""去册次。**必须和 `catalog_xlsx.normalize_call_no` 一字不差**，否则差集全是误报。
+
+四种形态都要剥（2026-11-16，按全量 6045 条含册次的号逐一验过）：
+`(4)` 标准 / `(2)2` 括号后跟数字（983 条）/ `(6）` 全角括号（3 条）/
+`(3)1C` 括号后跟数字+字母（24 条）。
+旧正则只认「半角括号 + 结尾、括号后只有数字」，后三种全漏 ——
+清单键会留下 `I217.1/L701 (2)2`，而识别侧 base 是 `I217.1/L701`，
+对账会同时报「缺一本」和「多一本」。"""
 
 
 def _within_one(a: str, b: str) -> bool:

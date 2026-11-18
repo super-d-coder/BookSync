@@ -64,6 +64,29 @@ class IFileStoragePort(Protocol):
         ...
 
 
+class IPhotoLibraryPort(Protocol):
+    """每格一张的「标准图库」（`<面>/<格号>.jpg`）—— 交接用的**派生目录**。
+
+    不是事实来源：每张图都能从 `scans` 重算，删掉整个目录也不丢数据。
+    所以实现里**不许做业务判断**（谁该是这一格的标准照片，由调用方按状态决定）。
+
+    允许不装配（`None`）：图库没配、写失败，识别和复核都照常跑 ——
+    它只影响"交接时有没有现成的图"，不影响清点本身。
+    """
+
+    def put(self, cell_code: str, image_path: str) -> str:
+        """放这张图到这一格的位置（同名替换）。返回 'same'/'written'/'replaced'。"""
+        ...
+
+    def drop(self, cell_code: str) -> bool:
+        """这一格不再有标准照片时删掉它。"""
+        ...
+
+    def sync_scan(self, scan, old_cell_code: Optional[str] = None) -> None:
+        """按一条拍摄的最终状态同步（`done` → put；改绑走了 → drop 旧格）。"""
+        ...
+
+
 class ICatalogPort(Protocol):
     """馆方逐册清单（对账的分母）。
 
@@ -205,6 +228,18 @@ class IScanRepository(Protocol):
         """同一轮里这张图是不是传过了。用于给出人话提示，而不是抛数据库错误。"""
         ...
 
+    def purge_void(self, scan_id: int) -> bool:
+        """删掉一条**作废且一条读数都没有**的拍摄记录。删了返回 True。
+
+        为什么需要（2026-11-09）：`scans` 有 `UNIQUE(round_id, image_sha256)`。
+        `WORSE_RETAKE` 作废的那条**读数根本没落库**（`finish()` 里提前 return），
+        于是留下一行"占着 sha、什么内容都没有"的记录 —— 同一张图再传一次就会被
+        "这张图已经传过了（scan_id=79）"挡住，人永远没法重试（现场实测踩到）。
+
+        只允许删"作废 + 0 读数"的：有读数的记录是证据（哪怕已作废），不许删。
+        """
+        ...
+
     def mark_running(self, scan_id: int, at: str) -> None:
         ...
 
@@ -267,10 +302,6 @@ class IScanRepository(Protocol):
 
     def observation_source(self, obs_id: int) -> Optional[str]:
         """`ocr` / `manual`；没有这条读数返回 None。决定这条能不能删。"""
-        ...
-
-    def delete_observation(self, obs_id: int) -> bool:
-        """删一条**人工补录**的读数（连带它的处置）。ocr 读数一律删不掉。"""
         ...
 
     def next_x(self, scan_id: int, after_obs_id: Optional[int] = None) -> float:
@@ -455,7 +486,16 @@ class ITitleLookupPort(Protocol):
 
     识别出来的书名经常缺字、错字（`旱越` / `嫌疑`）；索书号读全了就能查到真名。
     **查不到就返回 None** —— 调用方保留识别原文，不许拿相近的号凑一个题名出来。
+
+    2026-11-16 起多了 `resolve()`：号不全（缺卷次 / 缺种次号）时，用**读到的书名**
+    在候选里推举一个（主人的要求："必须推举出来一个"）。`title_of` 仍然保持
+    "查不到就是 None"的老口径，两个方法并存。
     """
+
+    def resolve(self, *, call_no=None, cls=None, cutter=None,
+                volume=None, ocr_title=None) -> Tuple[Optional[str], str]:
+        """查书名，返回 `(题名, how)`。`how` 见 `api/schemas.ReadingOut.title_match`。"""
+        ...
 
     def title_of(self, call_no: Optional[str]) -> Optional[str]:
         """`I247.57/Z318` → `夏雪`；没有这一种、或一号多名 → None。"""
@@ -472,25 +512,6 @@ class ITitleLookupPort(Protocol):
         `title_of` 按规矩返回 None（不猜是哪一卷），界面就一片空白。
         这个方法不改那个规矩，只是把候选摆出来让人自己认。
         """
-        ...
-
-    def title_pick(self, call_no: Optional[str], volume: Optional[str] = None,
-                   hint: Optional[str] = None) -> Optional[Tuple[str, bool]]:
-        """书名列只出清单题名：①（号,卷）精确 → ② 号内唯一 → ③ 号内按书名匹配。
-
-        返回 `(题名, 是否匹配出来的)`。**识别原文永远不顶替书名**，它只作对照。
-        三级都不成时**仍在这个号内取一个**，绝不跨到同类的别的书。
-        """
-        ...
-
-    def title_guess(self, cls: Optional[str], volume: Optional[str],
-                    hint: Optional[str]) -> Optional[Tuple[str, str, float]]:
-        """没读到种次号时：同类号 + 同卷次里按书名挑最像的一本。返回 (题名, 号, 相似度)。"""
-        ...
-
-    def title_by_class(self, cls: Optional[str], hint: Optional[str]
-                       ) -> Optional[Tuple[str, str, float]]:
-        """只剩分类号时：在这一类的题名里按书名挑一个（碎片是杂字就不给）。"""
         ...
 
     def stats(self) -> dict:

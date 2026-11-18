@@ -476,18 +476,47 @@ def test_rebind_to_taken_cell_marks_conflict_instead_of_blocking():
     assert got.cell_id == 3082        # 位置留着，人才找得到它
 
 
-def test_rebind_to_taken_cell_merges_when_content_matches():
-    """目标格已经有拍摄、两边内容高度重合 → 同一格的重复拍，新的直接作废。"""
+def test_rebind_to_taken_cell_keeps_the_richer_scan():
+    """目标格已有拍摄、两边内容重合 → 同一格的重复拍，**留读得全的那张**。
+
+    2026-11-09 改口径（主人）：
+      「第二次读出来的读数更多，就应该替代掉第一次 —— 漏读是最严重的情况，
+        错读反而比较好纠正。比较原则是读数多为优先，读数一样比待处理少的。」
+
+    以前这里一律"新的作废"。这个用例里被改绑的 scan 7 有 10 本、
+    目标格上原有的 scan 9 有 9 本 → scan 7 顶上来，scan 9 进 superseded。
+    """
     from booksync.core.domain.stocktake.model.enums import RejectCode
-    a = [_obs(i, "I247.57", "Z3%02d" % i) for i in range(1, 11)]
+    a = [_obs(i, "I247.57", "Z3%02d" % i) for i in range(1, 11)]        # scan 7：10 本
     repo = FakeScanRepo(_scan(cell_id=3082), a)
     repo._scans.append(_scan(scan_id=9, cell_id=3083))
     b = [_obs(100 + i, "I247.57", "Z3%02d" % i, scan_id=9) for i in range(1, 10)]
-    repo._obs += b                              # 9/10 重合 = 90%
+    repo._obs += b                              # scan 9：9 本，9/10 重合
+    svc = _rebinder(repo, [_cell(3082, "25A-2-3"), _cell(3083, "25A-2-4")])
+    got = svc.rebind_cell(7, "25A-2-4")
+    assert got.status is ScanStatus.DONE, got.status
+    assert got.cell_code == "25A-2-4"
+    old = repo.get(9)
+    assert old.status is ScanStatus.SUPERSEDED, old.status
+    assert old.reject_reasons[0].code is RejectCode.MERGED
+
+
+def test_rebind_to_taken_cell_supersedes_the_poorer_scan():
+    """反过来：新来的读得更少 → 新的作废，目标格原来那张留着。
+
+    这条和上一条是一对 —— 判据是"谁读得全"，不是"谁后到"。
+    """
+    from booksync.core.domain.stocktake.model.enums import RejectCode
+    a = [_obs(i, "I247.57", "Z3%02d" % i) for i in range(1, 10)]        # scan 7：9 本
+    repo = FakeScanRepo(_scan(cell_id=3082), a)
+    repo._scans.append(_scan(scan_id=9, cell_id=3083))
+    b = [_obs(100 + i, "I247.57", "Z3%02d" % i, scan_id=9) for i in range(1, 11)]
+    repo._obs += b                              # scan 9：10 本
     svc = _rebinder(repo, [_cell(3082, "25A-2-3"), _cell(3083, "25A-2-4")])
     got = svc.rebind_cell(7, "25A-2-4")
     assert got.status is ScanStatus.SUPERSEDED, got.status
     assert got.reject_reasons[0].code is RejectCode.MERGED
+    assert repo.get(9).status is ScanStatus.DONE
 
 
 def test_rebind_blocked_while_still_recognizing():

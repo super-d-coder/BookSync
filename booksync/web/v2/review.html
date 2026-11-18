@@ -25,14 +25,6 @@
   header a { color:var(--blue); text-decoration:none; }
   .kbd { border:1px solid var(--line); border-radius:4px; padding:0 5px;
          font-size:11px; color:var(--hint); font-family:ui-monospace,monospace; }
-  /* 放大镜开关。替掉原来那个「放大索书号」勾选框 —— 自动面板已经一直在，
-     勾选框没有意义；这里换成手动放大镜的开关。 */
-  header .loupbtn { display:inline-flex; align-items:center; gap:5px; margin-left:6px;
-                    padding:2px 8px; border:1px solid var(--line); border-radius:5px;
-                    background:#fff; color:var(--muted); font-size:12px; cursor:pointer; }
-  header .loupbtn:hover { border-color:var(--blue); color:var(--blue); }
-  header .loupbtn.on { border-color:var(--warn); background:var(--warn-soft); color:var(--warn); }
-  header .loupbtn.on .kbd { border-color:rgba(178,107,0,.35); color:var(--warn); }
 
   .stage { flex:1 1 58%; min-height:0; position:relative; background:#f0f1f3;
            display:flex; align-items:center; justify-content:center; overflow:hidden;
@@ -77,6 +69,11 @@
   .detail-img { position:absolute; left:50%; top:50%;
                 transform:translate(-50%,-50%) rotate(-90deg);
                 background-repeat:no-repeat; background-color:#0b0f14; }
+  /* 放大图里的"哪一本"（2026-11-09 加）：窄书放大后一屏四五本，只有框没人分得清
+     哪一本是目标。这里按引擎给的 **mask 多边形**把目标书描出来、周围压暗 ——
+     不是画矩形：斜书、被挡的书沿真实边缘走。
+     SVG 和背景图同尺寸、同偏移，所以内部直接用**原图像素坐标**，不用换算。 */
+  .detail-ovl { position:absolute; pointer-events:none; overflow:visible; }
   .detail-cap { position:relative; flex:0 0 46px; padding:4px 8px 3px;
                 display:flex; flex-direction:column; justify-content:center;
                 background:rgba(10,14,20,.92);
@@ -108,44 +105,6 @@
   .lensmark { position:absolute; top:0; bottom:0; left:50%; transform:translateX(-50%);
               border-left:2px solid #ffd166; border-right:2px solid #ffd166; }
 
-  /* ── 手动放大镜（自由 / 固定）──
-     为什么要它：识图只会**漏读**（书贴太紧、书标被挡、分割漏掉）。漏掉的那本
-     能用「＋补一本」补，但号得人眼从照片上读 —— 而整图里书标只有几个像素高。
-     自动放大面板只照"已识别的那一本"，管不到漏掉的书，所以这里给一个
-     能跟着鼠标走、也能钉在原地的透镜。 */
-  .loupe { position:absolute; z-index:8; display:flex; flex-direction:column;
-           border:2px solid #f0b429; border-radius:8px; overflow:hidden;
-           background:#0b0f14; box-shadow:0 12px 28px rgba(0,0,0,.45);
-           pointer-events:none; }
-  /* 固定后换个颜色：一眼看出"它现在不跟鼠标了" */
-  .loupe.pinned { border-color:#5b9cff;
-                  box-shadow:0 14px 32px rgba(0,0,0,.5), 0 0 0 1px rgba(91,156,255,.45); }
-  .loupe-body { position:relative; flex:1 1 auto; overflow:hidden; background:#0b0f14; }
-  /* 转 -90°：这一批照片里书标上的索书号都是竖着印的（和上面自动面板同一个理由），
-     不转正的话放大出来还是横躺的，等于没帮上忙。 */
-  .loupe-img { position:absolute; left:50%; top:50%;
-               transform:translate(-50%,-50%) rotate(-90deg);
-               background-repeat:no-repeat; background-color:#0b0f14; }
-  .loupe-bar { flex:0 0 26px; display:flex; align-items:center; gap:6px; padding:0 7px;
-               background:rgba(10,14,20,.95); border-top:1px solid rgba(240,180,41,.3);
-               font-size:11px; line-height:1; color:#f0b429; white-space:nowrap; }
-  /* 只有固定状态标题条才收事件：自由状态下它要让开，点下去要落到底图上 */
-  .loupe.pinned .loupe-bar { border-top-color:rgba(91,156,255,.4); color:#cfe0ff;
-                             pointer-events:auto; cursor:pointer; }
-  .loupe-bar .z { font-weight:700; font-variant-numeric:tabular-nums; }
-  .loupe-bar .hint { color:#94a3b8; overflow:hidden; text-overflow:ellipsis; }
-  .loupe-bar .x { display:none; margin-left:auto; padding:0 3px; border:0; background:none;
-                  color:#94a3b8; font-size:14px; line-height:1; cursor:pointer; }
-  .loupe.pinned .loupe-bar .x { display:block; }
-  .loupe-bar .x:hover { color:#fff; }
-  /* 透镜贴到舞台边时焦点就不在中心了，用这个小十字在原图上标出"放大的到底是哪一点" */
-  .loupe-tip { position:absolute; z-index:7; width:15px; height:15px; margin:-7px 0 0 -7px;
-               pointer-events:none; display:none; }
-  .loupe-tip::before, .loupe-tip::after { content:''; position:absolute; background:#f0b429;
-               box-shadow:0 0 0 1px rgba(0,0,0,.5); }
-  .loupe-tip::before { left:7px; top:0; width:1px; height:15px; }
-  .loupe-tip::after  { top:7px; left:0; height:1px; width:15px; }
-
   .grid { flex:1 1 42%; border-top:1px solid var(--line); background:#fff;
           display:flex; flex-direction:column; min-height:0;
           width:100%; max-width:1180px; margin:0 auto; }
@@ -176,6 +135,10 @@
   .tag.manual { background:#eef1ff; color:#4a56c8; margin-left:4px; font-style:normal; }
   .tag.shelf { background:var(--red-soft); color:var(--red); }
   .tag.ok { background:var(--green-soft); color:var(--green); }
+  /* 「已删除」：记录还在库里，只是不进本数。整行压暗 + 删除线，一眼能看出它不参与统计 */
+  .tag.ghost { background:#eef0f3; color:#8b909c; }
+  .r.ghost .cn, .r.ghost .tt { color:#b9bfc9; text-decoration:line-through; }
+  .r.ghost .cn .vol { opacity:.5; }
 
   .ops { background:#f7f9fc; border-bottom:1px solid var(--line);
          padding:7px 16px 8px 64px; display:flex; gap:8px; align-items:center;
@@ -313,8 +276,9 @@
   <span class="kbd">R</span> 需要现场核查
   <span class="kbd">U</span> 撤销
   <span class="kbd">n</span> 下一本要看的
-  <button class="loupbtn" id="loupeBtn"
-          title="手动放大镜：移到照片上就放大，单击固定；滚轮改倍率（快捷键 Z）">放大镜 <span class="kbd">Z</span></button>
+  <label style="margin-left:8px;color:var(--hint);font-size:12px">
+    <input type="checkbox" id="lensOn" checked> 放大索书号
+  </label>
   <a href="/v2/side.html" id="back">返回面页</a>
 </header>
 
@@ -330,7 +294,7 @@
   <div class="boxmark" id="box"></div>
   <div class="arrow" id="arrow"><div class="stem"></div><div class="head"></div></div>
   <div class="detail" id="detail" hidden>
-    <div class="detail-body"><div class="detail-img" id="detailImg"></div></div>
+    <div class="detail-body"><div class="detail-img" id="detailImg"><svg class="detail-ovl" id="detailOvl" preserveAspectRatio="none"></svg></div></div>
     <div class="detail-cap">
       <div class="callrow">
         <span class="src" id="detailSrc">识别</span>
@@ -341,15 +305,6 @@
     </div>
   </div>
   <div class="lens" id="lens"><div class="lensmark" id="lensmark"></div></div>
-  <div class="loupe-tip" id="loupeTip"></div>
-  <div class="loupe" id="loupe" hidden>
-    <div class="loupe-body" id="loupeBody"><div class="loupe-img" id="loupeImg"></div></div>
-    <div class="loupe-bar" id="loupeBar">
-      <span class="z" id="loupeZoom">3.5×</span>
-      <span class="hint" id="loupeHint">单击固定 · 滚轮缩放</span>
-      <button class="x" id="loupeClose" title="关闭放大镜（Esc）">×</button>
-    </div>
-  </div>
 </div>
 
 <div class="grid">
@@ -364,6 +319,7 @@
   <span class="grow"></span>
   <button id="btn-next">下一个要看的</button>
   <button id="btn-addbook" title="识别漏读时，手工补一本（补录的书可以删）">＋ 补一本</button>
+  <button id="btn-del" title="识别多出来的（架子、缝隙、异物被当成书）或补录补错了 —— 标成「已删除」。记录留在库里、不参与计数；删错了按 U 撤销">删除这一本</button>
   <button id="btn-shelf">导出核查清单</button>
   <button id="btn-undo-cell" hidden>撤销「看完」</button>
   <button class="primary" id="btn-done">这一格看完了</button>
@@ -371,7 +327,7 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="assets/api.js?v=20261105a"></script>
+<script src="assets/api.js?v=20261116c"></script>
 <script>
 const APIV = window.API;
 const QS = new URLSearchParams(location.search);
@@ -388,11 +344,6 @@ let lensOn = true, addMode = false, pollTimer = null;
    **没有"自由/锁定"这个模式开关了** —— 主人原话：定位由机器负责，
    人就没必要自己拿鼠标定位，那这个模式也就不需要了。 */
 
-/* 手动放大镜的状态。焦点存**归一化坐标**（0~1）而不是像素 ——
-   窗口一变，图片的显示宽度就变了，存像素会指到别的书上去。 */
-let loupeOn = false, loupePinned = false, loupeZ = 3.5;
-let loupeU = 0.5, loupeV = 0.5, loupeHas = false;
-
 const $ = id => document.getElementById(id);
 const NL = String.fromCharCode(10);
 
@@ -400,6 +351,10 @@ const NL = String.fromCharCode(10);
    顺序有讲究：unreadable 是"最后一次结论"，压过前面的改号/确认；
    改号只要发生过就一直显示（先改号再确认，号不能退回引擎原文）。 */
 function rowState(b) {
+  // 已删除排最前：它是"这条读数不成立"的结论，比任何处置都强 ——
+  // 记录还在库里，只是不进本数、不进清单，按 U 撤销就回来。
+  if (b.deleted)                    return { t: '已删除', c: 'ghost',
+                                             tip: '标成"不是书"了（多识别）。记录还在库里、不进本数；按 U 撤销' };
   if (b.actionType === 'unreadable') return { t: '需要现场核查', c: 'shelf' };
   if (b.correctedCallNo)             return { t: '已改号', c: 'ok' };
   if (b.actionType === 'confirm')    return { t: '已确认', c: 'seen' };
@@ -428,12 +383,7 @@ function rowState(b) {
 /* 「还要人看」只有一种：读不全、且没给过任何结论。
    标了「需要现场核查」的书已经有了结论（第 3 趟一起去架子），不算待办 ——
    否则按 n 会一直跳回同一批书，底下的"待看"也永远清不到 0。 */
-const isTodo = b => !!b.needsReview;
-
-/* 另一种黄标：号是**猜的**（`MOOO`→`M000`），但号码读全、也没有任何处置。
-   它**不算待办**（11-07 定：猜不准也得蒙一个，不挡看完），但必须单独计数 ——
-   否则底部那行加起来比总数少一本，"都处理过了"就变成一句让人起疑的话。 */
-const isGuessOnly = b => !b.correctedCallNo && !b.actionType && !!b.complete && b.guessed;
+const isTodo = b => !!b.needsReview && !b.deleted;
 
 /* ── 载入 ──
    ?scan= 是"刚拍的那一张"，没有就是"这一格现在的结果"。
@@ -573,6 +523,10 @@ function noTitleText(b) {
   // 「看不清 · 待核查」补的书：号还没给，谈不上"查不到书名"——
   // 说"查不到"会让人以为系统查过了（2026-11-07 页面实测发现的错文案）。
   if (b.source === 'manual' && !b.call_no) return '（书标没看清 · 号待现场补）';
+  // 2026-11-16 四条规则：把"没查到号"和"没读到书名"分开说 —— 处置完全不同
+  // （前者是清单没这个号，后者是书标太糊要人认）。
+  if (b.titleMatch === 'missing') return '（没查到索书号）';
+  if (b.titleMatch === 'no_title') return '（没读到书名）';
   return b.source === 'manual' ? '（查不到书名）' : '（没读到书名）';
 }
 
@@ -636,10 +590,13 @@ function renderList() {
     // 人改过的号是整串，卷次混在 call_no 里 —— 单拎出来用同一套卷次样式显示，
     // 否则同一列里有的标黄、有的黑字，看着像两种东西。
     if (!vol && b.correctedCallNo) {
-      const m = String(cn || '').match(/^(.*?)\s*([（(][^（）()]*[)）])\s*$/);
+      // 括号后允许再跟数字/字母：`(3)2`、`(2)1C` 都是馆方真实写法（清单里 1000+ 条）。
+      // 旧正则只认"括号结尾"，于是 `(3)2` 没被拆出来 → 整串留在 cn 里当黑字，
+      // 而别的行卷次是黄底徽章 —— 同一列两种样子（2026-11-16 现场指出）。
+      const m = String(cn || '').match(/^(.*?)\s*([（(][^（）()]*[)）]\s*[0-9A-Za-z]*)\s*$/);
       if (m && m[1].trim()) { cn = m[1].trim(); vol = m[2].trim(); }
     }
-    html += `<div class="r${i === cur ? ' on' : ''}" data-i="${i}">
+    html += `<div class="r${i === cur ? ' on' : ''}${b.deleted ? ' ghost' : ''}" data-i="${i}">
       <span class="n">${i + 1}</span>
       <span class="cn ${cn ? '' : 'none'}">${esc(cn || '（无号）')}${
         vol ? `<i class="vol">${esc(vol)}</i>` : ''}</span>
@@ -658,7 +615,9 @@ function renderList() {
       // 撤销之后这条读数还在、号也还在，状态会变成「正确」—— 那等于说
       // "机器读到它了"，而事实是机器根本没读到。要反悔只有「删掉这条补录」。
       const hasAct = !!(b.actionType || b.correctedCallNo);
-      const canUndo = hasAct && b.source !== 'manual';
+      // 补录的行不给撤销（它的"已改号"不是从机器读数纠过来的）；**但删除了要给** ——
+      // 软删的唯一退路就是撤销，补录的书也一样。
+      const canUndo = hasAct && (b.source !== 'manual' || b.deleted);
       const p = parseCall(b);
       html += `<div class="ops">
         <div class="segbar">
@@ -675,9 +634,7 @@ function renderList() {
         <button data-a="ok">确认这本没问题</button>
         <button data-a="shelf">需要现场核查</button>
         <button data-a="undo"${canUndo ? '' : ' hidden'}>撤销这本的处置</button>
-        ${b.source === 'manual'
-          ? '<button data-a="del" title="只删补录的书；识别出来的删不掉">删掉这条补录</button>'
-          : ''}
+        <button data-a="del" title="标成「已删除」：记录留在库里、不进本数；标错了按 U 撤销">删除这一本</button>
         <span class="hint">空格=对 · R=需要现场核查${canUndo ? ' · U=撤销' : ''}</span>
         ${fragHint(b)}
         <div class="segslot" id="segslot"></div>
@@ -742,8 +699,8 @@ async function act(a) {
     // 只撤这一本的全部有效处置，不动别的书、不动整格确认
     // 补录的行没有"撤销"这回事：撤了之后读数还在、号还在，状态会变成「正确」，
     // 等于说机器读到过它。要反悔直接把这条补录删掉。
-    if (b.source === 'manual') {
-      return toast('补录的书没有可撤销的处置 —— 要反悔请点「删掉这条补录」');
+    if (b.source === 'manual' && !b.deleted) {
+      return toast('补录的书没有可撤销的处置 —— 要反悔请点「删除这一本」');
     }
     if (!(b.actionType || b.correctedCallNo)) {
       // 处理完会自动跳到下一行，这时候最容易出现"刚确认完就想撤回"：
@@ -754,20 +711,23 @@ async function act(a) {
     if (r.error) return toast(r.error.message);
     toast('已撤销这一本的处置');
   } else if (a === 'del') {
-    // 只有补录的能删。界面本来就不给识别出来的书显示这个按钮，
-    // 这里再挡一道 —— 快捷键 / 控制台调 act('del') 也不能绕过去。
-    if (b.source !== 'manual') return toast('识别出来的书不能删（只能改号）');
-    const m = /^s(\d+)o(\d+)$/.exec(String(keep || ''));
-    if (!m) return toast('这本书的 ID 认不出来');
-    if (!window.confirm(`删掉补录的「${displayTitle(b) || fullNo(b)}」？\n只有补录的书能删，删了就是彻底没有了。`)) return;
+    // 删谁（2026-11-16）：补录的（补错了）、识别的（**多识别** —— 架子、立书板、
+    // 缝隙、异物被分割当成一本书）。两种都是"这条读数不成立"。
+    // 删法是**软删**：追加一条 deleted 处置，读数还留在库里，
+    // 只是不进本数/清单/对账；删错了按 U 撤销就回来（撤销 = 再追加一条 revoke）。
+    if (b.deleted) return toast('这一条已经是「已删除」了 —— 按 U 可以撤销');
+    const title = displayTitle(b) || fullNo(b) || '（无号这一条）';
+    const ask = `标成「已删除」？\n\n「${title}」\n\n` +
+      `只用于"根本不是书"或补录补错了（架子、立书板、缝隙、异物被认成书）。\n` +
+      `记录会留在库里、不进本数和清单；标错了按 U 就能撤销。`;
+    if (!window.confirm(ask)) return;
     const at = rows.findIndex(x => x.book_id === keep);   // 删完落到哪一行
-    const title = displayTitle(b) || fullNo(b);
-    const r = await APIV.deleteBook(Number(m[1]), Number(m[2]));
+    const r = await APIV.setBookStatus(keep, 'deleted');
     if (r.error) return toast(r.error.message);
     await load();
     // 删掉最后一本时 cur 会指到界外，选中框就整个消失 —— 收到前一行，别让人愣一下。
     focus(Math.max(0, Math.min(at, rows.length - 1)), true);
-    toast(`已删除补录：${title}`);
+    toast(`已标为「已删除」：${title}（记录保留 · 按 U 撤销）`);
     return;
   }
 
@@ -838,9 +798,8 @@ function paintSeg() {
 }
 
 /* 候选：每条都能说清来源（理由见 B-笔记，界面只显示号码 + 悬停提示）。
-   **种次号一律"宁多不少"**（负责人 2026-11-08：让馆员多看几个、挑一个，别逼他手输）——
-   这条覆盖了原先"凑数的候选比没有候选更糟"的取舍；手输的成本比多点两下高得多。
-   来源（按可信度）：本书原文推出来的 → 前后两本 → 同格最接近的号 → 本次会话改过的 → 卷次序列 → 馆方清单。 */
+   宁缺毋滥 —— 凑数的候选比没有候选更糟。
+   来源（按可信度）：前后两本 → 同格最接近的号 → 本次会话改过的 → 卷次序列 → 馆方清单。 */
 function candsFor(kind) {
   const out = [];
   const now = String((seg && seg[kind]) || '').trim();
@@ -851,8 +810,7 @@ function candsFor(kind) {
     // —— 理由越多，人越敢点。
     const hit = out.find(x => x.v === t);
     if (hit) {
-      // 本书原文那一条不带理由（why 为空），别让后到的理由接出一个开头的「；」
-      if (why && hit.why.indexOf(why) < 0) hit.why = hit.why ? hit.why + '；' + why : why;
+      if (why && hit.why.indexOf(why) < 0) hit.why += '；' + why;
       return;
     }
     out.push({ v: t, why: why, src: src || '' });
@@ -880,13 +838,6 @@ function candsFor(kind) {
       .forEach(e => push(e[0], `同格 ${e[1]}/${rows.length} 本都是 ${e[0]}`, 'prefix'));
   }
   if (kind === 'cut') {
-    // ⓪ **本书原文里推出来的**（`1243` → `L243`），排最前。
-    //    后端 cutter_candidates 只从这一本的原文推，是唯一"属于这一本"的来源，
-    //    比同格别人的号更贴（实测 25A-6-2 第 1 本：正解是原文 1243 → L243，
-    //    而按同格推出来的是隔壁的 L418、L775，人反而找不到答案）。
-    //    不给理由：复核就是照着候选点，理由只占地方。
-    const own = (rows[cur] && rows[cur].cutter_candidates) || [];
-    for (const v of own) push(v, '', 'own');
     // 先按"号"分组：同一格常常有两本同号（复本，或同一本被读了两遍）。
     // 以前按"行"遍历，同一个号会被当成两个来源，理由里出现两句几乎一样的话。
     //
@@ -930,12 +881,9 @@ function candsFor(kind) {
       adj: e[1].some(i => Math.abs(i - cur) === 1),
     }));
     arr.sort((a, b) => (a.lev - b.lev) || ((a.adj ? 0 : 1) - (b.adj ? 0 : 1)) || (gap(a) - gap(b)));
-    // **宁多不少**（负责人 2026-11-08 原话："与其让馆员自己手输，不如让他多看几个候选，
-    // 选个对的"）。原来这里是"差三个字符以上、又不在附近、数字隔得远就干脆不给"，
-    // 理由是怕凑数；但手输一个号比多看五个号贵得多 —— 候选排错了他一眼能跳过，
-    // 而输入框空着就只能一个个敲。所以这里不再筛，只保留排序（编辑距离 → 紧挨着 → 数字差），
-    // 一格里的不同种次号本来就少（实测最多的格 11 个），全列出来也不过十来颗按钮。
-    arr.slice(0, 8).forEach(g => {
+    // 宁缺毋滥：差三个字符以上、又不在附近、数字也隔得远的，干脆不给 ——
+    // 给一条说得通但八竿子打不着的号，比不给更费时间。
+    arr.filter(g => g.lev <= 2 || g.adj || gap(g) <= 30).slice(0, 3).forEach(g => {
       const where = g.idx.map(i => '第 ' + (i + 1) + ' 本').join('、');
       const bits = [];
       if (now && g.lev === 1) bits.push('和现在的号只差一个字符');
@@ -1246,14 +1194,18 @@ function hasOutline(b) {
 }
 
 /* 补录的书也要能"看见"（2026-11-07 主人提的）：人补录了，就说明那个位置确实有书。
-   框怎么算 —— **用左右两家之间的空隙**（主人给的思路，实测比"质心±邻宽"准）：
-   1001 处相邻缝的中位是 -2px（轮廓本来就略微外扩），所以"左家的右边 → 右家的左边"
-   就是那本书占的横向范围；上下边沿各家的上/下边线插值，框和邻居的框严丝合缝，
-   不会像矩形那样压到隔壁书脊上。
-   现场 1563 本交叉验证（每本轮流当"漏读"，跟真轮廓比 IoU）：
-     旧算法（质心±邻宽） mean 0.59 / p10 0.07
-     空隙法            mean 0.665 / p10 0.21   ← 最差的那批改善最多
-   只有一侧有邻居、或空档宽得离谱（漏了两本）时，才退回按宽度估。
+   框怎么算 —— **拿左右两本的相邻边围起来**（主人 2026-11-09 定）：
+       上边 = 左邻的右上角 → 右邻的左上角
+       下边 = 左邻的右下角 → 右邻的左下角
+       左边 = 左邻的右侧边（右下→右上）
+       右边 = 右邻的左侧边（左上→左下）
+   为什么不判"空档正负"（2026-11-09 改）：书脊是**斜的**（这批照片 15~20°），
+   包围盒的 x1 / x0 取到的是**不同高度**的极值点 —— 左邻的最右点在书顶、
+   右邻的最左点在书底，两点不同高度，相减没有几何意义。
+   实测 25A-6-2 第 14 本：包围盒法算出 -142（于是借左邻的 357 当框宽，横跨两本半）；
+   按角点连，同一条边是 +139 / +117，正好一本书宽。
+   **不做同高度插值**（主人定）：左右两条边对得上就够了，上下边差几像素无所谓。
+   只有左右两条边完全倒挂（真重叠，画出来是蝴蝶结）才退回"中点 + 半本书宽"。
    **画虚线**：位置是估的，不是引擎检出来的，不能装成一样可信。 */
 function quadOf(pts) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -1275,19 +1227,20 @@ function quadOf(pts) {
            x0, y0, x1, y1 };
 }
 
-/* 一条斜边在给定 x 处的高度（书脊常常是斜的，横平竖直的框会穿帮） */
-function edgeY(a, b, x) {
-  if (Math.abs(b[0] - a[0]) < 1e-6) return a[1];
-  return a[1] + (x - a[0]) / (b[0] - a[0]) * (b[1] - a[1]);
-}
+/* 两点距离：**量书宽只能用它量"上边长"**，不能量包围盒。 */
+const edgeLen = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
-/* 全图真实书宽的中位数：只有一侧有邻居时按它估宽度。算一次缓存住。 */
+/* 全图真实书宽的中位数：量的是**上边长（TL→TR）**。
+   ⚠ 2026-11-09 改：以前量包围盒宽（x1-x0），斜书会算出 2~3 倍差 ——
+   实测 25A-6-2：包围盒宽 357px，而同一本的上边长只有 107px。
+   书脊普遍是斜的（这批照片约倾斜 15~20°），包围盒的最右点可能在书顶、
+   最左点可能在书底，两点不同高度，差值没有几何意义。 */
 let _medW = 0;
 function medianWidth() {
   if (_medW) return _medW;
   const ws = rows.filter(hasOutline).map(b => {
     const q = quadOf(b.outline);
-    return q.x1 - q.x0;
+    return edgeLen(q.TL, q.TR);
   }).sort((a, b) => a - b);
   _medW = ws.length ? ws[ws.length >> 1] : BOOK_W_PX;
   return _medW;
@@ -1303,42 +1256,39 @@ function neighbourOutlined(i, step) {
 function synthOutline(b, i) {
   if (!b || !IMG_W) return null;
   const L = neighbourOutlined(i, -1), R = neighbourOutlined(i, +1);
-  const medW = medianWidth();
 
-  // 首选：左右两家的内边线之间就是它 —— 框和邻居的框共用一条边，看着才是"插进去一本"
+  // 首选：左右两家都在 —— 四个角直接连，天然嵌在两条斜边之间
   if (L && R) {
     const lq = quadOf(L.outline), rq = quadOf(R.outline);
-    let x0 = lq.x1, x1 = rq.x0;
-    if (x1 - x0 > 2.4 * medW) {          // 空档能塞下两三本 → 不硬撑成一个大框
-      const c = (x0 + x1) / 2;
-      x0 = c - medW / 2; x1 = c + medW / 2;
-    }
-    if (x1 - x0 >= 0.45 * medW) {
-      return [[x0, edgeY(lq.TL, lq.TR, x0)], [x1, edgeY(rq.TL, rq.TR, x1)],
-              [x1, edgeY(rq.BL, rq.BR, x1)], [x0, edgeY(lq.BL, lq.BR, x0)]];
-    }
+    // 两条边都倒挂 = 真重叠（不是倾斜），画出来是蝴蝶结，退回估一个
+    const inverted = lq.TR[0] > rq.TL[0] && lq.BR[0] > rq.BL[0];
+    if (!inverted) return [lq.TR, rq.TL, rq.BL, lq.BR];
+    const cx = (lq.TR[0] + rq.TL[0]) / 2;
+    const half = Math.max(20, medianWidth()) / 2;
+    return [[cx - half, lq.TR[1]], [cx + half, rq.TL[1]],
+            [cx + half, rq.BL[1]], [cx - half, lq.BR[1]]];
   }
 
-  // 只有一侧（或空档太窄）：横向按 x 居中、宽取那家的书宽；高度沿那家的边线插值。
+  // 只有一侧（补在整排头/尾）：贴着那一侧的边线，宽度 = 那一本的上边长
   const one = L || R;
-  let w = medW, q = null;
   if (one) {
-    q = quadOf(one.outline);
-    w = Math.max(20, q.x1 - q.x0);
+    const q = quadOf(one.outline);
+    const w = Math.max(20, edgeLen(q.TL, q.TR));
+    if (one === L) {            // 补在最后：从左邻的右侧边往右扩一本书宽
+      return [[q.TR[0], q.TR[1]], [q.TR[0] + w, q.TR[1]],
+              [q.BR[0] + w, q.BR[1]], [q.BR[0], q.BR[1]]];
+    }                           // 补在最前：从右邻的左侧边往左扩
+    return [[q.TL[0] - w, q.TL[1]], [q.TL[0], q.TL[1]],
+            [q.BL[0], q.BL[1]], [q.BL[0] - w, q.BL[1]]];
   }
+
+  // 一张轮廓都没有（老数据 / real 引擎）：只能按图高比例估，界面上会写"估"
+  const w = medianWidth();
   const half = w / 2;
   const cx = Math.max(half, Math.min(IMG_W - half, Number(b.x) || half));
-  const x0 = cx - half, x1 = cx + half;
-  let y0, y1;
-  if (q) {
-    y0 = edgeY(q.TL, q.TR, L ? x0 : x1);
-    y1 = edgeY(q.BL, q.BR, L ? x0 : x1);
-  } else {
-    // 一张轮廓都没有（老数据）：只能按图高比例估，误差大，界面上会写"估"
-    y0 = IMG_H * FALLBACK_LABEL_TOP;
-    y1 = y0 + IMG_H * 0.20;
-  }
-  return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  const y0 = IMG_H * FALLBACK_LABEL_TOP;
+  const y1 = y0 + IMG_H * 0.20;
+  return [[cx - half, y0], [cx + half, y0], [cx + half, y1], [cx - half, y1]];
 }
 
 /* 界面上"这一本在图上长什么样"：引擎轮廓 → 补录的估一个 → 没有。
@@ -1442,15 +1392,15 @@ function hideDetail() { $('detail').hidden = true; }
 
 function showDetail(g, box) {
   const stage = $('stage'), panel = $('detail');
-  // 手动放大镜开着的时候不再叠自动面板：两层放大糊在一起，谁看谁都不清楚
-  if (!url || loupeOn) { hideDetail(); return; }
+  if (!lensOn || !url) { hideDetail(); return; }
   const k = g.w / IMG_W;
   const bw = Math.max(6, (box.x1 - box.x0) * k);
   const bh = Math.max(6, (box.y1 - box.y0) * k);
 
   // 横放：书标上的索书号本来就是竖着印的，转 90 度才读得顺。
-  const pw = Math.max(260, Math.min(360, stage.clientWidth * 0.32));
-  const ph = Math.max(170, Math.min(220, stage.clientHeight * 0.42));
+  // 2026-11-09 加大一档：放大图还要容纳"整本书宽 + 左右各露一点邻居"，太小放不下。
+  const pw = Math.max(300, Math.min(460, stage.clientWidth * 0.38));
+  const ph = Math.max(190, Math.min(250, stage.clientHeight * 0.46));
   panel.style.width = pw + 'px';
   panel.style.height = ph + 'px';
   const bodyH = ph - PANEL_CAP;
@@ -1459,8 +1409,14 @@ function showDetail(g, box) {
   const bandTop = 0.78, bandBot = 1.00;
   const bandH = Math.max(8, (bandBot - bandTop) * bh);
   // 旋转后：书标带的高度变成横向，书宽变成纵向，两个方向都要放得下
-  const z = Math.max(2.2, Math.min(8,
-    Math.min(pw * 0.92 / bandH, bodyH * 0.88 / bw)));
+  /* ⚠ 2026-11-09 改：**先保证放得下，再谈放大**。
+     原来下限写死 2.2×，而书宽 107px 的书在 2.2× 下要占 235px，
+     面板高度只有 ~174px —— 两边各裁掉 30px，书标最外一列字直接没了
+     （主人："那个圈把索书号的字给切掉了，什么都看不见"）。
+     现在上限由**书宽**和**书标带高**共同决定，下限降到 1.0：
+     不够大就是不够大，别硬放大把字切掉。 */
+  const z = Math.max(1.0, Math.min(8,
+    Math.min(pw * 0.94 / bandH, bodyH * 0.94 / bw)));
 
   const cx = (box.x0 + box.x1) / 2 * k;
   const cy = (box.y0 + (bandTop + bandBot) / 2 * (box.y1 - box.y0)) * k;
@@ -1479,9 +1435,16 @@ function showDetail(g, box) {
   img.style.height = H + 'px';
   img.style.backgroundImage = `url(${url})`;
   img.style.backgroundSize = `${g.w * z}px ${g.h * z}px`;
-  // 让 (cx, cy) 这个点落在旋转后的面板中心
-  img.style.backgroundPosition =
-    `${(W / 2 - cx * z).toFixed(1)}px ${(H / 2 - cy * z).toFixed(1)}px`;
+  /* 让 (cx, cy) 这个点落在旋转后的面板中心。
+     ⚠ 2026-11-09 记一次差点改错的地方：我一度以为这里的 x/y 写反了，
+     改成 `W/2 - cy*z, H/2 - cx*z`，**那是错的** ——
+     `background-position` 是相对**元素自己**左上角的，元素整体 rotate(-90deg)
+     不改变"背景图在元素内的位置"，所以 (cx,cy) 在元素内的坐标
+     `(bpx + cx*z, bpy + cy*z)` 设成 `(W/2, H/2)` 就落在元素中心，与旋转无关。
+     别再动这两个式子；要动先拿一格的真实图验证"面板中心是不是目标书"。 */
+  const bpx = W / 2 - cx * z;
+  const bpy = H / 2 - cy * z;
+  img.style.backgroundPosition = `${bpx.toFixed(1)}px ${bpy.toFixed(1)}px`;
 
   panel.style.left = left + 'px';
   panel.style.top = top + 'px';
@@ -1489,14 +1452,68 @@ function showDetail(g, box) {
   panel.style.display = 'flex';
   setDetailCap(rows[cur], !hasOutline(rows[cur]));
   $('detailZoom').textContent = z.toFixed(1) + '×';
+
+  /* 放大图里标出"就是这一本"（2026-11-09）。
+     窄书放大后一屏挤四五本，光看框分不清哪本是目标 —— 尤其书标都差不多。
+     做法：SVG 和背景图**同尺寸、同偏移**（跟着 .detail-img 一起转），
+     所以内部直接用原图像素坐标画，不需要任何换算：
+       · 目标书的 **mask 多边形**（引擎给的 outline，斜书/被挡书也对）描橙线；
+       · 整块压暗、把这本书挖空（evenodd）—— 邻居还在，但一眼看出去只看它。
+     没有轮廓的老数据（real 引擎）退化成包围盒矩形，颜色也换灰一点。 */
+  const ovl = $('detailOvl');
+  const bx = bpx, by = bpy;
+  ovl.style.width = (g.w * z) + 'px';
+  ovl.style.height = (g.h * z) + 'px';
+  ovl.style.left = bx.toFixed(1) + 'px';
+  ovl.style.top = by.toFixed(1) + 'px';
+  ovl.setAttribute('viewBox', `0 0 ${IMG_W} ${IMG_H}`);
+  const b = rows[cur];
+  const poly = (outlineOf(b, cur) || []).filter(p => p && p.length >= 2);
+  const base = (poly.length >= 3)
+    ? poly
+    : [[box.x0, box.y0], [box.x1, box.y0], [box.x1, box.y1], [box.x0, box.y1]];
+
+  /* 用**四个角点重建一个平行四边形**，不要照抄 mask 的那 N 个点（2026-11-09 主人定）。
+     原因：mask 轮廓是沿着像素边缘走的，书脊有凹槽、被挡、或者分割稍微毛糙一点，
+     那个多边形就是**歪的** —— 用它描边，总有几个顶点会踩到书号上；再往外扩也不保险，
+     因为歪的是形状本身，不是大小。
+     做法（和补录框同一套）：靠包围盒四角取出 TL/TR/BR/BL，用它们的**平均方向**重画：
+       横向 u = 平均(TR-TL, BR-BL)   纵向 v = 平均(BL-TL, BR-TR)
+     这样得到的一定是**严格平行四边形**（书是斜的就跟着斜），不会有多余拐角。
+     再按 u 的长度往外扩 pad（每边），压暗挖空也用这个壳 —— 书 + 一圈留白全亮。 */
+  const q = quadOf(base.map(p => [+p[0], +p[1]]));
+  const cxq = (+q.TL[0] + +q.TR[0] + +q.BR[0] + +q.BL[0]) / 4;
+  const cyq = (+q.TL[1] + +q.TR[1] + +q.BR[1] + +q.BL[1]) / 4;
+  const ux = ((+q.TR[0] - +q.TL[0]) + (+q.BR[0] - +q.BL[0])) / 2;
+  const uy = ((+q.TR[1] - +q.TL[1]) + (+q.BR[1] - +q.BL[1])) / 2;
+  const vx = ((+q.BL[0] - +q.TL[0]) + (+q.BR[0] - +q.TR[0])) / 2;
+  const vy = ((+q.BL[1] - +q.TL[1]) + (+q.BR[1] - +q.TR[1])) / 2;
+  const lu = Math.hypot(ux, uy) || 1;          // 书宽
+  const lv = Math.hypot(vx, vy) || 1;          // 书高
+  // 2026-11-09 主人看实际效果后要"再扩 20%"：14% → 20%，上限放到 34
+  const pad = Number.isFinite(lu) ? Math.max(8, Math.min(34, lu * 0.20)) : 14;
+  const ku = (lu + 2 * pad) / lu;              // 两边各让 pad
+  const kv = (lv + 2 * pad) / lv;
+  const corner = (su, sv) => [
+    cxq + su * ux * ku / 2 + sv * vx * kv / 2,
+    cyq + su * uy * ku / 2 + sv * vy * kv / 2,
+  ];
+  const quad = [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)];   // 左上→右上→右下→左下
+  const d = 'M' + quad.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('L') + 'Z';
+
+  // 描边和压暗都调淡（2026-11-09 主人两次要求"再降 30%"）：它的作用是"指哪本"，不是把画面糊住
+  const color = hasOutline(b) ? 'rgba(255,180,77,.38)' : 'rgba(154,166,178,.35)';
+  ovl.innerHTML =
+    `<path d="M0,0H${IMG_W}V${IMG_H}H0Z${d}" fill="rgba(0,0,0,.15)" fill-rule="evenodd"></path>` +
+    `<path d="${d}" fill="none" stroke="${color}" stroke-width="2.5"` +
+    ` vector-effect="non-scaling-stroke" stroke-linejoin="round"></path>`;
+
 }
 
 /* 降级用：旧引擎只给 x、没有轮廓 —— 原来的黄框 + 方形放大镜 */
 function showLensFallback(px, py, g) {
   const lens = $('lens'), stage = $('stage');
   if (!lensOn) { lens.style.display = 'none'; return; }
-  // 开了手动放大镜就用那个，别同时冒两个透镜
-  if (loupeOn) { lens.style.display = 'none'; return; }
   hideDetail();                 // 方形透镜出现时，旋转面板必须让开（不然两层叠着）
   const cx = g.left + px, cy = g.top + py;
   const L = Math.max(0, Math.min(stage.clientWidth - LENS, cx - LENS / 2));
@@ -1589,10 +1606,7 @@ function focus(i, scroll) {
 }
 
 // 窗口大小一变，图片的显示矩形就变了 —— 多边形和透镜必须跟着重算
-window.addEventListener('resize', () => {
-  if (rows.length) positionMarkers();
-  if (loupeOn && loupeHas) loupePaint();   // 焦点是归一化坐标，重算不会指偏
-});
+window.addEventListener('resize', () => { if (rows.length) positionMarkers(); });
 
 function draw(keepId) {
   const i = rows.findIndex(b => b.book_id === keepId);
@@ -1611,7 +1625,7 @@ function bindLens() {
     // 有框的书（含补录估出来的）：面板固定在书旁边，不跟鼠标（跟鼠标就成了"一屏三本"）
     const b = rows[cur];
     if (outlineOf(b, cur)) return;
-    if (!img.complete || !img.naturalWidth || !lensOn || loupeOn) return;
+    if (!img.complete || !img.naturalWidth || !lensOn) return;
     const g = imgRect(), sb = stage.getBoundingClientRect();
     const px = e.clientX - sb.left - g.left, py = e.clientY - sb.top - g.top;
     if (px < 0 || px > g.w || py < 0 || py > g.h) { $('lens').style.display = 'none'; return; }
@@ -1625,183 +1639,28 @@ function bindLens() {
   });
 }
 
-/* ── 手动放大镜 ──
-   自由：透镜跟着鼠标走，放大的就是鼠标底下那一点。
-   固定：单击把焦点钉住 —— 之后鼠标要移开去开「＋补一本」、去点表格、去打字，
-         透镜不动，号还在眼前。钉住后再点图上别处就是挪钉子；点透镜标题条解开。
-   为什么不做"透镜罩在放大点上"：舞台 overflow:hidden，靠边的书会被压到边上，
-   焦点就不在透镜中心了 —— 所以焦点和透镜分开算，贴边时用十字标出真正放大的点。 */
-const LOUPE_BAR = 26;
-
-function loupeSize() {
-  const st = $('stage');
-  const s = Math.round(Math.max(200, Math.min(340, Math.min(st.clientWidth, st.clientHeight) * 0.46)));
-  return { w: s, h: s };
-}
-
-function loupePoint() {
-  const g = imgRect();
-  return { x: loupeU * g.w, y: loupeV * g.h, g };
-}
-
-function loupePaint() {
-  const el = $('loupe'), body = $('loupeBody'), img = $('loupeImg'), st = $('stage');
-  if (!loupeHas || !url) { el.hidden = true; return; }
-  const { x: px, y: py, g } = loupePoint();
-  if (!g.w || !g.h) { el.hidden = true; return; }
-
-  const { w, h } = loupeSize(), TH = h + LOUPE_BAR;
-  el.style.width = w + 'px';
-  el.style.height = TH + 'px';
-  body.style.width = w + 'px';
-  body.style.height = h + 'px';
-
-  // 透镜尽量以焦点为中心，贴到舞台边就贴边（焦点随后就不在中心了）
-  const fx = g.left + px, fy = g.top + py;
-  const left = Math.max(4, Math.min(st.clientWidth - w - 4, fx - w / 2));
-  const top = Math.max(4, Math.min(st.clientHeight - TH - 4, fy - TH / 2));
-  el.style.left = left + 'px';
-  el.style.top = top + 'px';
-
-  // 焦点在透镜里的落点 (sx,sy)，然后反推背景偏移：
-  // 不转的时候图片点落在 (px*z+bx, py*z+by)；转了 -90° 之后，元素里的 (ex,ey)
-  // 会跑到外面 (ey, s-ex)，所以两条公式不一样。这里 s 是正方形边长。
-  const sx = fx - left, sy = fy - top, s = w;
-  img.style.width = s + 'px';
-  img.style.height = s + 'px';
-  img.style.backgroundImage = `url(${url})`;
-  img.style.backgroundSize = `${g.w * loupeZ}px ${g.h * loupeZ}px`;
-  img.style.backgroundPosition =
-    `${((s - sy) - px * loupeZ).toFixed(1)}px ${(sx - py * loupeZ).toFixed(1)}px`;
-  $('loupeZoom').textContent = loupeZ.toFixed(1) + '×';
-
-  // 焦点被挤到透镜外（贴边）时，在原图上点一个十字，说清放大的是哪一点
-  const tip = $('loupeTip');
-  const off = Math.abs(sx - w / 2) > 1.5 || Math.abs(sy - h / 2) > 1.5;
-  tip.style.display = off ? 'block' : 'none';
-  tip.style.left = fx + 'px';
-  tip.style.top = fy + 'px';
-  el.hidden = false;
-}
-
-/* 把焦点挪到 (clientX, clientY) 指的照片位置。指在照片外就不动。 */
-function loupeAt(clientX, clientY) {
-  const st = $('stage'), sb = st.getBoundingClientRect(), g = imgRect();
-  if (!g.w) return false;
-  const px = clientX - sb.left - g.left, py = clientY - sb.top - g.top;
-  if (px < 0 || py < 0 || px > g.w || py > g.h) return false;
-  loupeU = Math.min(1, px / g.w);
-  loupeV = Math.min(1, py / g.h);
-  loupeHas = true;
-  loupePaint();
-  return true;
-}
-
-function loupeHide() {
-  if (loupePinned) return;
-  loupeHas = false;
-  $('loupe').hidden = true;
-  $('loupeTip').style.display = 'none';
-}
-
-function loupePin(v) {
-  loupePinned = v;
-  $('loupe').classList.toggle('pinned', v);
-  $('loupeHint').textContent = v ? '已固定 · 点图换位置' : '单击固定 · 滚轮缩放';
-}
-
-function loupeClose() {
-  loupeOn = false; loupeHas = false;
-  loupePin(false);
-  $('loupe').hidden = true;
-  $('loupeTip').style.display = 'none';
-  $('loupeBtn').classList.remove('on');
-  if (rows.length) positionMarkers();   // 自动放大面板跟着回来
-}
-
-function loupeToggle() {
-  if (loupeOn) { loupeClose(); return; }
-  loupeOn = true;
-  loupePin(false);
-  $('loupeBtn').classList.add('on');
-  hideDetail();                          // 两层放大别叠在一起
-  if (rows.length) positionMarkers();    // 让降级黄框也让位
-  toast('放大镜：移到照片上就放大，单击固定；滚轮改倍率（Esc 关）');
-}
-
-function bindLoupe() {
-  const st = $('stage'), el = $('loupe');
-
-  st.addEventListener('mousemove', e => {
-    if (!loupeOn || loupePinned) return;
-    if (!loupeAt(e.clientX, e.clientY)) loupeHide();
-  });
-  st.addEventListener('mouseleave', () => { if (!loupePinned) loupeHide(); });
-
-  // 点照片 = 钉住；已经钉住了就是挪钉子
-  st.addEventListener('click', e => {
-    if (!loupeOn || e.target.closest('.loupe')) return;
-    if (!loupeAt(e.clientX, e.clientY)) return;
-    if (!loupePinned) {
-      loupePin(true);
-      toast('已固定在这个位置 —— 可以去补录、去点表格，透镜不动（Esc 关）');
-    }
-  });
-
-  // 滚轮改倍率：只在放大镜开着时吃掉滚动，平时不影响页面
-  st.addEventListener('wheel', e => {
-    if (!loupeOn || el.hidden) return;
-    e.preventDefault();
-    loupeZ = Math.max(2, Math.min(10, Math.round((loupeZ + (e.deltaY < 0 ? 0.5 : -0.5)) * 10) / 10));
-    loupePaint();
-  }, { passive: false });
-
-  // 固定状态下点标题条 = 解开固定（重新跟鼠标）
-  $('loupeBar').addEventListener('click', e => {
-    if (e.target.closest('.x') || !loupePinned) return;
-    loupePin(false);
-    toast('已解开固定，透镜重新跟着鼠标');
-  });
-  $('loupeClose').addEventListener('click', e => { e.stopPropagation(); loupeClose(); });
-  $('loupeBtn').addEventListener('click', loupeToggle);
-
-  // 手机没有"悬停"：手指按哪儿就放大哪儿，抬手即固定（不然一松手就看不见了）
-  st.addEventListener('touchstart', e => {
-    if (!loupeOn || !e.touches.length) return;
-    const t = e.touches[0];
-    if (loupeAt(t.clientX, t.clientY) && !loupePinned) loupePin(true);
-  }, { passive: true });
-}
-
 /* ── 统计 / 下一个要看的 / 导出 / 看完 ── */
 function updateStat() {
-  const todo = rows.filter(isTodo).length;
-  const guess = rows.filter(isGuessOnly).length;
-  // 其余各档一律**按行尾那个标签分桶**（rowState），不另写一套条件 ——
-  // 两套条件迟早会漂移，漂移的表现就是"各项加起来不等于总数"。
-  // 「正确」也必须列：它表示"读全了、但没人碰过"，不属于已确认/已改号，
-  // 漏掉它的话，一个刚识别完、一本都没人点过的格会显示成 0 本处理过。
-  const cnt = {};
-  rows.forEach(b => { const t = rowState(b).t; cnt[t] = (cnt[t] || 0) + 1; });
-  const plain = cnt['正确'] || 0;
-  const seen = cnt['已确认'] || 0;
-  const fixed = cnt['已改号'] || 0;
-  const shelf = cnt['需要现场核查'] || 0;
-  const moved = (cnt['错架'] || 0) + (cnt['已归位'] || 0);   // 少见，有才列
+  // 已删除的不算本数、不算待办（它们只是"还看得见"，因为人点了「显示已删」）
+  const live = rows.filter(b => !b.deleted);
+  const nDel = (data && data.stats && data.stats.books_deleted) || 0;
+  const todo = live.filter(isTodo).length;
+  const seen = live.filter(b => b.actionType === 'confirm' && !b.correctedCallNo).length;
+  const fixed = live.filter(b => !!b.correctedCallNo).length;
+  const shelf = live.filter(b => b.actionType === 'unreadable').length;
 
   const st = (data && data.cell && data.cell.state) || '';
   const scanning = st === 'processing';
   // 拍完了但一本都没读到 / 压根没拍 = 空架或拍糊。**这两种都不是「看完了」**，
   // 所以右下角那个按钮要换成「置空」，让人自己认领其中一种。
-  const zeroBooks = !rows.length && !scanning;
+  const zeroBooks = !live.length && !scanning;
   const done = st === 'processed';
   const isEmpty = !!(data && data.cell && data.cell.empty);
 
-  // 「待确认」必须单独成栏：它既不算待看，也不属于已确认/已改号/现场核查，
-  // 不列出来这行加起来就比总数少（现场实测 37 本只加到 36，人立刻会怀疑漏了一本）。
+  // 「已删除」的行留在列表里（灰的），但不进本数 —— 提示条里说一句，免得人以为算漏了
   $('stat').textContent =
-    `${rows.length} 本 · 待看 ${todo} · 待确认 ${guess} · 正确 ${plain} · 已确认 ${seen} · 已改号 ${fixed} · 需要现场核查 ${shelf}` +
-    (moved ? ` · 错架/归位 ${moved}` : '') +
+    `${live.length} 本 · 待看 ${todo} · 已确认 ${seen} · 已改号 ${fixed} · 需要现场核查 ${shelf}` +
+    (nDel ? ` · 已删除 ${nDel}（不计入本数）` : '') +
     (scanning ? ' · 识别中（自动刷新）' : '') +
     (st === 'unshot' ? ' · 本轮没拍过' : '') +
     (zeroBooks && !done && st !== 'unshot' ? ' · 一本都没读到' : '');
@@ -1820,11 +1679,7 @@ function updateStat() {
   $('btn-undo-cell').textContent = isEmpty ? '撤销「空架」' : '撤销「看完」';
 }
 
-/* 下一个要看的：从当前行向后找第一本 isTodo 的，绕一圈。
-   isTodo = **读不全 且 没有任何处置**（见上面 needsReview 的定义）。掐准这条：
-   - 「待确认」的黄标有两种，只有**读不全**那种会跳；号是猜的（读全了）不跳；
-   - 「需要现场核查」不跳 —— 它已经是一条结论，跳回去会让 N 键永远停在同几本。
-   原来这里写的是「有问题或需要现场核查」，与实现正好相反，别照着它理解。 */
+/* 下一个要看的：从当前行向后找第一本「有问题或需要现场核查」的，绕一圈 */
 function nextTodo(from) {
   const n = rows.length;
   for (let j = 1; j <= n; j++) {
@@ -1836,14 +1691,17 @@ function nextTodo(from) {
 
 $('btn-next').onclick = () => {
   const i = nextTodo(cur);
-  if (i === null) {
-    // 别一句"都处理过了"就把人打发了：还有黄标时要说清"剩的是什么、要不要管"。
-    const guess = rows.filter(isGuessOnly).length;
-    return toast(guess
-      ? `待看的都过完了 · 还有 ${guess} 本「待确认」（号是猜的，可核可不核）`
-      : '都处理过了');
-  }
+  if (i === null) return toast('都处理过了');
   focus(i, true);
+};
+
+/* 删除当前选中的这一条读数（不是删整格）。
+   用途：识别**多出来**的那一条 —— 架子、立书板、缝隙、异物被分割当成一本书。
+   这种既不是"少读"也不是"读错号"，改号救不回来（改成一个号反而多一条假记录）。
+   补录的书也能从这里删（和行内那个「删掉这条补录」是同一个动作）。 */
+$('btn-del').onclick = () => {
+  if (!rows.length) return toast('这一格没有读数 —— 没有可删的');
+  act('del');
 };
 
 /* 导出：把标了「需要现场核查」的书拼成一份清单，复制到剪贴板。
@@ -1871,7 +1729,8 @@ $('btn-shelf').onclick = () => {
 };
 
 /* 补录一本漏读的书。
-   为什么要有：识图只会**少读**（书贴太紧、书标被挡住、分割漏掉），不会多读。
+   为什么要有：识别**两个方向都会错** —— 少读（书贴太紧、书标被挡住、分割漏掉）→ 补一本；
+   多读（架子、立书板、缝隙被当成书）→ 用页脚那个「删除这一本」删掉。
    入口只收索书号 —— 书名照旧由后端按索书号从馆藏清单反查，和识别出来的书同一套口径。 */
 function curScanId() {
   return scanId || (data && data.cell && data.cell.scan_id) || 0;
@@ -1880,10 +1739,7 @@ function curScanId() {
 /* 补录的候选：补录的书没有坐标，所以不按"位置"找邻居，按**号码**找缺口 ——
    架上的号是连号的，漏掉一本往往就在号里留一个洞。
    界面只显示号码（理由放 title，口径和改号面板一致，理由正文写进 B-笔记）。
-   **种次号宁多不少**（负责人 2026-11-08，口径同改号面板）：先给缺口推出来的，
-   再把这一格出现过的号全列出来 —— 补录的书没有坐标也没有原文，"同格有哪些号"
-   就是唯一能用的线索，多给几个总比让人一个个敲强。分类号不放宽（负责人 11-08：
-   "识别特别准，连分类号都读不好是图的问题"）。 */
+   宁缺毋滥：没缺口就不硬凑，只保留"最后一本往后加一号"这一条。 */
 function addCands(kind, g) {
   const out = [];
   const seen = new Set();
@@ -1893,10 +1749,7 @@ function addCands(kind, g) {
     seen.add(t); out.push({ v: t, why: why || '' });
   };
   const cls = (g.cls || '').trim();
-  const sameCls = rows.filter(x => { const p = parseCall(x); return !cls || p.cls === cls; });
-  // 分类号还没打全（或这一格压根没有同类号）时别把候选清空 —— 退回全格。
-  // 宁多不少：给几个不相关的号，也比让人对着空白框手敲强。
-  const same = sameCls.length ? sameCls : rows;
+  const same = rows.filter(x => { const p = parseCall(x); return !cls || p.cls === cls; });
   const numOf = v => { const m = String(v).match(/(\d+)/); return m ? parseInt(m[1], 10) : null; };
   const headOf = v => String(v).replace(/\d.*$/, '');      // Z456A → Z
 
@@ -1928,27 +1781,11 @@ function addCands(kind, g) {
         push(headOf(b.v) + (b.k - 1), `${a.v} 和 ${b.v} 之间空着`);
       }
     }
-    // ① 补到末尾也很常见：最大的号往后加一号。放在全量列表之前，
-    //    否则列表一截断，最先被砍掉的就是它（25A-6-2 就吃过这个亏）。
-    if (items.length) {
+    if (!gaps.length && items.length) {
       const last = items[items.length - 1];
       push(headOf(last.v) + (last.k + 1), `同格最大的是 ${last.v}，往后再加一号`);
     }
-    // ② 这一格出现过的种次号全列 —— "宁多不少"的主体。
-    //    已经开始打号时（如 `L7`），前缀对得上的排前面，其余按数值距离排 ——
-    //    边打边收窄，别让人在十几个号里找。
-    const typed = String(g.cut || '').trim().toUpperCase();
-    const tNum = numOf(typed);
-    const order = items.slice();
-    if (typed) {
-      const pref = v => (v.startsWith(typed) ? 0 : 1);
-      order.sort((a, b) => (pref(a.v) - pref(b.v))
-        || (tNum === null ? 0 : Math.abs(a.k - tNum) - Math.abs(b.k - tNum)));
-    }
-    order.forEach(i => push(i.v, '同格有这个号'));
-    // 上限放到 16：一格最多十来个不同的号，全列出来也不会失控，
-    // 而截断掉的往往是真实存在、人正想点的那个。
-    return out.slice(0, 16);
+    return out.slice(0, 4);
   }
 
   if (kind === 'vol') {
@@ -2015,15 +1852,16 @@ function showAddBook() {
   const getG = () => ({ cls: I.cls.value.trim().toUpperCase(),
                         cut: I.cut.value.trim().toUpperCase(),
                         vol: I.vol.value.trim() });
-  // 同号的已经在了：补录是给"漏读"用的，漏读的书不会已经躺在列表里，
-  // 所以这多半是重复操作（或本来就该用改号）。边填边提示，别等到提交才说。
+  // 同号提示：**复本本来就并排放在一起**（主人 2026-11-09 当场说明），
+  // 所以这里只报"已有几本同号"，不再说"重复"、不弹确认框、不拦人。
+  // 判断只看「分类号 + 种次号」，**不比卷次** —— 补录时卷次常常留空，
+  // 比卷次会让这个提示时灵时不灵（同一种的不同卷反而更该提醒）。
   const sameBooks = g => {
     if (!g.cls || !g.cut) return [];
     return rows.filter(b => {
       const p = parseCall(b);
       return String(p.cls || '').toUpperCase() === g.cls &&
-             String(p.cut || '').toUpperCase() === g.cut &&
-             normVol(p.vol || '') === normVol(g.vol || '');
+             String(p.cut || '').toUpperCase() === g.cut;
     });
   };
   const renderCands = () => {
@@ -2035,8 +1873,8 @@ function showAddBook() {
       : `<span class="sedit-none">这一段没有可靠候选 —— 直接照着书标打</span>`;
     const same = sameBooks(g);
     warnEl.textContent = same.length
-      ? `这一格已经有 ${same.length} 本 ${joinCall(g)}（第 ${
-          same.map(b => rows.indexOf(b) + 1).join('、')} 本）—— 再补就是重复`
+      ? `这一格已有 ${same.length} 本 ${joinCall(g)}（第 ${
+          same.map(b => rows.indexOf(b) + 1).join('、')} 本）—— 复本可以并排，正常`
       : '';
   };
   const focusSeg = k => {
@@ -2074,13 +1912,9 @@ function showAddBook() {
     if (!g.cls) return focusSeg('cls');
     if (!g.cut) return focusSeg('cut');
     const v = joinCall(g);
-    // 同号已经在了：先问一句，别悄悄多出一本（界面上也一直在提示，这里再兜一道）
-    const same = sameBooks(g);
-    if (same.length) {
-      const at = same.map(b => rows.indexOf(b) + 1).join('、');
-      if (!window.confirm(`这一格已经有 ${same.length} 本 ${v}（第 ${at} 本）。\n` +
-                          '漏读的书不会已经在列表里 —— 确认还要再补一本？')) return;
-    }
+    // ⚠ 2026-11-09 删掉了这里的 window.confirm —— 它写着"漏读的书不会已经在列表里"，
+    // 但**复本恰恰会**（同一格三本 I247.57/Z318，漏了第三本，补进去就是"同号"）。
+    // 那句话会把正常的复本补录吓回去，界面上那行提示已经够了。
     // 插在**当前选中的那本之后**：漏读的书在架上有真实位置，一律补到末尾
     // 会让人核对时顺序整体错位（2026-11-05 负责人提的）。
     const after = (rows[cur] && rows[cur].obs_id) || null;
@@ -2184,9 +2018,13 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); act('shelf'); }
   else if (e.key === 'u' || e.key === 'U') { e.preventDefault(); act('undo'); }
   else if (e.key === 'n') { e.preventDefault(); $('btn-next').click(); }
-  else if (e.key === 'z' || e.key === 'Z') { e.preventDefault(); loupeToggle(); }
-  else if (e.key === 'Escape' && loupeOn) { e.preventDefault(); loupeClose(); }
 });
+
+$('lensOn').onchange = e => {
+  lensOn = e.target.checked;
+  if (!lensOn) { $('lens').style.display = 'none'; hideDetail(); }
+  else positionMarkers();
+};
 
 let toastTimer;
 function toast(msg) {
@@ -2203,7 +2041,6 @@ function esc(s) {
 
 /* ── 起：光标默认停在第一本要看的书上 ── */
 bindLens();
-bindLoupe();
 load().then(() => {
   const i = rows.findIndex(isTodo);
   if (i > 0) { cur = i; focus(i, true); }
