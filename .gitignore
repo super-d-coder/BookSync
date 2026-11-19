@@ -13,6 +13,10 @@ __pycache__/
 # 新库文件（可由 booksync/seed_positions.py 重建）
 data/runtime/
 
+# 现场实拍图库（按格号命名，2026-11 部署实测 1146 张 / 1.7G）
+# 是自动化部署的输入数据，只留本地不入库 —— 主人的决定 2026-11-19
+data/library/
+
 # ultralytics 首次训练自动下载的基础权重（5.5MB，yolo 实验用，不接入清点系统）
 /weights/yolo26n.pt
 
