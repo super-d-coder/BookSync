@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BookSync · 总流程图</title>
+<style>
+  :root {
+    --blue-900: #042C53; --blue-800: #0C447C; --blue-600: #185FA5;
+    --blue-100: #B5D4F4; --blue-50: #E6F1FB;
+    --gray-700: #444441; --gray-600: #5F5E5A; --gray-300: #D3D1C7; --gray-50: #F1EFE8;
+    --green-800: #27500A; --green-600: #639922; --green-50: #EAF3DE;
+    --red-800: #791F1F; --red-600: #E24B4A; --red-50: #FCEBEB;
+    --amber-800: #854F0B; --amber-600: #BA7517; --amber-50: #FAEEDA;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 40px 24px 64px;
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: #fff; color: #2C2C2A; line-height: 1.6;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; }
+  h1 { font-size: 22px; font-weight: 500; margin: 0 0 6px; }
+  h2 { font-size: 16px; font-weight: 500; margin: 44px 0 14px; padding-bottom: 8px; border-bottom: 1px solid #E5E3DA; }
+  p.lead { margin: 0 0 8px; color: var(--gray-600); font-size: 14px; }
+  .meta { font-size: 12px; color: #888780; margin-top: 4px; }
+  .chart { border: 1px solid #E5E3DA; border-radius: 12px; padding: 16px; background: #fff; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #EDEBE3; vertical-align: top; }
+  th { font-weight: 500; color: var(--gray-700); background: #FAFAF8; }
+  td.c { white-space: nowrap; }
+  .chip { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 0.5px solid; }
+  .grid-demo { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; max-width: 520px; }
+  .cell { height: 46px; border-radius: 6px; border: 1px solid var(--gray-300); display: flex; align-items: center; justify-content: center; font-size: 11px; }
+  .cell.blank { background: var(--gray-50); border-color: #B4B2A9; color: #5F5E5A; }
+  .cell.unshot { background: #fff; border-color: var(--gray-300); color: #5F5E5A; }
+  .cell.done { background: var(--green-50); border-color: var(--green-600); color: var(--green-800); }
+  .cell.pending { background: var(--amber-50); border-color: var(--amber-600); color: var(--amber-800); }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 12px; color: var(--gray-600); margin-top: 14px; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; border: 1px solid; }
+  .note { background: var(--red-50); border: 1px solid #F7C1C1; border-radius: 8px; padding: 12px 14px; font-size: 13px; color: var(--red-800); margin-top: 16px; }
+  .ok { background: var(--green-50); border: 1px solid #C0DD97; border-radius: 8px; padding: 12px 14px; font-size: 13px; color: var(--green-800); margin-top: 16px; }
+  code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; background: #F4F3EE; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>BookSync · 总流程图</h1>
+  <p class="lead">一张图定位：从手机端拍摄到电脑端对账，四段流程 + 格子三态。</p>
+  <div class="meta">2026-11-19 · 对应 <code>docs/refactor/05</code>（前端拆分）与 <code>06</code>（落库与改格）。规则已定，代码未动。</div>
+
+  <h2>一、端到端流程</h2>
+  <div class="chart">
+  <svg viewBox="0 0 680 740" width="100%" role="img" xmlns="http://www.w3.org/2000/svg">
+  <title>清点系统端到端总流程</title>
+  <desc>从手机端选面拍摄、后端按模式收图、识别后直接覆盖旧结果，到电脑端复核与对账的完整链路。</desc>
+  <defs>
+  <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+  <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+  </defs>
+
+  <text x="40" y="26" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="14" font-weight="500" fill="#2C2C2A">清点系统：一张图从拍到对账</text>
+  <text x="40" y="46" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="12" fill="#5F5E5A">四个阶段，每个阶段三个动作；格子状态只有三种来源：馆方说空 / 还没拍 / 拍过</text>
+
+  <text x="40" y="72" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="12" font-weight="500" fill="#185FA5">① 手机端 · 选面与拍摄</text>
+  <rect x="40" y="80" width="175" height="56" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+  <text x="127" y="100" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="13" fill="#0C447C">选面 · 看格子</text>
+  <text x="127" y="118" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="11" fill="#185FA5">空 / 没拍 / 已拍</text>
+  <path d="M215 108 L245 108" fill="none" stroke="#888780" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="245" y="80" width="175" height="56" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+  <text x="332" y="100" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="13" fill="#0C447C">拍一张</text>
+  <text x="332" y="118" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="11" fill="#185FA5">整格 + 层板条码</text>
+  <path d="M420 108 L450 108" fill="none" stroke="#888780" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="450" y="80" width="190" height="56" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+  <text x="545" y="100" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="13" fill="#0C447C">选模式 → 上传</text>
+  <text x="545" y="118" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="11" fill="#185FA5">默认自动，可切人选</text>
+  <path d="M545 136 L545 160 L127 160 L127 190" fill="none" stroke="#888780" stroke-width="1.5" marker-end="url(#a)"/>
+
+  <text x="40" y="188" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="12" font-weight="500" fill="#185FA5">② 后端收图 · 亚秒返回，不识别</text>
+  <rect x="40" y="196" width="175" height="56" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+  <text x="127" y="216" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="13" fill="#0C447C">解条码 + 判模式</text>
+  <text x="127" y="234" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="11" fill="#185FA5">自动要求唯一码</text>
+  <path d="M215 224 L245 224" fill="none" stroke="#888780" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="245" y="196" width="175" height="56" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+  <text x="332" y="216" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="13" fill="#0C447C">定格号</text>
+  <text x="332" y="234" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="11" fill="#185FA5">有码按码 / 没码按人选</text>
+  <path d="M420 224 L450 224" fill="none" stroke="#888780" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="450" y="196" width="190" height="56" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+  <text x="545" y="216" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="13" fill="#0C447C">入库 queued</text>
+  <text x="545" y="234" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="11" fill="#185FA5">打回的不落盘、不建记录</text>
+  <path d="M545 252 L545 278 L127 278 L127 308" fill="none" stroke="#888780" stroke-width="1.5" marker-end="url(#a)"/>
+
+  <text x="40" y="306" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="12" font-weight="500" fill="#3B6D11">③ 识别 · 后台队列</text>
+  <rect x="40" y="314" width="175" height="56" rx="8" fill="#EAF3DE" stroke="#639922" stroke-width="0.5"/>
+  <text x="127" y="334" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="13" fill="#27500A">排队 → 识别</text>
+  <text x="127" y="352" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="11" fill="#3B6D11">8~10 秒一格</text>
+  <path d="M215 342 L245 342" fill="none" stroke="#888780" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="245" y="314" width="175" height="56" rx="8" fill="#EAF3DE" stroke="#639922" stroke-width="0.5"/>
+  <text x="332" y="334" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="13" fill="#27500A">同格已有 done？</text>
+  <text x="332" y="352" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="11" fill="#3B6D11">直接覆盖，不比本数</text>
+  <path d="M420 342 L450 342" fill="none" stroke="#888780" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="450" y="314" width="190" height="56" rx="8" fill="#EAF3DE" stroke="#639922" stroke-width="0.5"/>
+  <text x="545" y="334" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="13" fill="#27500A">新的 done</text>
+  <text x="545" y="352" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="11" fill="#3B6D11">旧的作废，读数留库</text>
+  <path d="M545 370 L545 396 L127 396 L127 426" fill="none" stroke="#888780" stroke-width="1.5" marker-end="url(#a)"/>
+
+  <text x="40" y="424" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="12" font-weight="500" fill="#444441">④ 电脑端 · 复核与对账</text>
+  <rect x="40" y="432" width="175" height="56" rx="8" fill="#F1EFE8" stroke="#888780" stroke-width="0.5"/>
+  <text x="127" y="452" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="13" fill="#444441">面视图 · 看异常</text>
+  <text x="127" y="470" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="11" fill="#5F5E5A">待处理 / 异常 / 已处理</text>
+  <path d="M215 460 L245 460" fill="none" stroke="#888780" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="245" y="432" width="175" height="56" rx="8" fill="#F1EFE8" stroke="#888780" stroke-width="0.5"/>
+  <text x="332" y="452" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="13" fill="#444441">逐本处理</text>
+  <text x="332" y="470" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="11" fill="#5F5E5A">改号 / 补录 / 删读数</text>
+  <path d="M420 460 L450 460" fill="none" stroke="#888780" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="450" y="432" width="190" height="56" rx="8" fill="#F1EFE8" stroke="#888780" stroke-width="0.5"/>
+  <text x="545" y="452" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="13" fill="#444441">看完了 → 对账</text>
+  <text x="545" y="470" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="11" fill="#5F5E5A">按面出差异</text>
+
+  <rect x="40" y="512" width="600" height="96" rx="8" fill="#EAF3DE" stroke="#639922" stroke-width="0.5"/>
+  <text x="56" y="534" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="13" font-weight="500" fill="#27500A">空架：只有一种来源</text>
+  <text x="56" y="556" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="12" fill="#27500A">馆方表两端都是 ------ 的 562 格 → 显示「空」、不标绿、不可选；要拍就先点「这格有书」解锁。</text>
+  <text x="56" y="578" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="12" fill="#27500A">其余 5855 格：没拍就是「没拍」，不是空架 —— 两种东西不能混成一个状态。</text>
+  <text x="56" y="598" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="11" fill="#3B6D11">运行时判定，不写库；Excel 改了自动跟随，已部署的库不用迁移。</text>
+
+  <rect x="40" y="620" width="600" height="96" rx="8" fill="#F1EFE8" stroke="#888780" stroke-width="0.5"/>
+  <text x="56" y="642" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="13" font-weight="500" fill="#444441">本次一并停用</text>
+  <text x="56" y="664" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="12" fill="#5F5E5A">自动定格（按 fit 改格）· 详情页「这一格更像 xx」· 改格撞车比贴合 · 重复图 sha 拦截</text>
+  <text x="56" y="686" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="12" fill="#5F5E5A">代码留着当测试线，达到「误判 0」再谈重新引入</text>
+  <text x="56" y="706" font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="11" fill="#888780">注意：停用区间前，先把「空架名单」从 CellInferService 拆出来，否则 562 格的空态会一起消失</text>
+  </svg>
+  </div>
+
+  <h2>二、一个面上的格子长什么样</h2>
+  <p class="lead">三种底色，互斥。空的不标绿、不让选。</p>
+  <div class="grid-demo">
+    <div class="cell done">已处理</div>
+    <div class="cell done">已处理</div>
+    <div class="cell pending">待处理</div>
+    <div class="cell unshot">没拍</div>
+    <div class="cell blank">空</div>
+    <div class="cell blank">空</div>
+    <div class="cell unshot">没拍</div>
+    <div class="cell unshot">没拍</div>
+    <div class="cell done">已处理</div>
+    <div class="cell pending">异常</div>
+    <div class="cell unshot">没拍</div>
+    <div class="cell blank">空</div>
+  </div>
+  <div class="legend">
+    <span><i style="background:#EAF3DE;border-color:#639922"></i>已处理：有结论</span>
+    <span><i style="background:#FAEEDA;border-color:#BA7517"></i>待处理 / 异常</span>
+    <span><i style="background:#fff;border-color:#D3D1C7"></i>没拍</span>
+    <span><i style="background:#F1EFE8;border-color:#B4B2A9"></i>空：馆方登记没书</span>
+  </div>
+
+  <h2>三、状态从哪来、算不算完成</h2>
+  <table>
+    <thead>
+      <tr><th>状态</th><th>判据</th><th>能不能选</th><th>算完成</th><th>进度归到</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="c"><span class="chip" style="background:#F1EFE8;border-color:#B4B2A9;color:#444441">空</span></td>
+        <td>格号在 <code>no_book</code> 里（馆方表两端 <code>------</code>，562 格）</td>
+        <td>不能；点一下给「这格其实有书」解锁</td>
+        <td>否</td>
+        <td>已确认空（不进待拍）</td>
+      </tr>
+      <tr>
+        <td class="c"><span class="chip" style="background:#fff;border-color:#D3D1C7;color:#5F5E5A">没拍</span></td>
+        <td>这一面有区间记录，但没有任何 scan</td>
+        <td>能</td>
+        <td>否</td>
+        <td>待拍</td>
+      </tr>
+      <tr>
+        <td class="c">识别中</td>
+        <td><code>queued</code> / <code>running</code></td>
+        <td>能（重拍）</td>
+        <td>否</td>
+        <td>处理中</td>
+      </tr>
+      <tr>
+        <td class="c"><span class="chip" style="background:#FAEEDA;border-color:#BA7517;color:#854F0B">待处理</span></td>
+        <td><code>done</code> 但有疑点（缺号 / 读不全 / 没人给结论）</td>
+        <td>能（重拍）</td>
+        <td>否</td>
+        <td>待处理</td>
+      </tr>
+      <tr>
+        <td class="c"><span class="chip" style="background:#EAF3DE;border-color:#639922;color:#27500A">已处理</span></td>
+        <td><code>done</code> + 人给了「看完了」或「空架」，且无疑点</td>
+        <td>能（重拍，会覆盖）</td>
+        <td>是</td>
+        <td>已处理</td>
+      </tr>
+      <tr>
+        <td class="c"><span class="chip" style="background:#FCEBEB;border-color:#E24B4A;color:#791F1F">异常</span></td>
+        <td><code>rejected</code> / <code>failed</code>，或格号有争议</td>
+        <td>能（重拍 / 改格）</td>
+        <td>否</td>
+        <td>异常</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="ok">
+    <strong>已确认成立</strong>：一段拍摄在识别完之后，只要同格已有结果就直接覆盖，不再比谁读得多。
+    所以不会再出现「拍错了、再拍对的却传不进来」。
+  </div>
+
+  <div class="note">
+    <strong>停用区间前必须先拆依赖</strong>：空架名单现在是通过 <code>CellInferService.ranges.blank_of_side()</code> 拿的。
+    如果直接把区间服务停掉，562 格的空态会一起消失、全部退回「没拍」。
+  </div>
+
+</div>
+</body>
+</html>
