@@ -1,17 +1,22 @@
 # -*- coding: utf-8 -*-
 """人工补录 / 删除读数。
 
-**为什么需要它**：识图只会**少读**（书贴得太紧、书标被挡、分割漏掉），不会多读。
-所以复核页必须能补一本漏掉的书；补错了（索书号打错、或者根本没这本书）要能删掉。
+**为什么需要它**：识别**两个方向都会错** ——
+**少读**（书贴得太紧、书标被挡、分割漏掉）→ 要能补一本；
+**多读**（架子、立书板、缝隙、异物被分割当成一本书）→ 要能删一条。
+2026-11-16 之前这里写的是"识图只会少读不会多读"，那是错的，现场推翻了它。
 
 两条规矩：
 
 1. **补录 = 一条 `source='manual'` 的读数 + 一条 `correct` 处置。**
    状态显示「已改号」不是障眼法：这条号确实是人给的，不是引擎读的。
    题名照样走馆藏清单反查（`ITitleLookupPort`），查不到就先空着，界面还会再查一次。
-2. **只有 `manual` 能删。** 删一条 `ocr` 读数等于把"这本书当时被读到了"这件事抹掉 ——
-   那不是纠错，是毁证据。服务层拦一道，SQL 里再写一遍条件（`DELETE ... AND source='manual'`），
-   两道都拦得住才算数。
+2. **删除 = 追加一条 `deleted` 处置，记录不物理删**（2026-11-16 改）。
+   补录的（补错了）、识别的（多识别）都能删，按来源白名单放行（`manual` / `ocr`），
+   不认识的来源一律拒 —— 宁可删不掉，也不删错。
+   删掉之后：读数仍在 `observations` 里，只是不进本数、不进清单、不进对账和识别率；
+   误删再追加一条 `revoke` 就恢复（复核页按 U），谁在什么时候删的也查得到。
+   `scans` 行和整格结论都不动。
 """
 from typing import Optional
 
@@ -93,18 +98,37 @@ class ManualBookService:
 
     def remove(self, scan_id: int, obs_id: int,
                operator: Optional[str] = None) -> None:
-        """删一条**人工补录**的读数。识别出来的书一律不许删。"""
-        self._require_done(scan_id)
+        """把一条读数标成「已删除」—— **不物理删**（2026-11-16 起）。
+
+        为什么改成软删：人可能删错。物理删掉了就查不到、也回不来；
+        现在删除 = 追加一条 `deleted` 处置，读数本身留在库里，
+        误删只要再追加一条 `revoke`（复核页按 U）就恢复，谁删的也查得到。
+
+        删谁：补录的（补错了）、识别的（**多识别** —— 架子、立书板、缝隙、异物
+        被分割当成一本书，架上根本没有，改号只会凭空造出一条假记录）。
+        删除后：不进本数、不进清单、不进对账和识别率；`scans` 行和整格结论都不动。
+        """
+        scan = self._require_done(scan_id)
         src = self.scans.observation_source(obs_id)
         if src is None:
             raise NotFoundError(f"没有 obs_id={obs_id} 这条读数")
-        if src != MANUAL:
+        if src not in (MANUAL, OCR):
+            # 没见过的来源：宁可删不掉，也不删错
             raise InvalidInputError(
-                "这条是识别出来的，不能删 —— 识图只会少读不会多读，"
-                "删掉它就等于抹掉了「这本书当时被读到了」这件事。"
-                "号码读错请用「改号」。")
-        if not self.scans.delete_observation(obs_id):
-            raise NotFoundError(f"obs_id={obs_id} 删除失败（可能已经被删过）")
+                f"这条读数的来源是「{src}」，不认识 —— 不敢删，先查是谁写进来的。")
+        # 连点两下不该写两条：已经是最新一条有效处置就直接返回
+        acts = self.scans.actions_of_scan(scan.scan_id or scan_id)
+        revoked = {a.revokes for a in acts if a.type is ActionType.REVOKE}
+        last = None
+        for a in acts:                      # 仓储按 action_id 返回，后写覆盖先写
+            if a.type is not ActionType.REVOKE and a.action_id not in revoked \
+                    and a.obs_id == obs_id:
+                last = a
+        if last is not None and last.type is ActionType.DELETED:
+            return
+        self.actions.record(scan.scan_id or scan_id, obs_id, ActionType.DELETED,
+                            operator=operator,
+                            note="多识别 / 补录有误：这条读数不成立（记录保留，可撤销）")
 
     # ── 内部 ──
 

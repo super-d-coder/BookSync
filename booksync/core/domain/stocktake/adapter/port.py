@@ -64,6 +64,29 @@ class IFileStoragePort(Protocol):
         ...
 
 
+class IPhotoLibraryPort(Protocol):
+    """每格一张的「标准图库」（`<面>/<格号>.jpg`）—— 交接用的**派生目录**。
+
+    不是事实来源：每张图都能从 `scans` 重算，删掉整个目录也不丢数据。
+    所以实现里**不许做业务判断**（谁该是这一格的标准照片，由调用方按状态决定）。
+
+    允许不装配（`None`）：图库没配、写失败，识别和复核都照常跑 ——
+    它只影响"交接时有没有现成的图"，不影响清点本身。
+    """
+
+    def put(self, cell_code: str, image_path: str) -> str:
+        """放这张图到这一格的位置（同名替换）。返回 'same'/'written'/'replaced'。"""
+        ...
+
+    def drop(self, cell_code: str) -> bool:
+        """这一格不再有标准照片时删掉它。"""
+        ...
+
+    def sync_scan(self, scan, old_cell_code: Optional[str] = None) -> None:
+        """按一条拍摄的最终状态同步（`done` → put；改绑走了 → drop 旧格）。"""
+        ...
+
+
 class ICatalogPort(Protocol):
     """馆方逐册清单（对账的分母）。
 
@@ -281,10 +304,6 @@ class IScanRepository(Protocol):
         """`ocr` / `manual`；没有这条读数返回 None。决定这条能不能删。"""
         ...
 
-    def delete_observation(self, obs_id: int) -> bool:
-        """删一条**人工补录**的读数（连带它的处置）。ocr 读数一律删不掉。"""
-        ...
-
     def next_x(self, scan_id: int, after_obs_id: Optional[int] = None) -> float:
         """补录的书排在哪：给了 after_obs_id 就插在它和下一本中间，否则排最后。
 
@@ -467,7 +486,16 @@ class ITitleLookupPort(Protocol):
 
     识别出来的书名经常缺字、错字（`旱越` / `嫌疑`）；索书号读全了就能查到真名。
     **查不到就返回 None** —— 调用方保留识别原文，不许拿相近的号凑一个题名出来。
+
+    2026-11-16 起多了 `resolve()`：号不全（缺卷次 / 缺种次号）时，用**读到的书名**
+    在候选里推举一个（主人的要求："必须推举出来一个"）。`title_of` 仍然保持
+    "查不到就是 None"的老口径，两个方法并存。
     """
+
+    def resolve(self, *, call_no=None, cls=None, cutter=None,
+                volume=None, ocr_title=None) -> Tuple[Optional[str], str]:
+        """查书名，返回 `(题名, how)`。`how` 见 `api/schemas.ReadingOut.title_match`。"""
+        ...
 
     def title_of(self, call_no: Optional[str]) -> Optional[str]:
         """`I247.57/Z318` → `夏雪`；没有这一种、或一号多名 → None。"""

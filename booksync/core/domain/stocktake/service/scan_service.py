@@ -7,6 +7,7 @@
 验收标准：这个文件里没有一行 SQL、没有一行文件读写、没有一行 OCR。
 """
 import hashlib
+import logging
 import re
 from dataclasses import replace
 from typing import Optional, Sequence, Tuple
@@ -18,6 +19,8 @@ from ..model.enums import RejectCode, ScanStatus
 from ..model.valobj import BarcodeHit, SubmitPolicy
 from ....types.constants import now_iso
 from ....types.exception import DuplicateImageError, InvalidInputError, NotFoundError
+
+log = logging.getLogger("booksync.scan")
 
 CELL_CODE_RE = re.compile(r"^\d{1,3}[A-Z]-\d{1,2}-\d{1,2}$")
 """格位码形态：34B-5-2。层板上可能还贴着 ISBN 之类的码，靠这个筛。"""
@@ -107,17 +110,20 @@ class ScanService:
         else:
             main = max(codes, key=lambda c: c.width)   # 多个时取最清楚的
             cell_code = main.text
+            # 码宽**不再否决上传**（2026-11-16 主人定）。
+            # 它测的是"视野有多宽"，不是"字有多清楚"：书多的格子必须退远才拍得全，
+            # 码必然变小，但书脊照样够读 —— 实测 167px 的图 34 本全读对、
+            # 197px 的 31 本全读对，全被这条规则白拒了。
+            # 真读不清会表现为"读不全"，那有复核页兜着；拒收的代价是整张白拍 + 重跑一趟。
+            # 所以只留一条日志（给以后调参留数据），照常绑格、照常识别。
             if main.width < self.policy.min_barcode_px:
+                log.warning("窄码已收下 %s：码宽 %.0fpx（历史安全值 %.0fpx，2026-11-16 起不再拒收）",
+                            main.text, main.width, self.policy.min_barcode_px)
+            cell = self.locations.cell_by_code(main.text)
+            if cell is None:
                 reasons = (RejectReason(
-                    RejectCode.BARCODE_TOO_SMALL,
-                    f"条码只有 {main.width:.0f}px 宽（需要 ≥ {self.policy.min_barcode_px:.0f}px）。"
-                    "请靠近一点重拍。"),)
-            else:
-                cell = self.locations.cell_by_code(main.text)
-                if cell is None:
-                    reasons = (RejectReason(
-                        RejectCode.CELL_NOT_FOUND,
-                        f"解出了格位码 {main.text}，但系统里没有这一格。"),)
+                    RejectCode.CELL_NOT_FOUND,
+                    f"解出了格位码 {main.text}，但系统里没有这一格。"),)
 
         if manual is not None and cell is not None and manual.cell_id != cell.cell_id:
             reasons = (RejectReason(

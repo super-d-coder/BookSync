@@ -51,8 +51,76 @@ class TitleIndex:
         self._bare: Optional[Dict[str, str]] = None
         self._ambiguous: Set[Tuple[str, str]] = set()
         self._multi: Optional[Dict[str, Tuple[str, ...]]] = None
+        self._by_base: Dict[str, Tuple[Tuple[str, str], ...]] = {}
+        self._by_class: Dict[str, Tuple[Tuple[str, str, str], ...]] = {}
 
     # ── 对外 ──
+
+    def resolve(self, *, call_no=None, cls=None, cutter=None,
+                volume=None, ocr_title=None) -> Tuple[Optional[str], str]:
+        """查书名。返回 `(题名, how)`，按主人 2026-11-16 定的四条规则：
+
+        | 情形 | 做法 | how |
+        |---|---|---|
+        | 号命中（唯一题名 / 号+卷次精确） | 直接用，**不考虑卷次** | `exact` |
+        | 一号多卷、**没读到卷次** | 用读到的书名在该号所有卷里**推举最像的一卷** | `picked` |
+        | **缺种次号**（只有分类号） | 用读到的书名在该分类号下所有号里**推举最像的** | `picked_class` |
+        | 需要推举却没读到书名 | 不猜，交给界面说"没读到书名" | `no_title` |
+        | 清单里没有这个号 | 不猜，界面说"没查到索书号" | `missing` |
+
+        "推举"就一定给一个（哪怕相似度很低）：主人明确要求"必须推举出来一个"，
+        总比空着强；但**相似度为 0（没读到书名）时绝不推**。
+        """
+        self._load()
+        from ...domain.stocktake.model.title_text import title_score
+
+        # ① 缺种次号：只有分类号
+        if (not cutter) and cls:
+            rows = self._by_class.get(str(cls).strip().upper(), ())
+            if not rows:
+                return None, "missing"
+            if not (ocr_title or "").strip():
+                return None, "no_title"
+            best = max(rows, key=lambda r: title_score(ocr_title, r[2]))
+            return best[2], "picked_class"
+
+        base, vol_in_call = split_call(call_no if call_no else f"{cls}/{cutter}")
+        if not base:
+            return None, "missing"
+        vol = norm_vol(volume) or vol_in_call
+
+        # ② 号+卷次精确命中
+        if vol:
+            hit = self._exact.get((base, vol))
+            if hit:
+                return hit, "exact"
+
+        # ③ 这个号在清单里只有一个题名 → 直接用，**不看卷次**
+        one = self._bare.get(base)
+        if one:
+            return one, "exact"
+
+        # ④ 一号多卷：用读到的书名推举
+        cands = self._by_base.get(base, ())
+        if not cands:
+            return None, "missing"
+        # ★ 先看该号下**没有卷次**的那一条 —— 那是"这一种书本身"。
+        # 实测 `I712.45/S592F` 底下同时挂着：《迦梨之歌》（无卷次，单本）
+        # + 《极地恶灵》(2)1(2)2 + 《珠穆朗玛之魔》(3)1(3)2(3)3。
+        # 读到的号没有卷次时，唯一正确的答案就是那个"无卷次"的条目；
+        # 以前的实现直接跳到"按书名推举"，没读到书名就退回候选第一条，
+        # 于是把《迦梨之歌》显示成了《极地恶灵》（2026-11-16 现场发现）。
+        solo = [t for v, t in cands if not v]
+        if not vol and solo:
+            if len(solo) == 1:
+                return solo[0], "exact"
+            if (ocr_title or "").strip():
+                return max(solo, key=lambda s: title_score(ocr_title, s)), "picked"
+            return None, "no_title"
+        if not (ocr_title or "").strip():
+            return None, "no_title"
+        best = max(cands, key=lambda vt: title_score(ocr_title, vt[1]))
+        return best[1], "picked"
 
     def title_of(self, call_no, volume=None) -> Optional[str]:
         """索书号（可带卷次）+ 卷次 → 题名。查不到、有歧义都返回 None。"""
@@ -95,6 +163,7 @@ class TitleIndex:
             "exact": len(self._exact),
             "bare": len(self._bare),
             "ambiguous": len(self._ambiguous),
+            "classes": len(self._by_class),
         }
 
     # ── 内部 ──
@@ -141,6 +210,7 @@ class TitleIndex:
             logging.getLogger("booksync").warning(
                 "题名索引建不起来（书名只能用识别结果）：%s", e)
             self._exact, self._bare, self._ambiguous, self._multi = {}, {}, set(), {}
+            self._by_base, self._by_class = {}, {}
             return
 
         for k in bad:
@@ -157,3 +227,19 @@ class TitleIndex:
             b: tuple(sorted(td, key=lambda t: (_vol_no(td[t]), t)))
             for b, td in by_base.items() if len(td) > 1
         }
+        # 「号 → [(卷次, 题名)]」和「分类号 → [(号, 卷次, 题名)]」：
+        # 前者给"一号多卷、没读到卷次"时按书名推举（2026-11-16 主人定），
+        # 后者给"只读到分类号、缺种次号"时在整段里推举。
+        self._by_base = {
+            b: tuple(sorted(((v, t) for t, vs in td.items() for v in (vs or {""})),
+                            key=lambda vt: (_vol_no(vt[0]), vt[1])))
+            for b, td in by_base.items()
+        }
+        by_class: Dict[str, list] = {}
+        for b, td in by_base.items():
+            cls = b.split("/", 1)[0]
+            for t, vs in td.items():
+                for v in (vs or {""}):
+                    by_class.setdefault(cls, []).append((b, v, t))
+        self._by_class = {c: tuple(sorted(rows, key=lambda r: (r[0], _vol_no(r[1]), r[2])))
+                          for c, rows in by_class.items()}

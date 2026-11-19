@@ -24,6 +24,9 @@ function displayTitle(b) {
   // 索书号对上了，但那是一套多卷书（清单里好几个题名）、卷次又没读到 ——
   // `title_of` 按"不猜"的规矩返回 null。这时至少把第一卷 + 卷数摆出来：
   // 留空白等于说"清单里没有这本"，那是假话（实测 I247.59/L520 底下有 5 卷）。
+  // 需要推举却没读到书名：**不许拿候选第一条充数**（那会把《迦梨之歌》显示成
+  // 《极地恶灵》—— 2026-11-16 现场踩到）。交给 noTitleText 说"没读到书名"。
+  if (b.titleMatch === 'no_title') return '';
   const vs = b.title_variants || [];
   if (vs.length) return vs[0] + (vs.length > 1 ? `（共 ${vs.length} 卷）` : '');
   return '';
@@ -33,10 +36,20 @@ function titleTip(b) {
   if (!b) return '';
   const ocr = b.title || '', cat = b.title_catalog || '';
   const vs = b.title_variants || [];
-  if (vs.length > 1) {
-    return `清单里这个索书号有 ${vs.length} 卷：${vs.join(' / ')}｜` +
-           `没读到卷次，照书标认 —— 界面只显示第一卷，不替你猜`;
+  const how = b.title_match || '';
+  if (how === 'picked') {
+    return `这套书在清单里有 ${vs.length || '多'} 卷，没读到卷次 —— ` +
+           `按你读到的书名《${ocr}》挑了这一卷：${cat}｜请照书标核对`;
   }
+  if (how === 'picked_class') {
+    return `种次号没读到，只在分类号下按书名挑了最像的：${cat}｜` +
+           `请照书标核对（原文：${ocr || '无'}）`;
+  }
+  if (how === 'no_title') {
+    return vs.length ? `没读到书名，清单里这个号有 ${vs.length} 卷：${vs.join(' / ')}`
+                     : '没读到书名';
+  }
+  if (how === 'missing') return ocr ? `清单里没有这个索书号｜识别原文：${ocr}` : '清单里没有这个索书号';
   if (!cat) return ocr;
   if (b.title_from_catalog) {
     return (ocr && ocr !== cat) ? `清单：${cat}｜识别原文：${ocr}` : cat;
@@ -275,6 +288,8 @@ window.API = (() => {
   // 和 getCell 的返回形状一样 —— 页面代码不用分叉，只是换了数据源。
   async function getScan(scanId) {
     if (MODE === 'mock') return toError('mock 模式不支持按 scan_id 打开', 'NOT_SUPPORTED');
+    // 「已删除」的读数**照样返回**（`action_type='deleted'`），页面把它们画成灰行 ——
+    // 记录留在库里，人得看得见才谈得上撤销。它们不进本数，那是前端按 `deleted` 排除的。
     const d = await req(`/scans/${encodeURIComponent(scanId)}`);
     if (d.httpError) return d;
     return mapCell(d);
@@ -302,7 +317,12 @@ window.API = (() => {
     // 它必须留在列表里 —— 本数已经加了（stats 里算），列表里却看不见，
     // 人就以为"补了个空"，回头找不到这本、也导不进去架子清单。
     // 碎片是 `source='ocr'`；人补的一律 `manual`，用来源区分，别看有没有号。
-    const usable = raw.filter(r => !r.orphan || r.corrected_call_no || r.source === 'manual');
+    // 例外一：**已删除**的行必须留下 —— 它状态是"已删除"，不是"不存在"：
+    // 记录还在库里，人要看得见才谈得上撤销。它不进本数（下面 liveBooks 排除了它）。
+    //   （不写这条的话，多识别那种"架子被当成书"的读数正好也没有号 → 会被当碎片滤掉，
+    //     删完就像凭空消失，2026-11-16 实测就是这么被误解的。）
+    const usable = raw.filter(r => !r.orphan || r.corrected_call_no
+                                   || r.source === 'manual' || r.action_type === 'deleted');
     const nOrphan = raw.length - usable.length;
 
     const books = usable.map((r, i) => {
@@ -311,7 +331,11 @@ window.API = (() => {
       //   读全            → 系统默认对，不用看
       //   有处置          → 已给结论（含「读不出」＝攒到第 3 趟去架子）
       //   读不全且没人动  → 唯一需要人看的
-      const needsReview = !r.complete && !handled && r.action_type !== 'unreadable';
+      // 「已删除」也是给了结论（这一条不成立），不能算"还没人看" ——
+      // 否则删掉的条目会一直挂在待看里，那一格永远点不了「这一格看完了」
+      // （2026-11-16 现场：删了 3 条，提示"还有 3 本读不全"）。
+      const needsReview = !r.complete && !handled
+          && r.action_type !== 'unreadable' && r.action_type !== 'deleted';
       return {
         // book_id 要能反解出 scan_id + obs_id —— updateBook 只拿到这一个字符串
         book_id: `s${d.scan_id}o${r.obs_id}`,
@@ -337,13 +361,24 @@ window.API = (() => {
         // 清单只有其中一卷的名字，照抄会把整排标成同一本）。
         title_catalog: r.title_catalog || '',
         title_from_catalog: !!r.title_from_catalog,
+        // 书名是怎么来的（2026-11-16 四条规则）：
+        //   exact        号命中，直接用（不考虑卷次）
+        //   picked       一号多卷、没读到卷次 → 用读到的书名**推举**了最像的一卷
+        //   picked_class 缺种次号 → 在该分类号下所有号里**推举**
+        //   no_title     需要推举但没读到书名（不猜）
+        //   missing      清单里没这个号 → 显示「没查到索书号」
+        title_match: r.title_match || '',
         // 一个索书号对应好几个题名（一套多卷书）时，后端把候选全给过来。
         // 识别没读到书名 + 卷次也没读到的时候，界面靠它至少能显示"第一卷（共 5 卷）"。
         title_variants: r.title_variants || [],
-        // 'ocr' = 引擎读的；'manual' = 人补录的。**只有 manual 能删**。
+        // 'ocr' = 引擎读的；'manual' = 人补录的。两种都能删（2026-11-16 起）：
+        // 补录的（补错了）、识别的（多识别 —— 架子/缝隙/异物被当成书）。
         // 注意别在这儿再写一个 source 键 —— 对象字面量里后写的会盖掉前面的，
         // 之前就有一行 `source: r.orphan ? 'orphan' : 'ocr'` 把补录标记吃掉了。
         source: r.source || 'ocr',
+        // 被标成「已删除」的读数（`action_type='deleted'`）。后端照样返回它，
+        // 页面画成灰行、不进本数；要恢复就按 U（撤销 = 再追加一条 revoke）。
+        deleted: r.action_type === 'deleted',
         orphan: !!r.orphan,
         // 号是**猜出来的**时候，后端把修复前的原文放在这里（如 `JOOOL`）。
         // 猜的号照样参与对账（主人 2026-11-07：错了也比空着好），
@@ -374,8 +409,10 @@ window.API = (() => {
       };
     });
 
-    const nPending = books.filter(b => b.status === 'pending').length;
-    const nDone = books.length - nPending;
+    // 「已删除」的不进本数、不进待办（记录还在 books 里，供界面画灰行和撤销）。
+    const liveBooks = books.filter(b => !b.deleted);
+    const nPending = liveBooks.filter(b => b.status === 'pending').length;
+    const nDone = liveBooks.length - nPending;
 
     // 格状态：详情接口没有网格的 stats，就地推一遍，**口径必须与后端
     // `domain/stocktake/service/query_service.cell_state` 一致**：
@@ -420,10 +457,11 @@ window.API = (() => {
         empty: !!d.cell_empty,
       },
       stats: {
-        books_total: books.length,
+        books_total: liveBooks.length,
         books_done: nDone,
         books_pending: nPending,
-        books_deleted: 0,           // 没有删除功能
+        // 标成「已删除」的条数：**不进本数**，界面单独说一句「已删 N 条（可显示）」
+        books_deleted: books.length - liveBooks.length,
         books_orphan: nOrphan,      // 没归位的碎片，界面上单独说一句
       },
       books,
@@ -480,8 +518,15 @@ window.API = (() => {
     if (!loc) return toError('这本书的 ID 认不出来', 'BAD_ID');
 
     if (status === 'deleted') {
-      return toError('「已删除」暂未开放：需要新增一种人工处置记录，正在等表结构评审',
-                     'NOT_SUPPORTED');
+      // 删除 = 追加一条 `deleted` 处置，**记录不物理删**（2026-11-16）。
+      // 后端把它从本数 / 清单 / 对账 / 识别率里排除；误删就按 U 撤销
+      // （撤销 = 再追加一条 revoke，读数原样回到列表里）。
+      const r = await req(
+        `/scans/${loc.scanId}/observations/${loc.obsId}/actions`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'deleted', operator: '复核', note: note || null }) });
+      if (r.httpError) return r;
+      return { book: { book_id: bookId, status: 'deleted' }, cell_state: 'pending' };
     }
 
     if (status === 'pending') {
@@ -564,8 +609,10 @@ window.API = (() => {
       // 第 2 趟的"看完"不该被它挡住，否则一格永远绿不了。
       // 注意 d.readings 是后端原始字段（snake_case），跟 mapCell 的输出不一样。
       const books = (d.readings || []).filter(r => !r.orphan || r.corrected_call_no);
+      // 「已删除」与「读不出」一样，都是**已经给了结论**，不挡整格确认。
       const pending = books.filter(r => !r.complete
           && r.action_type !== 'unreadable'
+          && r.action_type !== 'deleted'
           && !FINISHED.has(r.action_type)).length;
       if (pending > 0) {
         return { error: { code: 'HAS_PENDING',
@@ -698,7 +745,8 @@ window.API = (() => {
   //    observations 原先只装引擎读到的原文。人补的书还是落在这张表里，
   //    靠 `source` 列区分（`ocr` / `manual`）：不另建表，因为它要参与本数
   //    统计、要能改号、要出现在同一份列表里；分开存反而到处要 union。
-  //    `source` 同时是**能否删除的凭据** —— 只有 manual 能删。
+  //    `source` 是**删除时的凭据**：`manual`（补错了）和 `ocr`（识别多出来的假书，
+  //    2026-11-16 起）都能删；不认识的来源后端一律拒绝。
   // ══════════════════════════════════════════════════════════
   /* 补录一本漏读的书。
    * 落点是 observations 里一条 `source='manual'` 的读数 —— 不是另建一张表：
@@ -733,14 +781,10 @@ window.API = (() => {
     return { book: r };
   }
 
-  /* 删掉补录的书。识别出来的书后端会拒绝（400）——
-   * 界面上也不给按钮，但真正的门在服务层，不靠界面藏。 */
-  async function deleteBook(scanId, obsId) {
-    if (MODE === 'mock') return toError('演示模式不支持删除', 'NOT_SUPPORTED');
-    const r = await req(`/scans/${scanId}/books/${obsId}`, { method: 'DELETE' });
-    if (r && r.httpError) return r;
-    return { ok: true };
-  }
+  /* 删除走 `setBookStatus(bookId,'deleted')`（软删：追加一条 deleted 处置）。
+   * 2026-11-16 起不再有"物理删一条读数"这条路 —— 删错了要能撤销，
+   * 而撤销的前提是那条记录还在。后端 `DELETE /scans/{id}/books/{obs}` 保留着，
+   * 语义也是软删（给脚本 / 老客户端用），界面不走它。 */
 
   // ══════════════════════════════════════════════════════════
   // mock 分支（保留，后端没起时可以切回来演示）
@@ -906,7 +950,7 @@ window.API = (() => {
     getGrid, getCell, getScan, getCellActions, getSides, getSideDetail,
     updateBook, setBookStatus, setCellStatus, markUnreadable, markEmpty, createCapture,
     patchScanCell,
-    updateCellNote, addBook, addBookUnknown, deleteBook, resetMock,
+    updateCellNote, addBook, addBookUnknown, resetMock,
     currentSide, setSide,
   };
 })();

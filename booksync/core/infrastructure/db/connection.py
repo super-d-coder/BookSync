@@ -134,7 +134,7 @@ CREATE TABLE actions_new (
   obs_id            INTEGER REFERENCES observations(obs_id),
   type              TEXT NOT NULL CHECK (type IN
                     ('confirm','correct','wrong_shelf','unreadable','reshelved',
-                     'empty','revoke')),
+                     'empty','deleted','revoke')),
   corrected_call_no TEXT,
   operator          TEXT,
   at                TEXT NOT NULL,
@@ -156,26 +156,31 @@ def _has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:
 def _migrate_actions(conn: sqlite3.Connection) -> None:
     """把老库的 `actions` 表升级到现在的形状。
 
-    走过三版：
+    走过四版：
       v1（10-30 上午）：CHECK 里加 `empty`（整格确实是空的）
       v2（10-30 晚）  ：`scan_id` 改可空 + 加 `cell_id`
       v3（10-30 晚二）：加 `round_id` —— 没拍的格子也能置空之后，
                         那条结论必须知道属于哪一轮，否则下一轮会串味
                         （上一轮标的空架，这一轮照样显示已处理）
+      v4（11-16）      ：CHECK 里加 `deleted`（这条读数不成立，但记录保留）
 
     SQLite 改不了 CHECK、也改不了 NOT NULL，只能整表重建：
     建新表 → 拷数据 → 删旧表 → 改名 → 补索引。全程一个事务，失败回滚，
-    前后校验行数。幂等：三列齐全就返回。v2 的库（有 cell_id 没 round_id）
-    也必须重建，所以判据是 `round_id`，不是 `cell_id`。
+    前后校验行数。幂等：`round_id` 列齐全**且** CHECK 里有 `deleted` 就返回。
+    v2 的库（有 cell_id 没 round_id）也必须重建，所以两个判据都要看。
     """
     if not _has_column(conn, "actions", "scan_id"):
         return                                    # 表还不存在（新库由 schema.sql 建）
-    if _has_column(conn, "actions", "round_id"):
+    has_round = _has_column(conn, "actions", "round_id")
+    ddl_row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='actions'").fetchone()
+    has_deleted = bool(ddl_row and ddl_row[0] and "deleted" in ddl_row[0])
+    if has_round and has_deleted:
         return                                    # 已是 v3
 
     before = int(conn.execute("SELECT COUNT(*) FROM actions").fetchone()[0])
     has_cell = _has_column(conn, "actions", "cell_id")
-    if has_cell:
+    if has_cell and not has_round:
         # v2 允许"没拍就置空"但没存 round_id。这种行没法自动补轮次 ——
         # 猜一个轮次比报错更糟（会把结论挂到错的轮上），所以直接说清楚。
         # 实际上 v2 的接口没开通过（没有 /cells/{code}/empty），这里只是兜底。
@@ -195,7 +200,11 @@ def _migrate_actions(conn: sqlite3.Connection) -> None:
               " type, corrected_call_no, operator, at, note, revokes)"
               " SELECT action_id, scan_id, "
             + ("cell_id" if has_cell else "NULL")
-            + ", NULL, obs_id, type, corrected_call_no, operator, at, note, revokes"
+            + ", "
+            # v3→v4 重建时必须把 round_id 抄过去，写成 NULL 会把"哪一轮的空架结论"
+            # 全部抹掉（下一轮就会串味）
+            + ("round_id" if has_round else "NULL")
+            + ", obs_id, type, corrected_call_no, operator, at, note, revokes"
               " FROM actions;\n"
             "DROP TABLE actions;\n"
             "ALTER TABLE actions_new RENAME TO actions;\n"
@@ -212,7 +221,7 @@ def _migrate_actions(conn: sqlite3.Connection) -> None:
         raise RuntimeError(
             f"actions 表重建后行数对不上（{before} → {after}），请从备份恢复后再启动")
     logging.getLogger("booksync").info(
-        "actions 迁移完成：scan_id 可空 + cell_id + round_id（%d 条历史处置保留）", after)
+        "actions 迁移完成：CHECK 含 deleted（%d 条历史处置保留）", after)
 
 
 def _migrate_observations_outline(conn: sqlite3.Connection) -> None:
@@ -234,7 +243,8 @@ def _migrate_observations_source(conn: sqlite3.Connection) -> None:
     """给老库的 `observations` 补 `source` 列（`ocr` / `manual`）。
 
     老数据全是引擎读出来的，默认值就是 `ocr` —— 不用回填。
-    这一列决定"这条读数能不能删"：只有人工补录的能删。
+    这一列同时是"删除时的白名单"（`manual` / `ocr` 都放行，不认识的来源拒绝）；
+    删除本身是软删，见 `_migrate_actions` 的 v4 说明。
     """
     if not _has_column(conn, "observations", "scan_id"):
         return

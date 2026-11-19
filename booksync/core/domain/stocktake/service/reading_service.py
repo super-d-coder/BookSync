@@ -103,12 +103,15 @@ class ReadingService:
                  recognizer: IRecognizerPort,
                  locations: Optional[ILocationRepository] = None,
                  catalog: Optional[ICatalogPort] = None,
-                 cell_infer=None, binder=None):
+                 cell_infer=None, binder=None, library=None):
         self.files = files
         self.scans = scans
         self.recognizer = recognizer
         self.locations = locations
         self.catalog = catalog
+        # 每格一张的「标准图库」（交接用）。可以是 None：没配就不同步，
+        # 识别流程一个字都不受影响 —— 图库是派生目录，不是清点的一部分。
+        self.library = library
         # 读完以后"以读数为准重新定格"用的两个协作者。
         # 都允许为 None：没装配时退回旧行为（人标的格号说了算），
         # 测试和离线脚本不用被迫构造它们。
@@ -150,7 +153,20 @@ class ReadingService:
         got = self.scans.get(scan_id)
         if got is None:
             raise LookupError(f"scan_id={scan_id} 落库后查不到")
-        return self._rebind_by_content(got)
+        # 撞车、作废都已经定案了，这时候才知道"这一格的标准照片是不是它"。
+        # 放在最后一步、且不抛异常：图库是交接用的派生目录，
+        # 它出问题绝不能把一次成功的识别变成 failed。
+        result = self._rebind_by_content(got)
+        self._sync_library(result)
+        return result
+
+    def _sync_library(self, scan) -> None:
+        if self.library is None or scan is None:
+            return
+        try:
+            self.library.sync_scan(scan)
+        except Exception as e:                     # noqa: BLE001
+            log.warning("图库同步失败（不影响识别）scan=%s：%s", scan.scan_id, e)
 
     def _rebind_by_content(self, scan: Scan) -> Scan:
         """读完以后，判断**人选的那一格站不站得住**，站不住才改。
@@ -216,6 +232,7 @@ class ReadingService:
                     guess.cell_code, guess.votes, guess.total)
                 return scan
 
+        old_code = scan.cell_code
         try:
             self.binder.rebind_cell(scan.scan_id, guess.cell_code)
             log.warning("自动定格：scan=%s %s → %s（贴合度 当前 %s vs 反推 %s，%d/%d 票）",
@@ -229,6 +246,13 @@ class ReadingService:
             log.warning("自动定格失败 scan=%s → %s", scan.scan_id, guess.cell_code,
                         exc_info=True)
             return scan
+        # 改绑走了：原格那份标准照片已经不归它，删掉（放在 put 之前，
+        # 否则新的写进去之后这里会把同名文件误删 —— 两个格号不可能同名，但顺序清楚些）
+        if self.library is not None and old_code:
+            try:
+                self.library.drop(old_code)
+            except Exception as e:                 # noqa: BLE001
+                log.warning("图库删除旧格失败（不影响识别）%s：%s", old_code, e)
         return self.scans.get(scan.scan_id) or scan
 
     def _main_class_for(self, scan: Scan) -> str:

@@ -39,6 +39,20 @@ TITLE_XLSX = Path(os.environ.get(
 
 两份表相差 234 册（=借出数），对账口径不能混。"""
 
+# ── 每格一张的「标准图库」（交接用，2026-11-16 加）──────────────
+# `<面>/<格号>.jpg`，一格一张、同名覆盖。纯派生目录：能整包拷给别人直接用，
+# 删了也能靠 `tools/library.py --build` 从库里重建。
+_lib_env = (os.environ.get("BOOKSYNC_LIBRARY") or "").strip()
+LIBRARY_ON = _lib_env.lower() not in ("0", "off", "false", "none")
+LIBRARY_DIR = Path(_lib_env) if (_lib_env and LIBRARY_ON) else DATA_DIR / "library"
+"""图库位置。默认在数据目录下（跟 `scans/` 同盘 → 能用硬链接，零额外空间）。
+想放到别的盘就设 `BOOKSYNC_LIBRARY=D:\\BookSync图库`（那次会自动退回复制）。
+`BOOKSYNC_LIBRARY=0` 关掉整套图库同步。"""
+
+LIBRARY_MODE = (os.environ.get("BOOKSYNC_LIBRARY_MODE") or "link").strip().lower()
+"""`link`（默认，同盘硬链接，不占额外空间）或 `copy`（真拷贝，可单独设只读）。
+硬链接跨盘会自动退回复制，所以换盘不用改这个值。"""
+
 CELL_RANGES_XLSX = Path(os.environ.get(
     "BOOKSYNC_CELL_RANGES",
     PROJECT_ROOT / "data" / "reference" / "3.4阅览室图书每列索书号--条形号.xlsx"))
@@ -65,4 +79,6 @@ SPINE_MODEL = Path(os.environ.get(
 """分割模型。导出方式见 `recognizer/spine/seg.py` 的文件头。"""
 
 MIN_BARCODE_PX = float(os.environ.get("BOOKSYNC_MIN_BARCODE_PX", 200))
-"""覆盖 SubmitPolicy 的默认值。默认值本身在 domain 里。"""
+"""**只用于日志**，不再拒收（2026-11-16）。低于它会打一条 warning 留数据，
+但图照收、照识别 —— 码宽测不出字清不清楚（见 `SubmitPolicy.min_barcode_px`）。
+它覆盖的是 `SubmitPolicy` 的默认值，而那个默认值现在也只剩日志用途。"""

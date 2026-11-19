@@ -106,6 +106,20 @@ class ScanDetailView:
     （主人 2026-11-09："静默去掉，但数据库有记录"）。
     """
 
+    deleted: Tuple[Observation, ...] = ()
+    """人工标了「已删除」的读数（`actions.type='deleted'`，2026-11-16 加）。
+
+    与 `noise_count` 的区别：噪声是**系统自己判**的（无号无字 + 太窄），
+    这个是**人判**的（多识别：架子、立书板、缝隙、异物被当成书）。
+    两者都"数据留库、不进本数"，但这一种**可以撤销** —— 误删就再追加一条
+    `revoke`，读数立刻回到 `readings` 里。
+    没进 `readings`、没进 `stats`；界面默认不显示，要看时按需放出来。
+    """
+
+    @property
+    def deleted_count(self) -> int:
+        return len(self.deleted)
+
     cell_suggestion: Optional[CellSuggestion] = None
     """反推认为"这一格可能是别的格"。**只提示，不改数据**（见 `CellSuggestion`）。"""
 

@@ -50,7 +50,7 @@ def create_app(container: Container = None, start_worker: bool = None) -> FastAP
     app.include_router(scan_controller.build_router(
         query=c.query_service, scan_service=c.scan_service,
         files=c.files, locations=c.locations, titles=c.titles,
-        manual=c.manual_service))
+        manual=c.manual_service, library=c.library))
     app.include_router(query_controller.build_router(
         query=c.query_service, scans=c.scans,
         locations=c.locations, engine=settings.ENGINE,

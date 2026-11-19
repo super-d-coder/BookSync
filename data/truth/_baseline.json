@@ -1,0 +1,28 @@
+{
+ "25A-1-2": {
+  "books": 24,
+  "orphans": 3,
+  "with_no": 24,
+  "hit": 23,
+  "total": 26,
+  "sec": 6.6
+ },
+ "25A-2-2": {
+  "books": 23,
+  "orphans": 0,
+  "with_no": 23,
+  "hit": 22,
+  "total": 23,
+  "sec": 4.6
+ },
+ "34B-5-2": {
+  "books": 30,
+  "orphans": 3,
+  "with_no": 26,
+  "hit": 23,
+  "total": 32,
+  "sec": 12.3
+ },
+ "_saved_at": "2026-11-08 01:51",
+ "_metric": "books_with_cls"
+}

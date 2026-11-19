@@ -25,7 +25,16 @@ CLASS_RE = re.compile(r"^[A-Z]{1,3}\d{1,3}(?:\.\d{1,3})?(?:-\d{1,3})?$")
 # `^[A-Z]\d{1,4}(?:-\d{1,3})?$` 不收尾字母 → 24 条里 18 条丢掉种次号，
 # 只剩 I247.58。放宽这一位后：25A3-2 7/24→24/24、25A1-3 18/23→23/23，
 # 而 J 基线 1处理.jpg 仍是 31 条 / 28 正确（missed/extra 清单完全不变）。
-CUTTER_RE = re.compile(r"^[A-Z]\d{1,4}[A-Z]?(?:-\d{1,3})?$")
+CUTTER_RE = re.compile(r"^[A-Z]\d{1,4}[A-Z]{0,2}(?:-\d{1,3})?$")
+
+# 「字母 + 4 位数字」在清单里**一条都没有**（13787 个种次号：1 位 14 / 2 位 485 /
+# 3 位 12928 / 4 位 0），所以末位一定是尾字母被认成了数字（`M019D` → `M0190`）。
+# 每个数字给一个首选，按形近挑；`9` 没有像样的形近字母 → 不猜。
+_OVERLONG = re.compile(r"([A-Z])(\d{3})(\d)")
+DIGIT_AS_TAIL_LETTER = {"0": "D", "1": "I", "2": "Z", "3": "B", "4": "A",
+                        "5": "S", "6": "G", "7": "T", "8": "B"}
+"""尾字母允许 2 个（2026-11-16，依据馆方清单：2 个尾字母的真实种次号 589 条，
+如 `M449AO`、`C555AB`、`S527AE`；没有 3 个的）。必须和 `spine/parse.py` 那份一致。"""
 NUMERIC_RE = re.compile(r"^\d{1,4}(?:-\d{1,3})?$")
 NUMERIC_DOT_RE = re.compile(r"^\d{1,3}(?:\.\d{1,3})?(?:-\d{1,3})?$")
 
@@ -155,7 +164,10 @@ def looks_like_class(tok: str) -> bool:
 
 
 def looks_like_cutter(tok: str) -> bool:
-    return bool(CUTTER_RE.match(tok))
+    """像不像种次号。4 位数字的**不算** —— 那种要走 repair（会标「待确认」）。"""
+    if not CUTTER_RE.match(tok):
+        return False
+    return not _OVERLONG.fullmatch(tok.partition("-")[0])
 
 
 def repair_cutter_digits(tok: str, main_class: str = MAIN_CLASS_DEFAULT):
@@ -167,9 +179,18 @@ def repair_cutter_digits(tok: str, main_class: str = MAIN_CLASS_DEFAULT):
         （三条真值已用原图肉眼核对过，只差 O↔0）
     首位读到数字时，只有**唯一候选**才猜（1→I/L、0→O/D 有歧义 → 不猜）。
     """
-    if not tok or len(tok) < 3 or CUTTER_RE.match(tok):
+    if not tok or len(tok) < 3:
         return None
     body, sep, aux = tok.partition("-")
+    over = _OVERLONG.fullmatch(body)
+    if over:                                          # 末位数字其实是尾字母
+        letter = DIGIT_AS_TAIL_LETTER.get(over.group(3))
+        if not letter:
+            return None
+        cand = f"{over.group(1)}{over.group(2)}{letter}" + (f"-{aux}" if sep else "")
+        return cand if CUTTER_RE.match(cand) else None
+    if CUTTER_RE.match(tok):
+        return None
     if len(body) < 3:
         return None
 

@@ -119,17 +119,26 @@ class ReadingOut(BaseModel):
         None, description="按索书号从馆藏清单反查到的题名；查不到 / 一号多名给 null。"
                           "**和 `title` 可能不一样**：`title` 是识别原文，这个是书上真正印的名字。")
     title_from_catalog: bool = Field(
-        False, description="true = 清单题名可以直接当书名显示（两者够像，或识别为空）；"
-                           "false = 清单题名只作提示 —— 例如同一索书号下是一整套书的不同卷，"
-                           "清单只登记了其中一卷，照抄会把整排都标成同一本书。")
+        False, description="true = 清单题名可以直接当书名显示。"
+                           "`title_match` 为 exact / picked / picked_class 时都是 true。")
+    title_match: str = Field(
+        "missing",
+        description="书名是怎么来的（2026-11-16 四条规则）：\n"
+                    "· `exact` — 号命中（唯一题名，或「号+卷次」精确命中），**不考虑卷次**\n"
+                    "· `picked` — 一号多卷但没读到卷次：用读到的书名在该号所有卷里**推举最像的一卷**\n"
+                    "· `picked_class` — 缺种次号：用读到的书名在该分类号下所有号里推举\n"
+                    "· `no_title` — 需要推举但**没读到书名**，不猜（`title_variants` 给出候选）\n"
+                    "· `missing` — 清单里没有这个号 → 界面应显示「没查到索书号」\n"
+                    "`picked*` 是**猜的**，界面要和 `exact` 区分开。")
     title_variants: List[str] = Field(
         default_factory=list,
         description="这个索书号在清单里对应**多个**题名时全部列在这里（一套书的多卷）。"
                     "`title_catalog` 为 null 但这里非空 = **号对上了，只是没读到卷次**，"
                     "界面应把候选项摆出来让人对照书标，而不是显示空白。")
     source: str = Field("ocr", description="`ocr` = 引擎读出来的；`manual` = 人补录的。"
-                                        "**只有 manual 允许删除** —— 识图只会少读不会多读，"
-                                        "删掉一条 ocr 读数等于抹掉\"读到过\"这件事。")
+                                        "两种都允许删除：补录的（补错了）、"
+                                        "识别的（**多识别** —— 架子/缝隙/异物被当成书，"
+                                        "这种读数架上根本没有，改号只会造假号）。")
     complete: bool = Field(description="cls 和 cutter 都有")
     cls_conf: Optional[float] = None
     cutter_conf: Optional[float] = None
@@ -232,6 +241,12 @@ class ScanDetailOut(ScanOut):
                        "不进本数；界面可以用它说一句「另有 N 条已隐藏」。")
     readings: List[ReadingOut] = Field(default_factory=list,
                                        description="按 x 从左到右")
+
+    n_deleted: int = Field(
+        0, description="**被人标成「已删除」**的读数条数（`action_type='deleted'`）。"
+                       "这些行**照样出现在 `readings` 里**（状态是 deleted，界面画成灰行），"
+                       "但**不进 `n_readings` / 本数 / 对账 / 识别率 / 导出** —— "
+                       "记录留在库里，删错了追加一条 `revoke` 就恢复。")
 
     cell_suggestion: Optional[CellSuggestionOut] = Field(
         None, description="反推认为这一格可能是别的格（只提示，不改数据）。"

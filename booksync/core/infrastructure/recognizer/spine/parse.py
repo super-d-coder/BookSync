@@ -24,7 +24,14 @@ CLASS_RE = re.compile(r"^[A-Z]{1,3}\d{1,3}(?:\.\d{1,3})?(?:-[0-9A-Z]{1,3})?$")
 
 辅助号那段和种次号同一个坑（2026-11-07）：原来只认纯数字，
 `I247.5-1A` 这种带字母的辅助区分号会被拒。"""
-CUTTER_RE = re.compile(r"^[A-Z]\d{1,4}[A-Z]?(?:-[0-9A-Z]{1,4})?$")
+CUTTER_RE = re.compile(r"^[A-Z]\d{1,4}[A-Z]{0,2}(?:-[0-9A-Z]{1,4})?$")
+r"""种次号形状：1 个字母 + 1~4 位数字 + **最多 2 个**尾字母 + 可选 `-辅助号`。
+
+尾字母从"最多 1 个"放宽到 2 个（2026-11-16）：按馆方清单实测 33781 条，
+尾字母个数分布是 0 个 13323 / 1 个 8269 / **2 个 589**，没有 3 个的。
+旧正则把 `S527AE`（真号，现场 32A-3-2 第 15 本）判成"不是种次号"，
+结果是分类号填上了、种次号空着 —— 界面上标「待确认」，人得手工补。
+"""
 """种次号：`C591`、`C591A`、`C591-1`、`C591-1A`。
 
 ★ 2026-11-07 修：辅助号那段原来只认纯数字（`-` 后面 1~3 位数字），
@@ -78,6 +85,18 @@ _TAIL_LETTERS = frozenset("ABCEFHL")
 #   **O 和 I 一次都没当过首位**（各 0 次）
 # 所以首位读到数字时，`0` 蒙 `D`（不是 O）、`1` 蒙 `L`（不是 I）—— 按频率，不按形近表顺序。
 DIGIT_TO_HEAD = {"0": "D", "1": "L", "2": "Z", "5": "S", "8": "B"}
+
+# 末位数字其实是**尾字母**（形近）。2026-11-17 依据馆方清单定的：
+#   清单 13787 个种次号里，数字位数分布 = 1 位 14 / 2 位 485 / **3 位 12928 / 4 位以上 0 条**。
+#   所以读到「字母 + 4 位数字」时，第 4 位几乎一定是尾字母被认成了数字
+#   （现场 `M019D` 被读成 `M0190`，书名因此查不到）。
+# 每个数字只给**一个**首选（种次号末尾只可能有一个真字母），按形近挑；
+# 末位字母的真实频次（A 2067 / B 957 / C 582 / D 367 / E 267 / G 163 / I 112 …）
+# 与形近关系一致：0→D、1→I、2→Z、3/8→B、4→A、5→S、6→G、7→T。
+# `9` 没有像样的形近字母（g 不算），宁可不猜。
+_OVERLONG = re.compile(r"([A-Z])(\d{3})(\d)")
+DIGIT_AS_TAIL_LETTER = {"0": "D", "1": "I", "2": "Z", "3": "B", "4": "A",
+                        "5": "S", "6": "G", "7": "T", "8": "B"}
 
 _NORM = {"，": ",", "。": ".", "．": ".", "／": "/", "－": "-", "—": "-", "–": "-",
          "：": ":", "（": "(", "）": ")", "【": "", "】": "", "《": "", "》": ""}
@@ -146,6 +165,11 @@ def as_cutter(tok: str, main_class: str) -> str | None:
     if not tok or tok.startswith(main_class):
         return None
     if CUTTER_RE.match(tok):
+        # 4 位数字的种次号在清单里**一条都没有**（见 DIGIT_AS_TAIL_LETTER 的统计），
+        # 说明末位是尾字母被认成了数字。这种不当"读对了"，交给
+        # `repair_cutter_digits` 去猜并标「待确认」—— 猜的位置必须留痕。
+        if _OVERLONG.fullmatch(tok.partition("-")[0]):
+            return None
         return tok
     # 种次号首字母被读成数字：Z479 -> 2479、Z726 -> 2726（实测 25A-1-3 三本全中）。
     # 中图法种次号首字符**必定是字母**，所以这里可以修；但只在候选唯一时才修
@@ -177,13 +201,16 @@ def repair_cutter_digits(tok: str, main_class: str,
 
     ★ 2026-11-07 主人拍板（`23B-10-2` 现场）：**猜错了也比空着好**。
     依据是中图法种次号的形状，不是自由发挥：
-        首位  只能是字母（读到数字时按 DIGIT_AS_LETTER 猜，**候选唯一才猜**）
-        中间  只能是数字（读到字母时按 LETTER_AS_DIGIT 换回，O→0 是最高频的一对）
-        末位  可能是字母（`H958A`/`J000B`/`J000H`/`J000L` 都是真号）→ 保留
+        首位  只能是字母。读到数字时，**先试"本格多数首字母"**（`head_hint`），
+              再退回形近表 —— 实测 `8527E` 的真号是 `S527AE`，8→B 是错的、8→S 才对
+        中间  只能是数字（读到字母时按 LETTER_AS_DIGIT 换回，O→0 是最高频的一对）；
+              换不成的字母当尾字母往后挪（`852ZAE` → `S522AE`）
+        末位  可能是字母（`H958A`/`J000B`/`J000H`/`J000L`/`S527AE` 都是真号）→ 保留
               —— 但末位若是 O/I/S/Z/G/T/D/Q 这种"数字形近字母"，换回数字
                  （书标上没人拿 O 当尾字母，`JOOO` 的真值是 `J000` 不是 `J00O`）
 
-    实测：`JOOOL → J000L`、`JOOOB → J000B`、`JOOOH → J000H`（三条真值已肉眼核对）。
+    实测：`JOOOL → J000L`、`JOOOB → J000B`、`JOOOH → J000H`（三条真值已肉眼核对）；
+    `8527E → S527E`、`852ZAE → S522AE`（同格多数首字母 S，2026-11-16 加）。
     **猜出来的一律带 `guessed_from`（原文），界面标「待确认」，不静默当正确。**
     """
     if not tok:
@@ -194,55 +221,88 @@ def repair_cutter_digits(tok: str, main_class: str,
     if tok.isdigit() and head_hint:
         cand = head_hint + tok
         return cand if CUTTER_RE.match(cand) else None
-    if len(tok) < 3 or CUTTER_RE.match(tok):
-        return None                                   # 已经合法 / 太短，不猜
 
     body, sep, aux = tok.partition("-")               # 辅助号原样带着，不参与猜
+
+    # 「字母 + 4 位数字」= 末位其实是尾字母（清单里 4 位数字的号一条都没有）。
+    # 例：`M0190` 真号是 `M019D`（现场 23A-1-3），`L2045` 真号是 `L204S`。
+    over = _OVERLONG.fullmatch(body)
+    if over:
+        letter = DIGIT_AS_TAIL_LETTER.get(over.group(3))
+        if not letter:
+            return None                               # 9 之类没有像样的形近字母
+        cand = f"{over.group(1)}{over.group(2)}{letter}" + (f"-{aux}" if sep else "")
+        return cand if CUTTER_RE.match(cand) else None
+
+    if len(tok) < 3 or CUTTER_RE.match(tok):
+        return None                                   # 已经合法 / 太短，不猜
     if len(body) < 3:
         return None
 
     head, rest = body[0], body[1:]
+    if not rest:
+        return None
+
+    # 首位候选。**先信"本格多数首字母"**（同一排的著者号通常同段）：
+    # 实测 `8527E` / `852ZAE` 的真值是 `S527AE` —— 形近表给 8→B 是错的，
+    # 8→S 才对，而这一格的多数首字母正好是 S。
+    heads: list[str] = []
     if head.isdigit():
+        if head_hint and head_hint.isalpha() and head_hint.isascii():
+            heads.append(head_hint)
         letters = DIGIT_AS_LETTER.get(head, "")
-        if not letters:
-            return None
-        # 主人 2026-11-07：「猜不准也得蒙一个上去」。
-        # 先按实测频率挑（0→D、1→L，见 DIGIT_TO_HEAD），挑中主类字母才退回避选。
-        pick = DIGIT_TO_HEAD.get(head) or letters[0]
-        if pick == main_class or pick not in letters:
-            pick = ([c for c in letters if c != main_class] or list(letters))[0]
-        head = pick
-    elif not (head.isalpha() and head.isascii()):
-        return None
-    if head == main_class:                            # 主类字母开头的是分类号，不是种次号
-        return None
-
-    last = rest[-1]
-    middle = rest[:-1]
-    if not middle:
-        return None                                   # 只剩一位，没有可猜的数字位
-
-    out = []
-    for ch in middle:
-        if ch.isdigit():
-            out.append(ch)
-        elif ch in LETTER_AS_DIGIT:
-            out.append(LETTER_AS_DIGIT[ch])
-        else:
-            return None                               # 汉字 / 符号 → 根本不是号
-
-    if last.isdigit():
-        out.append(last)
-    elif last in _TAIL_LETTERS:
-        out.append(last)                              # 真当过尾字母，保留
-    elif last in LETTER_AS_DIGIT:
-        out.append(LETTER_AS_DIGIT[last])             # O/I/S… 更像数字
-    elif last.isalpha() and last.isascii():
-        out.append(last)                              # 不在形近表里的字母，只能是字母
+        if letters:
+            heads.append(DIGIT_TO_HEAD.get(head) or letters[0])
+            heads.extend(c for c in letters if c not in heads)
+    elif head.isalpha() and head.isascii():
+        heads.append(head)
     else:
         return None
 
-    cand = head + "".join(out) + (f"-{aux}" if sep else "")
+    for h in heads:
+        if h == main_class:                     # 主类字母开头的是分类号，不是种次号
+            continue
+        cand = _build_cutter(h, rest, aux if sep else None)
+        if cand:
+            return cand
+    return None
+
+
+def _build_cutter(head: str, rest: str, aux: str | None) -> str | None:
+    """把 `head + rest` 拼成合法种次号：中间位字母→数字，尾字母保留或换数字。
+
+    中间位出现"形近表里换不成数字"的字母（`852ZAE` 里的 `A`）时，**当它是尾字母
+    往后挪**，而不是整条放弃 —— 真号 `S527AE` 的尾字母正好是 `AE` 两个。
+    """
+    last, middle = rest[-1], rest[:-1]
+    if not middle:
+        return None                             # 只剩一位，没有可猜的数字位
+
+    digits: list[str] = []
+    extra: list[str] = []                       # 中间位换不成数字的字母 → 挪到尾部
+    for ch in middle:
+        if ch.isdigit():
+            digits.append(ch)
+        elif ch in LETTER_AS_DIGIT:
+            digits.append(LETTER_AS_DIGIT[ch])
+        elif ch.isalpha() and ch.isascii() and len(extra) < 2:
+            extra.append(ch)
+        else:
+            return None                          # 汉字 / 符号 → 根本不是号
+
+    tail: list[str] = list(extra)
+    if last.isdigit():
+        tail.append(last)
+    elif last in _TAIL_LETTERS:
+        tail.append(last)                        # 真当过尾字母，保留
+    elif last in LETTER_AS_DIGIT:
+        tail.append(LETTER_AS_DIGIT[last])       # O/I/S… 更像数字
+    elif last.isalpha() and last.isascii():
+        tail.append(last)                        # 不在形近表里的字母，只能是字母
+    else:
+        return None
+
+    cand = head + "".join(digits) + "".join(tail) + (f"-{aux}" if aux else "")
     return cand if CUTTER_RE.match(cand) else None
 
 

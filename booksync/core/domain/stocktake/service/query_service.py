@@ -165,10 +165,19 @@ class QueryService:
         # 0 本也可能是拍糊了还没人管（那时是 pending，不是 processed）。
         emptied = any(a.obs_id is None and a.type is ActionType.EMPTY for a in valid)
 
+        # 「人判这条读数不成立」的（`actions.type='deleted'`，2026-11-16）：
+        # 记录留在库里、不进本数、默认不进界面 —— 和 noise 一样"藏起来不删掉"，
+        # 区别是**这个是人判的、可撤销**（追加一条 revoke 就回到列表里）。
+        deleted = tuple(o for o in raw
+                        if by_obs.get(o.obs_id)
+                        and by_obs[o.obs_id].type is ActionType.DELETED)
+        deleted_ids = {o.obs_id for o in deleted}
+        rest = tuple(o for o in raw if o.obs_id not in deleted_ids)
+
         # 「不是书、也什么都没读到」的读数不进界面、不进本数（数据仍在库里）。
         # 人碰过的不藏 —— by_obs 里有它就说明有人认为那里真有本书。
-        readings = tuple(o for o in raw if not is_noise(o, handled=o.obs_id in by_obs))
-        noise_count = len(raw) - len(readings)
+        readings = tuple(o for o in rest if not is_noise(o, handled=o.obs_id in by_obs))
+        noise_count = len(rest) - len(readings)
 
         stats = ScanStats(
             total=len(readings),
@@ -180,6 +189,7 @@ class QueryService:
                               corrections=corrections,
                               cell_empty=(emptied or extra_empty),
                               noise_count=noise_count,
+                              deleted=deleted,
                               cell_suggestion=self._suggest_cell(scan, cell))
 
     # ── 轮次 ────────────────────────────────────────────────

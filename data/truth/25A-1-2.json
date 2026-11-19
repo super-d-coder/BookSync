@@ -1,0 +1,167 @@
+{
+ "cell_id": "25A-1-2",
+ "image": "data/runtime/scans/23/23eb8a003c42d6f83b2cbd930554523e5afac3bc8aaae01197fa17d5897489fd.jpg",
+ "main_class": "I",
+ "scope": "整格（26 本）",
+ "true_count": 26,
+ "true_count_note": "主人 2026-11-08 说这一格已经逐本核过、全部改对；本清单取『人改过就用人的，没改过就用引擎的』。",
+ "truth_source": "库里 scan_id=10 的复核结果（actions.corrected_call_no 优先）",
+ "books": [
+  {
+   "seq": 1,
+   "call_no": "I247.57/Z318",
+   "from": "ocr",
+   "obs_id": 233
+  },
+  {
+   "seq": 2,
+   "call_no": "I247.57/Z318",
+   "from": "ocr",
+   "obs_id": 234
+  },
+  {
+   "seq": 3,
+   "call_no": "I247.57/Z322",
+   "from": "ocr",
+   "obs_id": 236
+  },
+  {
+   "seq": 4,
+   "call_no": "I247.57/Z333A",
+   "from": "ocr",
+   "obs_id": 237
+  },
+  {
+   "seq": 5,
+   "call_no": "I247.57/Z333A",
+   "from": "ocr",
+   "obs_id": 238
+  },
+  {
+   "seq": 6,
+   "call_no": "I247.57/Z339A",
+   "from": "ocr",
+   "obs_id": 239
+  },
+  {
+   "seq": 7,
+   "call_no": "I247.57/Z340",
+   "from": "ocr",
+   "obs_id": 240
+  },
+  {
+   "seq": 8,
+   "call_no": "I247.57/Z348",
+   "from": "ocr",
+   "obs_id": 241
+  },
+  {
+   "seq": 9,
+   "call_no": "I247.57/Z348",
+   "from": "ocr",
+   "obs_id": 242
+  },
+  {
+   "seq": 10,
+   "call_no": "I247.57/Z353",
+   "from": "ocr",
+   "obs_id": 243
+  },
+  {
+   "seq": 11,
+   "call_no": "I247.57/Z353",
+   "from": "ocr",
+   "obs_id": 244
+  },
+  {
+   "seq": 12,
+   "call_no": "I247.57/Z354",
+   "from": "ocr",
+   "obs_id": 245
+  },
+  {
+   "seq": 13,
+   "call_no": "I247.57/Z354",
+   "from": "ocr",
+   "obs_id": 246
+  },
+  {
+   "seq": 14,
+   "call_no": "I247.57/Z354C",
+   "from": "correct",
+   "obs_id": 247
+  },
+  {
+   "seq": 15,
+   "call_no": "I247.57/Z428",
+   "from": "correct",
+   "obs_id": 248
+  },
+  {
+   "seq": 16,
+   "call_no": "I247.57/Z428",
+   "from": "ocr",
+   "obs_id": 249
+  },
+  {
+   "seq": 17,
+   "call_no": "I247.57/Z428A",
+   "from": "ocr",
+   "obs_id": 250
+  },
+  {
+   "seq": 18,
+   "call_no": "I247.57/Z428A",
+   "from": "ocr",
+   "obs_id": 251
+  },
+  {
+   "seq": 19,
+   "call_no": "I247.57/Z437A",
+   "from": "ocr",
+   "obs_id": 252
+  },
+  {
+   "seq": 20,
+   "call_no": "I247.57/Z432",
+   "from": "ocr",
+   "obs_id": 253
+  },
+  {
+   "seq": 21,
+   "call_no": "I247.57/Z450",
+   "from": "ocr",
+   "obs_id": 254
+  },
+  {
+   "seq": 22,
+   "call_no": "I247.57/Z450",
+   "from": "ocr",
+   "obs_id": 255
+  },
+  {
+   "seq": 23,
+   "call_no": "I247.57/Z453",
+   "from": "correct",
+   "obs_id": 256
+  },
+  {
+   "seq": 24,
+   "call_no": "I247.57/Z455A",
+   "from": "ocr",
+   "obs_id": 257
+  },
+  {
+   "seq": 25,
+   "call_no": "I247.57/Z456A",
+   "from": "ocr",
+   "obs_id": 258
+  },
+  {
+   "seq": 26,
+   "call_no": "I247.57/Z456A",
+   "from": "correct",
+   "obs_id": 404
+  }
+ ]
+}

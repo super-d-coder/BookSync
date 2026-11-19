@@ -135,6 +135,10 @@
   .tag.manual { background:#eef1ff; color:#4a56c8; margin-left:4px; font-style:normal; }
   .tag.shelf { background:var(--red-soft); color:var(--red); }
   .tag.ok { background:var(--green-soft); color:var(--green); }
+  /* 「已删除」：记录还在库里，只是不进本数。整行压暗 + 删除线，一眼能看出它不参与统计 */
+  .tag.ghost { background:#eef0f3; color:#8b909c; }
+  .r.ghost .cn, .r.ghost .tt { color:#b9bfc9; text-decoration:line-through; }
+  .r.ghost .cn .vol { opacity:.5; }
 
   .ops { background:#f7f9fc; border-bottom:1px solid var(--line);
          padding:7px 16px 8px 64px; display:flex; gap:8px; align-items:center;
@@ -315,6 +319,7 @@
   <span class="grow"></span>
   <button id="btn-next">下一个要看的</button>
   <button id="btn-addbook" title="识别漏读时，手工补一本（补录的书可以删）">＋ 补一本</button>
+  <button id="btn-del" title="识别多出来的（架子、缝隙、异物被当成书）或补录补错了 —— 标成「已删除」。记录留在库里、不参与计数；删错了按 U 撤销">删除这一本</button>
   <button id="btn-shelf">导出核查清单</button>
   <button id="btn-undo-cell" hidden>撤销「看完」</button>
   <button class="primary" id="btn-done">这一格看完了</button>
@@ -322,7 +327,7 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="assets/api.js?v=20261109b"></script>
+<script src="assets/api.js?v=20261116c"></script>
 <script>
 const APIV = window.API;
 const QS = new URLSearchParams(location.search);
@@ -346,6 +351,10 @@ const NL = String.fromCharCode(10);
    顺序有讲究：unreadable 是"最后一次结论"，压过前面的改号/确认；
    改号只要发生过就一直显示（先改号再确认，号不能退回引擎原文）。 */
 function rowState(b) {
+  // 已删除排最前：它是"这条读数不成立"的结论，比任何处置都强 ——
+  // 记录还在库里，只是不进本数、不进清单，按 U 撤销就回来。
+  if (b.deleted)                    return { t: '已删除', c: 'ghost',
+                                             tip: '标成"不是书"了（多识别）。记录还在库里、不进本数；按 U 撤销' };
   if (b.actionType === 'unreadable') return { t: '需要现场核查', c: 'shelf' };
   if (b.correctedCallNo)             return { t: '已改号', c: 'ok' };
   if (b.actionType === 'confirm')    return { t: '已确认', c: 'seen' };
@@ -374,7 +383,7 @@ function rowState(b) {
 /* 「还要人看」只有一种：读不全、且没给过任何结论。
    标了「需要现场核查」的书已经有了结论（第 3 趟一起去架子），不算待办 ——
    否则按 n 会一直跳回同一批书，底下的"待看"也永远清不到 0。 */
-const isTodo = b => !!b.needsReview;
+const isTodo = b => !!b.needsReview && !b.deleted;
 
 /* ── 载入 ──
    ?scan= 是"刚拍的那一张"，没有就是"这一格现在的结果"。
@@ -514,6 +523,10 @@ function noTitleText(b) {
   // 「看不清 · 待核查」补的书：号还没给，谈不上"查不到书名"——
   // 说"查不到"会让人以为系统查过了（2026-11-07 页面实测发现的错文案）。
   if (b.source === 'manual' && !b.call_no) return '（书标没看清 · 号待现场补）';
+  // 2026-11-16 四条规则：把"没查到号"和"没读到书名"分开说 —— 处置完全不同
+  // （前者是清单没这个号，后者是书标太糊要人认）。
+  if (b.titleMatch === 'missing') return '（没查到索书号）';
+  if (b.titleMatch === 'no_title') return '（没读到书名）';
   return b.source === 'manual' ? '（查不到书名）' : '（没读到书名）';
 }
 
@@ -577,10 +590,13 @@ function renderList() {
     // 人改过的号是整串，卷次混在 call_no 里 —— 单拎出来用同一套卷次样式显示，
     // 否则同一列里有的标黄、有的黑字，看着像两种东西。
     if (!vol && b.correctedCallNo) {
-      const m = String(cn || '').match(/^(.*?)\s*([（(][^（）()]*[)）])\s*$/);
+      // 括号后允许再跟数字/字母：`(3)2`、`(2)1C` 都是馆方真实写法（清单里 1000+ 条）。
+      // 旧正则只认"括号结尾"，于是 `(3)2` 没被拆出来 → 整串留在 cn 里当黑字，
+      // 而别的行卷次是黄底徽章 —— 同一列两种样子（2026-11-16 现场指出）。
+      const m = String(cn || '').match(/^(.*?)\s*([（(][^（）()]*[)）]\s*[0-9A-Za-z]*)\s*$/);
       if (m && m[1].trim()) { cn = m[1].trim(); vol = m[2].trim(); }
     }
-    html += `<div class="r${i === cur ? ' on' : ''}" data-i="${i}">
+    html += `<div class="r${i === cur ? ' on' : ''}${b.deleted ? ' ghost' : ''}" data-i="${i}">
       <span class="n">${i + 1}</span>
       <span class="cn ${cn ? '' : 'none'}">${esc(cn || '（无号）')}${
         vol ? `<i class="vol">${esc(vol)}</i>` : ''}</span>
@@ -599,7 +615,9 @@ function renderList() {
       // 撤销之后这条读数还在、号也还在，状态会变成「正确」—— 那等于说
       // "机器读到它了"，而事实是机器根本没读到。要反悔只有「删掉这条补录」。
       const hasAct = !!(b.actionType || b.correctedCallNo);
-      const canUndo = hasAct && b.source !== 'manual';
+      // 补录的行不给撤销（它的"已改号"不是从机器读数纠过来的）；**但删除了要给** ——
+      // 软删的唯一退路就是撤销，补录的书也一样。
+      const canUndo = hasAct && (b.source !== 'manual' || b.deleted);
       const p = parseCall(b);
       html += `<div class="ops">
         <div class="segbar">
@@ -616,9 +634,7 @@ function renderList() {
         <button data-a="ok">确认这本没问题</button>
         <button data-a="shelf">需要现场核查</button>
         <button data-a="undo"${canUndo ? '' : ' hidden'}>撤销这本的处置</button>
-        ${b.source === 'manual'
-          ? '<button data-a="del" title="只删补录的书；识别出来的删不掉">删掉这条补录</button>'
-          : ''}
+        <button data-a="del" title="标成「已删除」：记录留在库里、不进本数；标错了按 U 撤销">删除这一本</button>
         <span class="hint">空格=对 · R=需要现场核查${canUndo ? ' · U=撤销' : ''}</span>
         ${fragHint(b)}
         <div class="segslot" id="segslot"></div>
@@ -683,8 +699,8 @@ async function act(a) {
     // 只撤这一本的全部有效处置，不动别的书、不动整格确认
     // 补录的行没有"撤销"这回事：撤了之后读数还在、号还在，状态会变成「正确」，
     // 等于说机器读到过它。要反悔直接把这条补录删掉。
-    if (b.source === 'manual') {
-      return toast('补录的书没有可撤销的处置 —— 要反悔请点「删掉这条补录」');
+    if (b.source === 'manual' && !b.deleted) {
+      return toast('补录的书没有可撤销的处置 —— 要反悔请点「删除这一本」');
     }
     if (!(b.actionType || b.correctedCallNo)) {
       // 处理完会自动跳到下一行，这时候最容易出现"刚确认完就想撤回"：
@@ -695,20 +711,23 @@ async function act(a) {
     if (r.error) return toast(r.error.message);
     toast('已撤销这一本的处置');
   } else if (a === 'del') {
-    // 只有补录的能删。界面本来就不给识别出来的书显示这个按钮，
-    // 这里再挡一道 —— 快捷键 / 控制台调 act('del') 也不能绕过去。
-    if (b.source !== 'manual') return toast('识别出来的书不能删（只能改号）');
-    const m = /^s(\d+)o(\d+)$/.exec(String(keep || ''));
-    if (!m) return toast('这本书的 ID 认不出来');
-    if (!window.confirm(`删掉补录的「${displayTitle(b) || fullNo(b)}」？\n只有补录的书能删，删了就是彻底没有了。`)) return;
+    // 删谁（2026-11-16）：补录的（补错了）、识别的（**多识别** —— 架子、立书板、
+    // 缝隙、异物被分割当成一本书）。两种都是"这条读数不成立"。
+    // 删法是**软删**：追加一条 deleted 处置，读数还留在库里，
+    // 只是不进本数/清单/对账；删错了按 U 撤销就回来（撤销 = 再追加一条 revoke）。
+    if (b.deleted) return toast('这一条已经是「已删除」了 —— 按 U 可以撤销');
+    const title = displayTitle(b) || fullNo(b) || '（无号这一条）';
+    const ask = `标成「已删除」？\n\n「${title}」\n\n` +
+      `只用于"根本不是书"或补录补错了（架子、立书板、缝隙、异物被认成书）。\n` +
+      `记录会留在库里、不进本数和清单；标错了按 U 就能撤销。`;
+    if (!window.confirm(ask)) return;
     const at = rows.findIndex(x => x.book_id === keep);   // 删完落到哪一行
-    const title = displayTitle(b) || fullNo(b);
-    const r = await APIV.deleteBook(Number(m[1]), Number(m[2]));
+    const r = await APIV.setBookStatus(keep, 'deleted');
     if (r.error) return toast(r.error.message);
     await load();
     // 删掉最后一本时 cur 会指到界外，选中框就整个消失 —— 收到前一行，别让人愣一下。
     focus(Math.max(0, Math.min(at, rows.length - 1)), true);
-    toast(`已删除补录：${title}`);
+    toast(`已标为「已删除」：${title}（记录保留 · 按 U 撤销）`);
     return;
   }
 
@@ -1622,21 +1641,26 @@ function bindLens() {
 
 /* ── 统计 / 下一个要看的 / 导出 / 看完 ── */
 function updateStat() {
-  const todo = rows.filter(isTodo).length;
-  const seen = rows.filter(b => b.actionType === 'confirm' && !b.correctedCallNo).length;
-  const fixed = rows.filter(b => !!b.correctedCallNo).length;
-  const shelf = rows.filter(b => b.actionType === 'unreadable').length;
+  // 已删除的不算本数、不算待办（它们只是"还看得见"，因为人点了「显示已删」）
+  const live = rows.filter(b => !b.deleted);
+  const nDel = (data && data.stats && data.stats.books_deleted) || 0;
+  const todo = live.filter(isTodo).length;
+  const seen = live.filter(b => b.actionType === 'confirm' && !b.correctedCallNo).length;
+  const fixed = live.filter(b => !!b.correctedCallNo).length;
+  const shelf = live.filter(b => b.actionType === 'unreadable').length;
 
   const st = (data && data.cell && data.cell.state) || '';
   const scanning = st === 'processing';
   // 拍完了但一本都没读到 / 压根没拍 = 空架或拍糊。**这两种都不是「看完了」**，
   // 所以右下角那个按钮要换成「置空」，让人自己认领其中一种。
-  const zeroBooks = !rows.length && !scanning;
+  const zeroBooks = !live.length && !scanning;
   const done = st === 'processed';
   const isEmpty = !!(data && data.cell && data.cell.empty);
 
+  // 「已删除」的行留在列表里（灰的），但不进本数 —— 提示条里说一句，免得人以为算漏了
   $('stat').textContent =
-    `${rows.length} 本 · 待看 ${todo} · 已确认 ${seen} · 已改号 ${fixed} · 需要现场核查 ${shelf}` +
+    `${live.length} 本 · 待看 ${todo} · 已确认 ${seen} · 已改号 ${fixed} · 需要现场核查 ${shelf}` +
+    (nDel ? ` · 已删除 ${nDel}（不计入本数）` : '') +
     (scanning ? ' · 识别中（自动刷新）' : '') +
     (st === 'unshot' ? ' · 本轮没拍过' : '') +
     (zeroBooks && !done && st !== 'unshot' ? ' · 一本都没读到' : '');
@@ -1671,6 +1695,15 @@ $('btn-next').onclick = () => {
   focus(i, true);
 };
 
+/* 删除当前选中的这一条读数（不是删整格）。
+   用途：识别**多出来**的那一条 —— 架子、立书板、缝隙、异物被分割当成一本书。
+   这种既不是"少读"也不是"读错号"，改号救不回来（改成一个号反而多一条假记录）。
+   补录的书也能从这里删（和行内那个「删掉这条补录」是同一个动作）。 */
+$('btn-del').onclick = () => {
+  if (!rows.length) return toast('这一格没有读数 —— 没有可删的');
+  act('del');
+};
+
 /* 导出：把标了「需要现场核查」的书拼成一份清单，复制到剪贴板。
    **不发文件、不下载** —— 现场用法是粘到微信 / 记事本 / 表格里带走。
    注意：浏览器只在"安全上下文"（https、localhost、127.0.0.1）给剪贴板 API；
@@ -1696,7 +1729,8 @@ $('btn-shelf').onclick = () => {
 };
 
 /* 补录一本漏读的书。
-   为什么要有：识图只会**少读**（书贴太紧、书标被挡住、分割漏掉），不会多读。
+   为什么要有：识别**两个方向都会错** —— 少读（书贴太紧、书标被挡住、分割漏掉）→ 补一本；
+   多读（架子、立书板、缝隙被当成书）→ 用页脚那个「删除这一本」删掉。
    入口只收索书号 —— 书名照旧由后端按索书号从馆藏清单反查，和识别出来的书同一套口径。 */
 function curScanId() {
   return scanId || (data && data.cell && data.cell.scan_id) || 0;

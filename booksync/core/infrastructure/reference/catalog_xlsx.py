@@ -40,7 +40,11 @@ def normalize_call_no(raw) -> Optional[str]:
     t = re.sub(r"\s+", " ", str(raw)).strip().upper()
     if not t or t in {"------", "----", "-"}:
         return None
-    t = re.sub(r"\s*\(\s*\d+\s*\)\s*$", "", t).strip()   # 去掉册次
+    # 去掉册次。四种形态都要剥（2026-11-16，按全量 6045 条含册次的号逐一验过）：
+    #   `(4)` 标准、`(2)2` 括号后跟数字（983 条）、`(6）` 全角括号（3 条）、
+    #   `(3)1C` 括号后跟数字+字母（24 条）。剥不干净 → 清单键和识别侧对不上，
+    #   对账会同时报"缺一本"和"多一本"。
+    t = re.sub(r"\s*[（(]\s*\d+\s*[)）]\s*[0-9A-Z]*\s*$", "", t).strip()
     m = CALL_NO_RE.match(t)
     if m:
         return f"{m.group(1)}/{m.group(2)}"

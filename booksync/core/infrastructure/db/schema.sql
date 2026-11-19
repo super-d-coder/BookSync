@@ -147,8 +147,8 @@ CREATE TABLE IF NOT EXISTS observations (
   -- 界面显示"读不出"，人以为系统没看见 —— 详见 02-数据库设计.md。
   fragments    TEXT,
   -- 来源：'ocr' = 引擎读出来的；'manual' = 人补录的（漏读那几本）。
-  -- **只有 manual 允许删除** —— 识图只会少读不会多读，删掉一条 ocr 读数
-  -- 等于把"读到过"这件事抹掉，那不是修错，是毁证据。
+  -- 两种都允许删除：补录的（补错了）、识别的（**多识别** —— 架子/缝隙/异物被当成书，
+  -- 架上根本没有这条，改号只会造假号）。删除按白名单放行，见 repo.delete_observation。
   source       TEXT NOT NULL DEFAULT 'ocr'
 );
 
@@ -175,7 +175,7 @@ CREATE TABLE IF NOT EXISTS actions (
   obs_id            INTEGER REFERENCES observations(obs_id),  -- NULL = 整格级动作
   type              TEXT NOT NULL CHECK (type IN
                     ('confirm','correct','wrong_shelf','unreadable','reshelved',
-                     'empty','revoke')),
+                     'empty','deleted','revoke')),
   corrected_call_no TEXT,                  -- 仅 correct / wrong_shelf 时有值
   operator          TEXT,                  -- 谁判的
   at                TEXT NOT NULL,

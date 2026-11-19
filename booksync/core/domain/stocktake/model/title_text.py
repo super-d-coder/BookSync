@@ -67,17 +67,24 @@ def _compact(s: str) -> str:
     return "".join(ch for ch in str(s or "") if ch not in _PUNCT).upper()
 
 
-def title_similar(ocr: Optional[str], catalog: Optional[str]) -> bool:
-    """识别题名和清单题名像不像同一本。空的那个不算数（没得比就不覆盖）。
+def title_score(ocr: Optional[str], catalog: Optional[str]) -> float:
+    """两个题名有多像（0~1）。**推举用**（一号多书时挑最接近的那一卷）。
 
-    为什么需要它：清单里一个索书号可能只登记了在馆的那一卷，而架上是整套书的不同卷
-    （实测 `I247.58/F425A` 清单只有《剑来.3.清梦压星河》，架上是第 27~41 卷）。
-    完全不像的时候照抄清单，会把整排书标成同一本 —— 比识别错得更离谱。
+    包含关系直接算 1.0：识别常缺字（`大院` / `乔家大院`）、或多带副题名。
+    任意一边为空给 0（没得比，不能瞎推）。
     """
     a, b = _compact(ocr or ""), _compact(catalog or "")
     if not a or not b:
-        return False
-    if a in b or b in a:                 # 识别常缺字：`大院` / `乔家大院`
-        return True
+        return 0.0
+    if a in b or b in a:
+        return 1.0
     import difflib
-    return difflib.SequenceMatcher(None, a, b).ratio() >= 0.5
+    return difflib.SequenceMatcher(None, a, b).ratio()
+
+
+def title_similar(ocr: Optional[str], catalog: Optional[str]) -> bool:
+    """识别题名和清单题名像不像同一本。空的那个不算数（没得比就不覆盖）。
+
+    门槛 0.5：低于它就不是"同一本的不同写法"，而是两本不同的书。
+    """
+    return title_score(ocr, catalog) >= 0.5
