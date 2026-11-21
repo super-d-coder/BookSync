@@ -1,31 +1,35 @@
+@import url("tokens.css");
+
 /* BookSync v2 · 共享样式
    设计依据：桌面/前端界面设计.docx（image1/3/5/6/7）
-   配色：中性灰白底 + 单一强调绿，状态色只用于状态点，不铺面积。 */
+   配色：中性灰白底 + 单一强调绿，状态色只用于状态点，不铺面积。
+   2026-11-21：色值/字号/圆角全部改由 tokens.css 提供；这里保留旧变量名做别名，
+   页面里的写法不用改。 */
 
 :root {
-  --ink: #0f172a;
-  --ink-2: #475569;
-  --ink-3: #94a3b8;
-  --line: #e2e8f0;
-  --line-2: #cbd5e1;
-  --bg: #f7f8fa;
-  --card: #ffffff;
+  --ink: var(--bs-ink);
+  --ink-2: var(--bs-ink-2);
+  --ink-3: var(--bs-ink-3);
+  --line: var(--bs-line);
+  --line-2: var(--bs-line-2);
+  --bg: var(--bs-bg);
+  --card: var(--bs-card);
 
-  --green: #16a34a;
-  --green-bg: #ecfdf3;
-  --amber: #d97706;
-  --amber-bg: #fffbeb;
-  --red: #dc2626;
-  --red-bg: #fef2f2;
-  --slate: #94a3b8;
-  --slate-bg: #f1f5f9;
+  --green: var(--bs-green);
+  --green-bg: var(--bs-green-bg);
+  --amber: var(--bs-amber);
+  --amber-bg: var(--bs-amber-bg);
+  --red: var(--bs-red);
+  --red-bg: var(--bs-red-bg);
+  --slate: var(--bs-slate);
+  --slate-bg: var(--bs-slate-bg);
 
-  --r-sm: 8px;
-  --r-md: 12px;
-  --r-lg: 16px;
-  --shadow-1: 0 1px 2px rgba(15, 23, 42, .04);
-  --shadow-2: 0 8px 28px rgba(15, 23, 42, .10);
-  --shadow-3: 0 24px 64px rgba(15, 23, 42, .18);
+  --r-sm: var(--bs-radius-sm);
+  --r-md: var(--bs-radius-md);
+  --r-lg: var(--bs-radius-lg);
+  --shadow-1: var(--bs-shadow-1);
+  --shadow-2: var(--bs-shadow-2);
+  --shadow-3: var(--bs-shadow-3);
 }
 
 * { box-sizing: border-box; }
@@ -45,6 +49,21 @@ html, body {
 button { font: inherit; color: inherit; cursor: pointer; }
 img { display: block; max-width: 100%; }
 
+/* 键盘可达性：只在键盘聚焦时出现描边，鼠标点击不闪 */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--bs-focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 /* ── 顶栏 ───────────────────────────────────────────── */
 .topbar {
   position: sticky; top: 0; z-index: 30;
@@ -60,7 +79,7 @@ img { display: block; max-width: 100%; }
   width: 38px; height: 38px;
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
-  background: #fff;
+  background: var(--bs-card);
   transition: .15s;
 }
 .icon-btn:hover { background: var(--slate-bg); border-color: var(--line-2); }
@@ -90,16 +109,16 @@ img { display: block; max-width: 100%; }
   height: 38px; padding: 0 14px;
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
-  background: #fff;
+  background: var(--bs-card);
   font-size: 14px;
   transition: .15s;
   white-space: nowrap;
 }
 .btn:hover { border-color: var(--line-2); background: var(--slate-bg); }
 .btn.primary {
-  background: var(--ink); color: #fff; border-color: var(--ink);
+  background: var(--ink); color: var(--bs-on-dark); border-color: var(--ink);
 }
-.btn.primary:hover { background: #1e293b; }
+.btn.primary:hover { background: var(--bs-ink-hover); }
 .btn svg { width: 16px; height: 16px; }
 
 /* ── 页面容器 ───────────────────────────────────────── */
@@ -126,19 +145,22 @@ img { display: block; max-width: 100%; }
 .summary .v small { font-size: 15px; font-weight: 500; color: var(--ink-3); }
 
 /* ── 筛选区 ─────────────────────────────────────────── */
+/* 2026-11-21：不再按「pc 页 5 个 chip + 左边一个排序按钮」写死列数。
+   现在列数随 chip 数量自适应，搜索框永远独占一行 —— pc 的 5 个和 side 的 7 个
+   都不会再剩一个孤零零的格子，也不用页面各自覆盖网格。 */
 .filters {
   display: grid;
-  grid-template-columns: 52px minmax(0, 1fr);
-  gap: 8px 10px;
+  gap: 8px;
   margin-bottom: 14px;
 }
-/* 箭头只和上面两行状态格等高 */
-.filters .sort-btn { grid-row: 1; grid-column: 1; width: auto; }
-.filters .filter-grid { grid-row: 1; grid-column: 2; }
-.filters .chip.search { grid-row: 2; grid-column: 2; }
+
+.filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
 
 .sort-btn {
-  flex: none;
   display: grid; place-items: center;
   width: 52px;
   border: 1px solid var(--line);
@@ -149,13 +171,6 @@ img { display: block; max-width: 100%; }
 .sort-btn:hover { background: var(--slate-bg); }
 .sort-btn svg { width: 20px; height: 20px; transition: transform .2s; }
 .sort-btn.desc svg { transform: rotate(180deg); }
-
-.filter-grid {
-  flex: 1;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
 
 .chip {
   display: flex; align-items: center; gap: 8px;
@@ -183,7 +198,7 @@ img { display: block; max-width: 100%; }
 .chip .box svg { width: 11px; height: 11px; opacity: 0; }
 .chip.on {
   border-color: var(--ink);
-  background: #fff;
+  background: var(--bs-card);
   box-shadow: inset 0 0 0 1px var(--ink);
 }
 .chip.on .box { background: var(--ink); border-color: var(--ink); }
@@ -191,6 +206,7 @@ img { display: block; max-width: 100%; }
 .chip.on .name { color: var(--ink); font-weight: 600; }
 
 .chip.search {
+  grid-column: 1 / -1;   /* 搜索框永远占满一行，不插在 chip 中间 */
   padding: 0;
   overflow: hidden;
 }
@@ -221,20 +237,20 @@ thead th {
   font-size: 12.5px; font-weight: 600;
   letter-spacing: .04em; text-transform: uppercase;
   color: var(--ink-3);
-  background: #fbfcfd;
+  background: var(--bs-card-2);
   border-bottom: 1px solid var(--line);
   white-space: nowrap;
 }
 
 tbody td {
   height: 56px; padding: 0 16px;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--bs-line-3);
   font-size: 14px;
   vertical-align: middle;
 }
 tbody tr:last-child td { border-bottom: 0; }
 tbody tr { transition: background .12s; }
-tbody tr:hover { background: #f8fafc; }
+tbody tr:hover { background: var(--bs-hover); }
 
 td.mono, .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -250,7 +266,7 @@ td.note.editable .val {
 }
 td.note.editable .val.empty { color: var(--ink-3); }
 td.note.editable:hover .val { border-bottom-color: var(--line-2); color: var(--ink); }
-td.note.editable:hover { background: #f8fafc; }
+td.note.editable:hover { background: var(--bs-hover); }
 
 /* 状态点 + 文字 */
 .status {
@@ -258,16 +274,52 @@ td.note.editable:hover { background: #f8fafc; }
   font-size: 13.5px; white-space: nowrap;
 }
 .status .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
-.status.processed { color: var(--green); }
+/* 文字用 *-ink（对比度 ≥4.5:1），点和线仍用鲜状态色 */
+.status.processed { color: var(--bs-green-ink); }
 .status.processed .dot { background: var(--green); }
-.status.pending { color: var(--amber); }
+.status.pending { color: var(--bs-amber-ink); }
 .status.pending .dot { background: var(--amber); }
-.status.unshot { color: #94a3b8; }
-.status.unshot .dot { background: #94a3b8; }
-.status.processing { color: #4f46e5; }
-.status.processing .dot { background: #4f46e5; }
+.status.unshot { color: var(--ink-3); }
+.status.unshot .dot { background: var(--slate); }
+.status.processing { color: var(--bs-indigo); }
+.status.processing .dot { background: var(--bs-indigo); }
 .status.error { color: var(--red); }
 .status.error .dot { background: var(--red); }
+
+/* 数字：等宽、逐位对齐。pc / side 原来各写一份，2026-11-21 收到这里。 */
+.num {
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 13px;
+}
+.num.zero { color: var(--ink-3); }
+.num.na   { color: var(--ink-3); font-family: inherit; font-size: 12.5px; cursor: help; }
+.num.warn { color: var(--bs-amber-ink); }
+.num.bad  { color: var(--red); }
+.num.ok   { color: var(--bs-green-ink); }
+
+/* 错误条：pc / side 原来各写一份，样式完全一样 */
+.errbox {
+  margin: 16px 0; padding: 14px 16px; border-radius: var(--r-md);
+  background: var(--red-bg); color: var(--bs-red-ink); font-size: 13.5px;
+}
+
+/* 轻提示：三页各写一份，位置由页面自己覆盖（bottom） */
+.toast {
+  position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);
+  background: var(--bs-ink); color: var(--bs-on-dark);
+  padding: 8px 16px; border-radius: var(--r-sm);
+  font-size: 13px; opacity: 0; transition: opacity var(--bs-base);
+  pointer-events: none; z-index: 50;
+}
+.toast.show { opacity: .94; }
+
+/* 禁用态：别让按钮看起来还能点 */
+button:disabled,
+.btn[aria-disabled="true"] {
+  opacity: .55;
+  cursor: not-allowed;
+}
 
 /* 查看按钮 */
 .link {
@@ -289,6 +341,33 @@ td.note.editable:hover { background: #f8fafc; }
   font-size: 14px;
 }
 
+/* 加载骨架（2026-11-21）：
+   首屏数据回来前，统计值用一条微光条占位，表格用几行灰条占位 ——
+   总比满屏"——"看起来像"没在干活"要好。页面在 boot 时给 body 挂 .is-booting，
+   第一次 render()（或失败）后摘掉。 */
+body.is-booting .summary .v {
+  color: transparent;
+  min-width: 56px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--bs-line-3) 25%, var(--bs-line) 37%, var(--bs-line-3) 63%);
+  background-size: 400% 100%;
+  animation: bs-shimmer 1.4s ease infinite;
+}
+body.is-booting .summary .v small { visibility: hidden; }
+
+tr.sk td { height: 56px; padding: 0 16px; }
+tr.sk i {
+  display: block; height: 12px; border-radius: 6px;
+  background: linear-gradient(90deg, var(--bs-line-3) 25%, var(--bs-line) 37%, var(--bs-line-3) 63%);
+  background-size: 400% 100%;
+  animation: bs-shimmer 1.4s ease infinite;
+}
+
+@keyframes bs-shimmer {
+  from { background-position: 100% 0; }
+  to   { background-position: 0 0; }
+}
+
 /* ── 抽屉 ───────────────────────────────────────────── */
 .scrim {
   position: fixed; inset: 0; z-index: 40;
@@ -301,7 +380,7 @@ td.note.editable:hover { background: #f8fafc; }
 .drawer {
   position: fixed; top: 0; left: 0; bottom: 0; z-index: 41;
   width: 320px; max-width: 86vw;
-  background: #fff;
+  background: var(--bs-card);
   border-right: 1px solid var(--line);
   transform: translateX(-100%);
   transition: transform .22s cubic-bezier(.4, 0, .2, 1);
@@ -348,7 +427,7 @@ td.note.editable:hover { background: #f8fafc; }
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: 7px;
-  background: #fff;
+  background: var(--bs-card);
   font-size: 12.5px;
   font-family: ui-monospace, Menlo, monospace;
   color: var(--ink-2);
@@ -359,8 +438,8 @@ td.note.editable:hover { background: #f8fafc; }
 .cell-mini .d.processed { background: var(--green); }
 .cell-mini .d.pending { background: var(--amber); }
 .cell-mini .d.error { background: var(--red); }
-.cell-mini .d.unshot { background: #d4d4d8; }
-.cell-mini .d.processing { background: #4f46e5; }
+.cell-mini .d.unshot { background: var(--bs-ink-4); }
+.cell-mini .d.processing { background: var(--bs-indigo); }
 
 /* ── 弹窗 ───────────────────────────────────────────── */
 .modal {
@@ -374,7 +453,7 @@ td.note.editable:hover { background: #f8fafc; }
 
 .sheet {
   width: 100%; max-width: 440px;
-  background: #fff;
+  background: var(--bs-card);
   border-radius: var(--r-lg);
   box-shadow: var(--shadow-3);
   padding: 20px;
@@ -411,14 +490,14 @@ td.note.editable:hover { background: #f8fafc; }
   padding: 6px 10px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: #fff;
+  background: var(--bs-card);
   font-size: 13px;
   color: var(--ink-2);
   transition: .12s;
 }
 .cand:hover { border-color: var(--ink); color: var(--ink); }
 .cand.on {
-  background: var(--ink); color: #fff; border-color: var(--ink);
+  background: var(--ink); color: var(--bs-on-dark); border-color: var(--ink);
   font-weight: 550;
 }
 
@@ -440,18 +519,64 @@ td.note.editable:hover { background: #f8fafc; }
 .alert-sheet p { margin: 0 0 18px; color: var(--ink-2); font-size: 14.5px; }
 
 /* ── 移动端适配 ─────────────────────────────────────── */
+/* 2026-11-21：390px 实测顶栏按钮会出屏、统计值被裁、表格关键列被挤走。
+   这里统一收：顶栏换行、统计值可换行、首列吸顶、横向滚动有暗示。 */
 @media (max-width: 720px) {
-  .page { padding: 14px 12px 48px; }
-  .topbar { padding: 0 12px; height: 56px; }
-  .summary { grid-template-columns: 1fr 1fr; }
+  .page { padding: 12px 12px calc(40px + env(safe-area-inset-bottom)); }
+
+  .topbar {
+    height: auto; min-height: 56px;
+    padding: 8px 12px; gap: 8px;
+    flex-wrap: wrap;
+  }
+  .topbar .crumb {
+    flex: 1 1 auto; min-width: 0;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .topbar .spacer { flex: 1 1 100%; height: 0; }
+  .topbar .btn { height: 38px; padding: 0 12px; }
+
+  .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .summary > div { padding: 12px 14px; }
-  .summary .v { font-size: 20px; }
-  .filters { grid-template-columns: 46px minmax(0, 1fr); }
-  .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .summary .k { font-size: 12px; line-height: 1.35; }
+  .summary .v { font-size: 20px; overflow-wrap: anywhere; }
+  .summary .v small { display: block; font-size: 12px; }
+
+  .filters { gap: 8px; }
+  .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .chip { min-height: 44px; }
-  .table-wrap { overflow-x: auto; }
+
+  /* 表格：首列吸顶，横滑时还知道自己在哪一行；滚动条不藏 */
+  .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   table { min-width: 560px; }
   thead th, tbody td { padding: 0 12px; }
+  thead th:first-child, tbody td:first-child {
+    position: sticky; left: 0; z-index: 1;
+    background: var(--card);
+  }
+  thead th:first-child { background: var(--bs-card-2); }
+
+  .btn { min-height: 40px; padding: 0 12px; }
   .btn span { display: none; }
-  .btn { padding: 0 12px; }
+
+  /* 搜索框自己写了 outline:0，单独把键盘焦点环补回来 */
+  .chip.search input:focus-visible {
+    outline: 2px solid var(--bs-focus);
+    outline-offset: -2px;
+  }
+}
+
+/* 更窄（390 / 375）时两列统计卡放不下长数字：改一行一块，标签在左、值在右。 */
+@media (max-width: 480px) {
+  .summary { grid-template-columns: 1fr; }
+  .summary > div {
+    display: flex; align-items: baseline; justify-content: space-between;
+    gap: 12px; padding: 11px 14px;
+  }
+  .summary .k { margin: 0; font-size: 13px; }
+  .summary .v { font-size: 20px; white-space: nowrap; }
+  .summary .v small { display: inline; font-size: 12px; }
+
+  /* 横滑时右侧加一道内阴影，提示"还有列" */
+  .table-wrap { box-shadow: inset -14px 0 12px -14px rgba(15, 23, 42, .28); }
 }
