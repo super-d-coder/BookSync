@@ -16,25 +16,19 @@
     color: var(--ink-2); font-size: 13px; text-decoration: none; cursor: pointer;
   }
   .back:hover { background: var(--slate-bg); }
-  .num { font-variant-numeric: tabular-nums; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
-  .num.zero { color: var(--ink-3); }
-  .num.na { color: var(--ink-3); cursor: help; }
-  .num.warn { color: var(--amber); }
   tbody tr { cursor: pointer; }
-  .errbox { margin: 16px 0; padding: 14px 16px; border-radius: var(--r-md);
-            background: var(--red-bg); color: #991b1b; font-size: 13.5px; }
 
   /* 对账卡 */
   .ledger { margin-top: 20px; background: var(--card); border: 1px solid var(--line);
             border-radius: var(--r-md); overflow: hidden; }
   .ledger h2 {
     margin: 0; padding: 14px 18px; font-size: 14px; font-weight: 650;
-    border-bottom: 1px solid var(--line); background: #fbfcfd;
+    border-bottom: 1px solid var(--line); background: var(--bs-card-2);
     display: flex; align-items: center; gap: 10px;
   }
   .ledger h2 .src { font-weight: 400; font-size: 12px; color: var(--ink-3); }
   .ledger .note { padding: 16px 18px; font-size: 13.5px; color: var(--ink-2); }
-  .ledger .note.warn { background: var(--amber-bg); color: #92400e; }
+  .ledger .note.warn { background: var(--amber-bg); color: var(--bs-amber-ink); }
   .ledger .note.gray { background: var(--slate-bg); color: var(--ink-2); }
   .ledger .grid4 {
     display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px;
@@ -58,7 +52,7 @@
   }
   .lists ul { list-style: none; margin: 0; padding: 0 18px; max-height: 320px; overflow-y: auto; }
   .lists li {
-    display: flex; gap: 10px; padding: 5px 0; border-bottom: 1px solid #f6f8fa;
+    display: flex; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--bs-line-3);
     font-size: 13px;
   }
   .lists li .cn { font-family: ui-monospace, Consolas, monospace; flex: none; min-width: 130px; }
@@ -66,24 +60,6 @@
                   text-overflow: ellipsis; white-space: nowrap; }
   .lists .more { padding: 8px 18px 0; font-size: 12px; color: var(--ink-3); }
 
-  /* style.css 的 .filters 第一列 52px 是留给排序按钮的；本页没放排序按钮，
-     空列在左边露出一截白 —— 收成单列对齐上方容器 */
-  .filters { grid-template-columns: minmax(0, 1fr); }
-  .filters .filter-grid { grid-column: 1; }
-
-  /* style.css 把搜索框钉在「第 2 行第 2 列」，那是给 pc 页 5 个 chip 排的版。
-     本页有 7 个 chip，3 列排会剩一个孤零零占一行（3+3+1）。
-     桌面改成 4 列刚好 4+3；窄屏仍是 style.css 的 2 列（media query 里，别覆盖它）。
-     搜索框不写死行号：让它自动接在 chip 后面占一整行，列数变了也不会错位。 */
-  #chips .chip.search { grid-row: auto; grid-column: 1 / -1; }
-  @media (min-width: 721px) {
-    .filters .filter-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  }
-
-  .toast { position:fixed; left:50%; bottom:28px; transform:translateX(-50%);
-           background:#0f172a; color:#fff; padding:8px 16px; border-radius:8px;
-           font-size:13px; opacity:0; transition:opacity .18s; pointer-events:none; z-index:50; }
-  .toast.show { opacity:.94; }
 </style>
 </head>
 <body>
@@ -170,6 +146,17 @@ const $ = id => document.getElementById(id);
 const LABEL = { processed: '已处理', pending: '待处理', unshot: '待拍摄',
                 processing: '待识别', error: '异常' };
 
+/* 首屏骨架：这一面的格列表回来前先铺灰条（2026-11-21） */
+document.body.classList.add('is-booting');
+function skeletonRows(n, cols) {
+  let h = '';
+  for (let i = 0; i < n; i++) {
+    h += '<tr class="sk"><td colspan="' + cols + '"><i style="width:' +
+         (92 - i * 5) + '%"></i></td></tr>';
+  }
+  return h;
+}
+
 /* 「待处理」只留给真的要处理书的格。
    全部读全、只差人点一次「看完了」的格后端状态也是 pending，但列表上写「待处理」
    会让人以为还有书要看 —— 而「要处理」那一列明明是空的。 */
@@ -233,6 +220,7 @@ $('btnExportSide').onclick = (e) => {
 async function boot() {
   // 没有面号就回面列表，别停在一句错误上（老链接、手敲地址都会走到这里）
   if (!sideCode) { location.replace('pc.html' + (roundId ? '?round=' + encodeURIComponent(roundId) : '')); return; }
+  $('rows').innerHTML = skeletonRows(6, 7);
   clearTimeout(pollTimer);                     // 从 bfcache 回来时别叠两个轮询
   API.setSide(sideCode);                       // 让 getGrid 认这一面
   $('crumbSide').textContent = sideCode;
@@ -245,7 +233,13 @@ async function loadGrid() {
   loading = true;
   try {
     const d = await API.getGrid({ round_id: roundId, state: 'all' });
-    if (d.httpError) { $('err').innerHTML = '<div class="errbox">' + esc(d.error.message) + '</div>'; return; }
+    if (d.httpError) {
+      const booting = document.body.classList.contains('is-booting');
+      document.body.classList.remove('is-booting');
+      if (booting) $('rows').innerHTML = '';   // 首屏失败才清骨架；轮询失败保留表格
+      $('err').innerHTML = '<div class="errbox">' + esc(d.error.message) + '</div>';
+      return;
+    }
     // 识别只要 6~17 秒。没有轮询的话，人打开列表时它早读完了，
     // "待识别"永远是 0 —— 看起来就像"这张照片根本没进来"。
     // 空闲时慢轮（8 秒），有识别中时快轮（3 秒），见 schedulePoll。
@@ -288,6 +282,7 @@ function filtered() {
 }
 
 function render() {
+  document.body.classList.remove('is-booting');   // 数据到了，骨架该撤了
   const s = state.stats || {};
   // 「已清点」= 有 done 的拍摄（processed + pending）**或人眼确认为空架**（落在 processed 里）。
   // 不能写成 总数 - 待拍摄：那样会把「待识别」「异常」也算进去。

@@ -12,36 +12,22 @@
   .side-state { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; white-space: nowrap; }
   .side-state .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
   .side-state.unshot { color: var(--ink-3); }
-  .side-state.partial { color: var(--amber); }
+  .side-state.partial { color: var(--bs-amber-ink); }
   /* 「拍完」就是绿，不管有没有馆方清单 —— 清点进度和对账能力是两件事。
      无清单的信息放在文字里（"已拍完 · 无清单"），不要用颜色去表示。 */
-  .side-state.reconciled { color: var(--green); }
-  .side-state.no_catalog { color: var(--green); }
-  .bar { width: 96px; height: 6px; border-radius: 3px; background: #eef1f5; overflow: hidden; }
+  .side-state.reconciled { color: var(--bs-green-ink); }
+  .side-state.no_catalog { color: var(--bs-green-ink); }
+  .bar { width: 96px; height: 6px; border-radius: 3px; background: var(--bs-line-3); overflow: hidden; }
   .bar i { display: block; height: 100%; background: var(--green); }
   .bar.part i { background: var(--amber); }
-  .num { font-variant-numeric: tabular-nums; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
-  .num.zero { color: var(--ink-3); }
-  .num.bad { color: var(--red); }
-  /* 「没有馆方数据」不能用数字样式（那是"算出来是 0"的样子），换成中文字 */
-  .num.na { color: var(--ink-3); font-family: inherit; font-size: 12.5px; }
-  /* 真的 0：清点完了、一条不缺。跟"还没算"必须长得不一样 */
-  .num.ok { color: var(--green); }
   tbody tr { cursor: pointer; }
-  .errbox { margin: 16px 0; padding: 14px 16px; border-radius: var(--r-md);
-            background: var(--red-bg); color: #991b1b; font-size: 13.5px; }
   /* 面级四态的点色（.cell-mini .d 在 style.css 里只有格五态） */
   .cell-mini .d.partial { background: var(--amber); }
   .cell-mini .d.reconciled { background: var(--green); }
-  .cell-mini .d.no_catalog { background: #6366f1; }
+  .cell-mini .d.no_catalog { background: var(--bs-indigo); }
   .cell-mini .cnt { font-size: 10.5px; color: var(--ink-3);
                     font-variant-numeric: tabular-nums; }
   .cell-mini .cnt.has { color: var(--ink-2); }
-
-  /* style.css 的 .filters 第一列 52px 是留给排序按钮的；本页没放排序按钮，
-     空列在左边露出一截白 —— 收成单列对齐上方容器 */
-  .filters { grid-template-columns: minmax(0, 1fr); }
-  .filters .filter-grid { grid-column: 1; }
 </style>
 </head>
 <body>
@@ -50,7 +36,7 @@
   <div class="topbar">
     <button class="icon-btn dir" id="btnDir" title="切换轮次">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-           stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+           stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
     </button>
     <div class="crumb">
       <span class="round" id="crumbRound">—</span>
@@ -131,7 +117,7 @@
     <span class="spacer"></span>
     <button class="icon-btn" id="btnCloseDir" title="关闭">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-           stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+           stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
     </button>
   </div>
   <div class="drawer-body" id="drawerBody"></div>
@@ -145,11 +131,25 @@ const state = { rounds: [], round: null, filter: 'all', q: '', data: null };
 const $ = id => document.getElementById(id);
 const QS = new URLSearchParams(location.search);
 
+/* 首屏骨架：轮次/面数据回来前先铺几行灰条（2026-11-21）。
+   以前这里空着、统计全是「—」，看起来像页面没在工作。 */
+document.body.classList.add('is-booting');
+function skeletonRows(n, cols) {
+  let h = '';
+  for (let i = 0; i < n; i++) {
+    h += '<tr class="sk"><td colspan="' + cols + '"><i style="width:' +
+         (94 - i * 5) + '%"></i></td></tr>';
+  }
+  return h;
+}
+
 async function boot() {
+  $('rows').innerHTML = skeletonRows(5, 9);
   const rd = await API.getRounds();
   if (rd.httpError) return fail(rd.error.message);
   state.rounds = rd.rounds || [];
   if (!state.rounds.length) {
+    document.body.classList.remove('is-booting');
     $('rows').innerHTML = '<tr><td colspan="9"><div class="empty">还没有巡检轮次 —— 去拍摄端拍一张会自动建</div></td></tr>';
     return;
   }
@@ -208,6 +208,9 @@ async function load(force) {
 
 function fail(msg) {
   lastSig = '';        // 下次成功必须重画一次，否则这个红框会赖着不走
+  const booting = document.body.classList.contains('is-booting');
+  document.body.classList.remove('is-booting');
+  if (booting) $('rows').innerHTML = '';   // 首屏就失败时别把骨架和红框一起摆着
   $('err').innerHTML = '<div class="errbox">加载失败：' + esc(msg) + '</div>';
 }
 
@@ -251,6 +254,7 @@ function diffCell(s) {
    接口确实有 `status`，但 api.js 已经把这一层收走了，映射结果里没有 status。 */
 
 function render() {
+  document.body.classList.remove('is-booting');   // 数据到了，骨架该撤了
   const t = (state.data && state.data.totals) || {};
   $('sCell').innerHTML = (t.cells_done || 0) + '<small> / ' + (t.cells_total || 0) + '</small>';
   $('sRev').innerHTML = (t.cells_reviewed || 0) + '<small> / ' + (t.cells_done || 0) + ' 已拍</small>';
