@@ -5,6 +5,36 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>拍摄 · BookSync</title>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/v2/assets/tokens.css">
+<style>
+  /* 2026-11-21 前端美化：m.html 还挂着老 style.css，先把老变量映射到全站令牌，
+     再补两条窄屏兜底（引导弹窗不超视口、顶栏不溢出）。不动拍照/上传逻辑。 */
+  :root {
+    --bg: var(--bs-bg);
+    --panel: var(--bs-card);
+    --line: var(--bs-line);
+    --line-soft: var(--bs-line-3);
+    --text: var(--bs-ink);
+    --text-2: var(--bs-ink-2);
+    --text-3: var(--bs-ink-3);
+    --blue: var(--bs-blue);
+    --blue-soft: var(--bs-blue-bg);
+    --ok: var(--bs-green);
+    --ok-soft: var(--bs-green-bg);
+    --warn: var(--bs-amber);
+    --warn-soft: var(--bs-amber-bg);
+    --danger: var(--bs-red);
+    --danger-soft: var(--bs-red-bg);
+    --radius: var(--bs-radius-sm);
+  }
+  #teach { padding: 12px; }
+  .teach-card { width: 100%; max-width: min(380px, 100%); }
+  @media (max-width: 480px) {
+    .shoot .bar { flex-wrap: wrap; gap: 4px 10px; font-size: 13px; }
+    .shoot .bar a { white-space: nowrap; }
+    .teach-rules { font-size: 12.5px; }
+  }
+</style>
 </head>
 <body>
 
@@ -127,7 +157,9 @@
       <text x="238" y="14" font-size="17" fill="#16a34a" font-weight="700" text-anchor="middle" opacity="0">✓
         <animate attributeName="opacity" values="0;0;1;0" keyTimes="0;.4;.78;1" dur="3.4s" repeatCount="indefinite"/>
       </text>
-      <text x="15" y="176" font-size="11" fill="#64748b">框下沿要从「切掉条码」滑到「压过条码」—— 停在 ✓ 的位置</text>
+      <!-- textLength：这句话比 viewBox 宽，SVG 的 text 不会自动换行 —— 不压回 230 会被裁掉（2026-11-21） -->
+      <text x="15" y="176" font-size="11" fill="#64748b"
+            textLength="230" lengthAdjust="spacingAndGlyphs">框下沿要从「切掉条码」滑到「压过条码」—— 停在 ✓ 的位置</text>
     </svg>
     <ol class="teach-rules">
       <li><b>上沿</b>齐书顶，别把上一格的书框进来</li>
