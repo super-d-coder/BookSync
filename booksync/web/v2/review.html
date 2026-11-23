@@ -4,47 +4,74 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>格内复核</title>
+<link rel="stylesheet" href="assets/tokens.css">
 <style>
   /* 这一页完全按 compare.html（主人钦定的基准）的形态重做：
      图在上、表在下、全部书都列出、每本可定位可修正。
-     与 compare.html 唯一的区别：状态落到数据库（actions），刷新不丢。 */
-  :root { --line:#d8dbe0; --text:#1c1e21; --muted:#5b6070; --hint:#8b909c;
-          --blue:#1a6dd4; --blue-soft:#e8f0fc; --warn:#b26b00; --warn-soft:#fdf3e0;
-          --green:#16a34a; --green-soft:#ecfdf3; --red:#c62828; --red-soft:#fde8e8; }
+     与 compare.html 唯一的区别：状态落到数据库（actions），刷新不丢。
+     2026-11-21：色值/字号统一走 tokens.css；下面只保留这一页专属的「标注色」
+     （目标框黄、箭头橙、整格描边绿、深色图层面板）——它们只在复核页有意义，
+     不进全站令牌。 */
+  :root {
+    --line: var(--bs-line);
+    --text: var(--bs-ink);
+    --muted: var(--bs-ink-2);
+    --hint: var(--bs-ink-3);
+    --blue: var(--bs-blue);
+    --blue-soft: var(--bs-blue-bg);
+    --warn: var(--bs-amber);
+    --warn-soft: var(--bs-amber-bg);
+    --green: var(--bs-green);
+    --green-soft: var(--bs-green-bg);
+    --red: var(--bs-red);
+    --red-soft: var(--bs-red-bg);
+
+    /* 复核页专属标注色 */
+    --mark: #ffd166;
+    --mark-line: #ff8a3d;
+    --match: #22c55e;
+    --panel-dark: #0b0f14;
+    --frag: #8a5a00;
+    --frag-line: #f0c36d;
+    --frag-bg: #fffaf0;
+    --frag-bg-2: #fff3d6;
+    --frag-line-2: #d99b1f;
+  }
   * { box-sizing:border-box; }
   html,body { margin:0; height:100%; }
-  body { display:flex; flex-direction:column; height:100vh;
+  body { display:flex; flex-direction:column; height:100vh; height:100dvh;
          font:14px/1.5 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif; color:var(--text); }
 
   header { flex:0 0 auto; padding:6px 16px; width:100%; max-width:1180px; margin:0 auto;
            border-bottom:1px solid var(--line); display:flex; align-items:center; gap:12px;
-           font-size:13px; background:#fff; flex-wrap:wrap; }
+           row-gap:4px; font-size:13px; background:#fff; flex-wrap:wrap; }
   header b { font-size:14px; }
   header .sub { color:var(--muted); }
   header .grow { flex:1; }
   header a { color:var(--blue); text-decoration:none; }
+  header .hints { display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap; }
   .kbd { border:1px solid var(--line); border-radius:4px; padding:0 5px;
          font-size:11px; color:var(--hint); font-family:ui-monospace,monospace; }
 
-  .stage { flex:1 1 58%; min-height:0; position:relative; background:#f0f1f3;
+  .stage { flex:1 1 58%; min-height:0; position:relative; background:var(--bs-slate-bg);
            display:flex; align-items:center; justify-content:center; overflow:hidden;
            width:100%; max-width:1180px; margin:0 auto; }
   .stage img { max-width:100%; max-height:100%; display:block; cursor:crosshair; }
 
-  .boxmark { position:absolute; border:2px solid #ffd166; background:rgba(255,209,102,.14);
+  .boxmark { position:absolute; border:2px solid var(--mark); background:rgba(255,209,102,.14);
              pointer-events:none; display:none; }
   .arrow { position:absolute; transform:translateX(-50%); pointer-events:none;
            display:none; z-index:4; }
-  .arrow .stem { width:2px; height:52px; background:#ff8a3d; margin:0 auto; }
+  .arrow .stem { width:2px; height:52px; background:var(--mark-line); margin:0 auto; }
   .arrow .head { width:0; height:0; margin:0 auto; border-left:7px solid transparent;
-                 border-right:7px solid transparent; border-top:9px solid #ff8a3d; }
+                 border-right:7px solid transparent; border-top:9px solid var(--mark-line); }
 
   /* 新引擎给的是每本书的 **mask 轮廓**（原图像素）。整格所有书描细绿线（YOLO 效果），
      当前这本描粗橙线 + 外面压暗；viewBox 用原图尺寸，坐标不用自己换算。 */
   .ovl { position:absolute; display:none; pointer-events:none; z-index:3; overflow:visible; }
-  .ovl #poly { fill:rgba(255,138,61,.14); stroke:#ff8a3d; stroke-width:2.2;
+  .ovl #poly { fill:rgba(255,138,61,.14); stroke:var(--mark-line); stroke-width:2.2;
                vector-effect:non-scaling-stroke; stroke-linejoin:round; }
-  .ovl #allpolys polygon { fill:none; stroke:#22c55e; stroke-opacity:.5;
+  .ovl #allpolys polygon { fill:none; stroke:var(--match); stroke-opacity:.5;
                            stroke-width:1.2; vector-effect:non-scaling-stroke;
                            stroke-linejoin:round; }
   /* 补录的书没有引擎轮廓，框是按插入点估的 —— 虚线，别和检出来的混成一回事 */
@@ -57,18 +84,18 @@
 
   .oldhint { position:absolute; left:8px; bottom:8px; z-index:5; max-width:calc(100% - 16px);
              padding:4px 9px; border-radius:5px; pointer-events:none;
-             background:rgba(15,23,42,.74); color:#ffd166; font-size:11.5px; }
+             background:rgba(15,23,42,.74); color:var(--mark); font-size:11.5px; }
   .oldhint code { color:#fff; font-family:ui-monospace,Consolas,monospace; }
 
   /* 索书号放大面板：只显示当前这一本的**书标带**，紧挨着书放。
      和旧放大镜的区别：旧的是 2.2 倍、一屏看三本；这个是 3~7 倍、只给这一本的索书号。 */
   .detail { position:absolute; z-index:7; display:none; pointer-events:none;
-            border:2px solid #ffd166; border-radius:6px; background:#0b0f14;
+            border:2px solid var(--mark); border-radius:6px; background:var(--panel-dark);
             box-shadow:0 10px 30px rgba(0,0,0,.35); flex-direction:column; overflow:hidden; }
-  .detail-body { position:relative; flex:1 1 auto; overflow:hidden; background:#0b0f14; }
+  .detail-body { position:relative; flex:1 1 auto; overflow:hidden; background:var(--panel-dark); }
   .detail-img { position:absolute; left:50%; top:50%;
                 transform:translate(-50%,-50%) rotate(-90deg);
-                background-repeat:no-repeat; background-color:#0b0f14; }
+                background-repeat:no-repeat; background-color:var(--panel-dark); }
   /* 放大图里的"哪一本"（2026-11-09 加）：窄书放大后一屏四五本，只有框没人分得清
      哪一本是目标。这里按引擎给的 **mask 多边形**把目标书描出来、周围压暗 ——
      不是画矩形：斜书、被挡的书沿真实边缘走。
@@ -81,42 +108,42 @@
   /* 索书号：放大镜正上方那一行。人眼不用再低头看表格 —— 复核页最高频的动作 */
   .detail-cap .callrow { display:flex; align-items:center; gap:5px; min-width:0; }
   .detail-cap b { font-size:17px; line-height:1.15; font-weight:700;
-                  color:#ffd166; letter-spacing:.4px;
+                  color:var(--mark); letter-spacing:.4px;
                   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   /* 来源标签：不说清楚，人就不知道这个号是机器读的还是自己改的 */
   .detail-cap .src { flex:0 0 auto; font-size:9.5px; line-height:1.5; padding:0 4px;
                      border-radius:3px; letter-spacing:.3px;
-                     background:rgba(125,135,148,.28); color:#c8d0da; }
+                     background:rgba(125,135,148,.28); color:var(--bs-line-2); }
   .detail-cap .src.ocr   { background:rgba(96,165,250,.22); color:#bfdbfe; }
   .detail-cap .src.fixed { background:rgba(251,191,36,.22); color:#fde68a; }
   .detail-cap .src.manual{ background:rgba(167,139,250,.24); color:#ddd6fe; }
   .detail-cap .src.shelf { background:rgba(248,113,113,.22); color:#fecaca; }
-  .detail-cap .t { font-size:11.5px; line-height:1.3; color:#c8d0da;
+  .detail-cap .t { font-size:11.5px; line-height:1.3; color:var(--bs-line-2);
                    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .detail-cap .zoom { position:absolute; right:5px; top:2px;
                       font-size:10px; color:#7d8794; }
 
   /* 方形放大镜（compare.html 实测参数：按显示尺寸算倍率，不是原始像素） */
-  .lens { position:absolute; width:240px; height:240px; border:2px solid #ffd166;
+  .lens { position:absolute; width:240px; height:240px; border:2px solid var(--mark);
           background-repeat:no-repeat; background-color:#000;
           pointer-events:none; display:none; z-index:6; }
   .lens::after { content:'2.2x'; position:absolute; right:5px; bottom:3px;
-                 font-size:11px; color:#ffd166; }
+                 font-size:11px; color:var(--mark); }
   .lensmark { position:absolute; top:0; bottom:0; left:50%; transform:translateX(-50%);
-              border-left:2px solid #ffd166; border-right:2px solid #ffd166; }
+              border-left:2px solid var(--mark); border-right:2px solid var(--mark); }
 
   .grid { flex:1 1 42%; border-top:1px solid var(--line); background:#fff;
           display:flex; flex-direction:column; min-height:0;
           width:100%; max-width:1180px; margin:0 auto; }
   .gridhead { display:grid; grid-template-columns:54px 168px minmax(0,1fr) 110px; gap:10px;
               padding:6px 16px; font-size:11.5px; color:var(--hint);
-              border-bottom:1px solid var(--line); background:#fafbfc; flex:0 0 auto; }
+              border-bottom:1px solid var(--line); background:var(--bs-card-2); flex:0 0 auto; }
   .rows { flex:1; overflow-y:auto; }
 
   .r { display:grid; grid-template-columns:54px 168px minmax(0,1fr) 110px; gap:10px;
-       align-items:center; padding:6px 16px; border-bottom:1px solid #f2f3f5;
+       align-items:center; padding:6px 16px; border-bottom:1px solid var(--bs-line-3);
        cursor:pointer; font-size:13px; }
-  .r:hover { background:#fafbfc; }
+  .r:hover { background:var(--bs-card-2); }
   .r.on { background:var(--blue-soft); box-shadow:inset 3px 0 0 var(--blue); }
   .r .n { color:var(--hint); font-size:12px; text-align:right; font-variant-numeric:tabular-nums; }
   .r .cn { font-family:ui-monospace,Consolas,monospace; font-weight:600; }
@@ -127,20 +154,20 @@
                 font-size:11.5px; font-weight:600; letter-spacing:.2px; }
   .r .cn.none { color:var(--hint); font-weight:400; font-family:inherit; }
   .r .tt { color:var(--muted); font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .r .tt.none { color:#b9bfc9; font-style:italic; }
+  .r .tt.none { color:var(--bs-ink-4); font-style:italic; }
   .tag { font-size:11.5px; padding:1px 7px; border-radius:999px; white-space:nowrap; }
-  .tag.warn { background:var(--warn-soft); color:var(--warn); }
-  .tag.plain { background:#eef0f3; color:var(--hint); }
-  .tag.seen { background:var(--green-soft); color:var(--green); }
-  .tag.manual { background:#eef1ff; color:#4a56c8; margin-left:4px; font-style:normal; }
+  .tag.warn { background:var(--warn-soft); color:var(--bs-amber-ink); }
+  .tag.plain { background:var(--bs-slate-bg); color:var(--hint); }
+  .tag.seen { background:var(--green-soft); color:var(--bs-green-ink); }
+  .tag.manual { background:var(--bs-indigo-bg); color:var(--bs-indigo); margin-left:4px; font-style:normal; }
   .tag.shelf { background:var(--red-soft); color:var(--red); }
-  .tag.ok { background:var(--green-soft); color:var(--green); }
+  .tag.ok { background:var(--green-soft); color:var(--bs-green-ink); }
   /* 「已删除」：记录还在库里，只是不进本数。整行压暗 + 删除线，一眼能看出它不参与统计 */
   .tag.ghost { background:#eef0f3; color:#8b909c; }
   .r.ghost .cn, .r.ghost .tt { color:#b9bfc9; text-decoration:line-through; }
   .r.ghost .cn .vol { opacity:.5; }
 
-  .ops { background:#f7f9fc; border-bottom:1px solid var(--line);
+  .ops { background:var(--bs-hover); border-bottom:1px solid var(--line);
          padding:7px 16px 8px 64px; display:flex; gap:8px; align-items:center;
          flex-wrap:wrap; }
   .ops input { flex:1; min-width:180px; max-width:300px; padding:5px 9px;
@@ -155,15 +182,15 @@
   .fragrow { display:flex; align-items:center; gap:6px; flex-wrap:wrap; width:100%; }
   .fraglab { font-size:11.5px; color:var(--hint); }
   .ops button.frag { font-family:ui-monospace,Consolas,monospace; font-size:12.5px;
-                     border-color:#f0c36d; background:#fffaf0; color:#8a5a00; }
-  .ops button.frag:hover { border-color:#d99b1f; background:#fff3d6; }
+                     border-color:var(--frag-line); background:var(--frag-bg); color:var(--frag); }
+  .ops button.frag:hover { border-color:var(--frag-line-2); background:var(--frag-bg-2); }
   .ops button.frag.dup { opacity:.45; }        /* 已经在号里了，只是给个对照 */
   .fragtxt { font-family:ui-monospace,Consolas,monospace; font-size:12.5px;
-             color:#64748b; padding:4px 2px; }
+             color:var(--bs-ink-3); padding:4px 2px; }
   .fragtxt.dup { opacity:.45; }
   .cands { display:flex; gap:6px; flex-wrap:wrap; width:100%; }
   .cands button { font-family:ui-monospace,Consolas,monospace; }
-  .cands button small { display:block; color:#94a3b8; font-weight:400;
+  .cands button small { display:block; color:var(--bs-ink-4); font-weight:400;
                         font-family:inherit; font-size:10.5px; white-space:normal; }
   .cands .none { font-size:11.5px; color:var(--hint); }
 
@@ -175,8 +202,14 @@
                   border-radius:6px; font-size:12.5px; cursor:pointer; }
   footer button.primary { border-color:var(--blue); color:var(--blue); }
 
+  /* 面板里的错误条 / 说明（2026-11-21）：以前这两处是 JS 字符串里拼 style，
+     颜色和 padding 散在各处；现在统一成类，颜色走 token。 */
+  .rows .errbox { margin:12px; padding:14px 16px; border-radius:var(--bs-radius-md);
+                  background:var(--bs-red-bg); color:var(--bs-red-ink); font-size:13.5px; }
+  .panel-msg { padding:30px; color:var(--bs-ink-3); line-height:1.7; }
+
   .toast { position:fixed; left:50%; bottom:60px; transform:translateX(-50%);
-           background:#0f172a; color:#fff; padding:8px 16px; border-radius:8px;
+           background:var(--bs-ink); color:#fff; padding:8px 16px; border-radius:8px;
            font-size:13px; opacity:0; transition:opacity .18s; pointer-events:none; z-index:50; }
   .toast.show { opacity:.94; }
   /* ── 索书号分段：点哪段改哪段 ──
@@ -186,7 +219,7 @@
   .seg { font-family:ui-monospace,Consolas,monospace; font-size:13px; font-weight:600;
          padding:3px 8px; border:1px dashed var(--line); background:#fff; color:var(--text);
          border-radius:5px; cursor:pointer; line-height:1.35; }
-  .seg:hover { border-color:var(--blue); color:var(--blue); background:#f7fbff; }
+  .seg:hover { border-color:var(--blue); color:var(--blue); background:var(--bs-blue-bg); }
   .seg.empty { color:var(--hint); font-weight:400; border-style:dotted; }
   .sep-slash { color:var(--hint); font-family:ui-monospace,monospace; }
   .seg-raw { font-size:11.5px; padding:3px 7px; border:0; background:none;
@@ -203,7 +236,7 @@
   .cand { display:flex; flex-direction:column; align-items:flex-start; gap:1px;
           padding:4px 9px; border:1px solid var(--line); background:#fff; border-radius:5px;
           cursor:pointer; font-family:ui-monospace,Consolas,monospace; font-size:12.5px; }
-  .cand:hover { border-color:var(--blue); background:#f7fbff; }
+  .cand:hover { border-color:var(--blue); background:var(--bs-blue-bg); }
   .cand b { font-weight:600; }
   .sedit-row { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
   .segbox { padding:5px 9px; border:1px solid var(--line); border-radius:5px;
@@ -216,16 +249,16 @@
   .ab-row .segbox.vol { flex:0 1 92px; }
   .ab-sep { color:var(--hint); font-family:ui-monospace,Consolas,monospace; }
   .ab-cands { display:flex; gap:6px; flex-wrap:wrap; min-height:34px; margin-top:8px; }
-  .ab-warn { font-size:11.5px; line-height:1.5; color:#b45309; margin-top:2px; }
+  .ab-warn { font-size:11.5px; line-height:1.5; color:var(--bs-amber); margin-top:2px; }
   /* 软键盘**只在手机上出现**（2026-11-05 负责人：桌面上有物理键盘，这排按键纯占地方）。
      窄屏那段 @media 里再加 display:grid 恢复 —— 现场核查是拿手机站着用的，
      那里没有物理键盘，系统输入法一弹就挡半屏，这排键反而有用。 */
   .sedit-keys { display:none; grid-template-columns:repeat(13, 1fr); gap:3px;
                 margin-top:7px; max-width:420px; }
   .sedit-keys .key { padding:3px 0; text-align:center; }
-  .key { min-width:20px; padding:2px 4px; border:1px solid var(--line); background:#fafbfc;
+  .key { min-width:20px; padding:2px 4px; border:1px solid var(--line); background:var(--bs-card-2);
          border-radius:4px; font-family:ui-monospace,monospace; font-size:11.5px; cursor:pointer; }
-  .key:hover { background:#eef4ff; border-color:var(--blue); }
+  .key:hover { background:var(--bs-blue-bg); border-color:var(--blue); }
   .sbtn { padding:3px 10px; border:1px solid var(--line); background:#fff; border-radius:5px;
           font-size:12px; cursor:pointer; }
   .sbtn:hover { border-color:var(--blue); color:var(--blue); }
@@ -236,10 +269,20 @@
   @media (max-width: 720px) {
     header { font-size: 12px; gap: 6px; padding: 6px 10px; }
     header .sub { flex-basis: 100%; }
+    /* 手机上没物理键盘，这排快捷键只占地方，还会把页面撑出横向滚动 */
+    header .hints { display: none; }
+    header #back { margin-left: auto; }
+    .stage { flex: 1 1 46%; min-height: 180px; }
+    .grid { flex: 1 1 54%; }
     .ops { padding: 6px 10px; }
-    .gridhead, .r { grid-template-columns: 38px 128px minmax(0,1fr) 78px; gap: 6px; padding: 6px 10px; }
-    footer { flex-wrap: wrap; gap: 6px; padding: 7px 10px; }
+    /* 390px：索书号 132 / 书名 120 / 状态 86，四列全部在屏内（2026-11-21 实测） */
+    .gridhead, .r { grid-template-columns: 34px minmax(0, 1.05fr) minmax(0, 1fr) 86px;
+                    gap: 6px; padding: 6px 10px; }
+    .r .cn { white-space: normal; overflow-wrap: anywhere; }
+    .r .tag { font-size: 11px; padding: 1px 6px; }
+    footer { flex-wrap: wrap; gap: 6px; padding: 7px 10px calc(7px + env(safe-area-inset-bottom)); }
     footer button { white-space: nowrap; padding: 5px 10px; }
+    footer .primary { flex: 1 1 100%; min-height: 44px; order: 9; }
     .segedit { padding: 7px 8px; }
     .sedit-keys { max-width: 100%; }
     .segbox { width: 40%; }
@@ -271,11 +314,13 @@
   <b id="title">格内复核</b>
   <span class="sub" id="sub"></span>
   <span class="grow"></span>
-  <span class="kbd">↑↓</span> 翻行
-  <span class="kbd">空格</span> 对
-  <span class="kbd">R</span> 需要现场核查
-  <span class="kbd">U</span> 撤销
-  <span class="kbd">n</span> 下一本要看的
+  <span class="hints">
+    <span class="kbd">↑↓</span> 翻行
+    <span class="kbd">空格</span> 对
+    <span class="kbd">R</span> 需要现场核查
+    <span class="kbd">U</span> 撤销
+    <span class="kbd">n</span> 下一本要看的
+  </span>
   <label style="margin-left:8px;color:var(--hint);font-size:12px">
     <input type="checkbox" id="lensOn" checked> 放大索书号
   </label>
@@ -393,8 +438,7 @@ async function load(keepId) {
   clearTimeout(pollTimer);
   const d = scanId ? await APIV.getScan(scanId) : await APIV.getCell(cellId, roundId);
   if (d.httpError) {
-    $('rows').innerHTML = '<div style="padding:30px;color:#8b909c">' +
-                          esc(d.error.message) + '</div>';
+    $('rows').innerHTML = '<div class="errbox">' + esc(d.error.message) + '</div>';
     return;
   }
   // 这张读完了 → 切回"这一格当前结果"，把格级结论（空架）和最新读数一起拿到
@@ -567,8 +611,7 @@ function renderList() {
         + '两种可能，别选错：① 拍糊了 / 拍斜了 → 回去重拍这一格；'
         + '② 架子确实是空的 → 点右下「这一格是空的」。';
     }
-    $('rows').innerHTML = '<div style="padding:30px;color:#8b909c;line-height:1.7">' +
-                          msg + '</div>';
+    $('rows').innerHTML = '<div class="panel-msg">' + msg + '</div>';
     updateStat();
     return;
   }

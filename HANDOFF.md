@@ -655,6 +655,19 @@ _archive/old/              旧系统整体归档（不入 git）
 
 ## 5. 没做
 
+### 2026-11-21 · 前端美化（本轮任务，进行中）
+主人 11-21 定：这一轮做**前端美化**（不是识别、不是业务规则）。任务书：
+[`docs/team/前端美化-任务.md`](docs/team/前端美化-任务.md)。
+范围：`v2` 全部页面 + `m.html` 视觉层；`field.html` 等 A 重做落地后再并。
+**先纠正一条自己量错的结论**：一开始用 `--window-size=390` 截图，看起来到处"出屏/被裁"，
+其实是 macOS headless Chrome 把窗口宽度夹到 500px（详见 §6）。改用 CDP 真机尺寸后：
+改前 360/390 **本来就没有横向溢出**；真问题是排版挤（顶栏折 4 行、搜索框插在 chip 中间、
+review 键盘提示占一行、m.html 引导图 SVG 文字被裁、detail 浮动「＋」压表格）。
+第一批已改：`tokens.css`（新）+ `style.css` + pc/side/review/detail/m；改后 360/390/1280/1440
+四档 `scrollWidth === innerWidth`，review 390 四列 `34/118.8/113.2/86`。架构测试本机 3.9 用 shim 跑过
+（71 文件合规）；真后端本机起不来（缺 fastapi）。P1 已收：共用 `.num/.errbox/.toast`、状态文字对比度、禁用态、pc/side 加载骨架、图标线宽 1.8；
+还剩 review/detail 的加载态和真数据走查，见任务书 §8。
+
 ### 2026-11-19 · 上传与前端拆分（方案已出，未施工）
 方案：[`docs/refactor/05-上传与前端拆分方案.md`](docs/refactor/05-上传与前端拆分方案.md)；规则改动在 `01` §G；
 Git 规则在 `AGENTS.md` §②。施工顺序：后端收图 → 拍摄端 → 现场核查 → 路由。**电脑复核页不在本次范围。**
@@ -1327,6 +1340,7 @@ A 已实现上传直填格号、每照片卡片独立救回，以及 `/v2/field.
 | **同图同轮只能传一次** | `UNIQUE(round_id, image_sha256)`。重拍可以，重复上传会被 409 挡 |
 | **裁剪下沿要带住条码** | 实测裁剪版下板距底边只剩 56px，再裁一点就断，而且系统不会报错，只会静默读少几本 |
 | **拍两格会被拒** | 未裁剪的原图几乎都会读到上下两个码 → `MULTI_BARCODE`。这是设计，不是 bug |
+| **headless Chrome 量手机宽度会骗人** | macOS 上 `--window-size=390` 被夹到 **500px**：截图是「按 500 排版、裁到 390」，会得出「顶栏出屏 / 状态列看不见」的假结论（2026-11-21 前端美化时踩过）。量手机宽度用 CDP `Emulation.setDeviceMetricsOverride`，同时断言 `documentElement.scrollWidth === innerWidth`；改前先用 `git archive HEAD` 起一份旧版对照 |
 | **sqlite 跨线程** | FastAPI 同步端点在线程池里跑，连接用 `check_same_thread=False` + 一把递归锁（`LockedConnection`） |
 | **Windows 上 `os.execv` 不是真替换** | 它是"起新进程 + 自己退出"，父进程一退托管环境就认为服务结束。要用 `subprocess.call` |
 | **整图送 VL / YOLO 开箱切书** | 都实测过，不行。VL 会编造（0/32）；YOLO 框重叠 57%，切出来逐本 OCR 只有 37.5% |

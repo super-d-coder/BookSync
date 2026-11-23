@@ -148,8 +148,8 @@
   .cellstate .dot { width: 7px; height: 7px; border-radius: 50%; }
   .cellstate.processed .dot { background: var(--green); }
   .cellstate.pending .dot { background: var(--amber); }
-  .cellstate.unshot .dot { background: #d4d4d8; }
-  .cellstate.processing .dot { background: #4f46e5; }
+  .cellstate.unshot .dot { background: var(--bs-ink-4); }
+  .cellstate.processing .dot { background: var(--bs-indigo); }
   .cellstate.error .dot { background: var(--red); }
 
   /* 右下角添加按钮 */
@@ -167,11 +167,17 @@
   .fab svg { width: 24px; height: 24px; }
 
   .flabel { display: block; font-size: 13px; color: var(--ink-2); margin-bottom: 6px; }
-  .tag.manual { background: #eef2ff; color: #4f46e5; }
+  .tag.manual { background: var(--bs-indigo-bg); color: var(--bs-indigo); }
 
   @media (max-width: 720px) {
     .viewer { grid-template-columns: 1fr; }
     .pane.crop { height: 220px; }
+    /* 浮动「＋」别盖住最后一行：让页面底部多留一个按钮的高度 */
+    .page { padding-bottom: 96px; }
+    .fab {
+      right: 16px; bottom: calc(16px + env(safe-area-inset-bottom));
+      width: 50px; height: 50px;
+    }
   }
 </style>
 </head>
@@ -179,7 +185,7 @@
 
 <header class="topbar">
   <button class="icon-btn" id="btnBack" aria-label="返回">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
       <path d="M15 6l-6 6 6 6"/>
     </svg>
   </button>
@@ -245,7 +251,7 @@
 </main>
 
 <button class="fab" id="btnAdd" title="添加记录" aria-label="添加记录">
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
     <path d="M12 5v14M5 12h14"/>
   </svg>
 </button>
@@ -323,7 +329,7 @@
 <div class="modal" id="alertModal">
   <div class="sheet alert-sheet">
     <div class="ico">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
         <path d="M12 8v5M12 16.5v.5"/><circle cx="12" cy="12" r="9"/>
       </svg>
     </div>
