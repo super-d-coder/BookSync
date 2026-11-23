@@ -279,6 +279,8 @@
     .gridhead, .r { grid-template-columns: 34px minmax(0, 1.05fr) minmax(0, 1fr) 86px;
                     gap: 6px; padding: 6px 10px; }
     .r .cn { white-space: normal; overflow-wrap: anywhere; }
+    /* 卷次徽章整体不许断开：overflow-wrap:anywhere 会把它拆成「(1」+「)」两行（2026-11-23） */
+    .r .cn .vol { white-space: nowrap; }
     .r .tag { font-size: 11px; padding: 1px 6px; }
     footer { flex-wrap: wrap; gap: 6px; padding: 7px 10px calc(7px + env(safe-area-inset-bottom)); }
     footer button { white-space: nowrap; padding: 5px 10px; }
